@@ -11,6 +11,7 @@ import {
   type AuthContext,
   type StoredUser,
 } from './auth.ts';
+import { BackupService, type BackupConfig } from './backupService.ts';
 import { SseEventHub } from './events.ts';
 import { ExportQueueService, MAX_ZIP_IMPORT_BYTES } from './exportQueue.ts';
 import { GitWorkspaceHistory } from './gitHistory.ts';
@@ -33,6 +34,7 @@ export interface ServerOptions {
   dataDir?: string;
   retryIntervalMs?: number;
   heartbeatIntervalMs?: number;
+  backupTickIntervalMs?: number;
   revisionMinIntervalMs?: number;
   revisionMinCharDelta?: number;
   sessionSecret?: string;
@@ -48,6 +50,7 @@ export interface TypoMarkServerInstance {
   auth: AuthManager;
   exports: ExportQueueService;
   git: GitWorkspaceHistory;
+  backups: BackupService;
   url: string;
   port: number;
   stop: () => Promise<void>;
@@ -423,6 +426,14 @@ export async function createTypoMarkServer(
   });
   await exportsQueue.init();
 
+  const backups = new BackupService({
+    oss,
+    dataDir,
+    ossPrefix: storage.ossPrefix,
+    tickIntervalMs: options.backupTickIntervalMs,
+  });
+  await backups.init();
+
   const mcpHandler = new McpServerHandler({
     storage,
     auth,
@@ -706,6 +717,93 @@ export async function createTypoMarkServer(
             allowRegistration: body.allowRegistration,
           });
           return jsonResponse(req, config, 200, { 'Cache-Control': 'no-store' });
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      // ---- Admin Scheduled Server Backups to OSS ----
+      if (pathname === '/api/v1/admin/backups') {
+        requireAdmin(req);
+        if (method === 'GET') {
+          return jsonResponse(req, backups.getOverview(), 200, {
+            'Cache-Control': 'no-store',
+          });
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname === '/api/v1/admin/backups/config') {
+        requireAdmin(req);
+        if (method === 'PATCH' || method === 'PUT') {
+          const body = await readJsonBody<Partial<BackupConfig>>(req, AUTH_JSON_BODY_MAX_BYTES);
+          const overview = await backups.updateConfig(body);
+          return jsonResponse(req, overview, 200, { 'Cache-Control': 'no-store' });
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname === '/api/v1/admin/backups/run') {
+        const admin = requireAdmin(req);
+        if (method === 'POST') {
+          try {
+            const backup = await backups.runBackup('manual', admin.username);
+            return jsonResponse(
+              req,
+              { backup, ...backups.getOverview() },
+              201,
+              { 'Cache-Control': 'no-store' }
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Backup failed';
+            const status = msg.includes('already running') ? 409 : 500;
+            return jsonResponse(req, { error: msg, ...backups.getOverview() }, status, {
+              'Cache-Control': 'no-store',
+            });
+          }
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname.startsWith('/api/v1/admin/backups/')) {
+        requireAdmin(req);
+        const rest = pathname.slice('/api/v1/admin/backups/'.length);
+
+        if (rest.endsWith('/download')) {
+          if (method !== 'GET') {
+            return jsonResponse(req, { error: 'Method not allowed' }, 405);
+          }
+          const backupId = safeDecodeSegment(rest.slice(0, -'/download'.length));
+          const archive = await backups.getBackupArchive(backupId);
+          if (!archive) {
+            return jsonResponse(req, { error: 'Backup not found' }, 404, {
+              'Cache-Control': 'no-store',
+            });
+          }
+          return new Response(new Uint8Array(archive.data), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/zip',
+              'Content-Length': String(archive.data.byteLength),
+              'Content-Disposition': `attachment; filename="${archive.record.filename}"`,
+              'Cache-Control': 'no-store',
+              ...SECURITY_HEADERS,
+              ...buildCorsHeaders(req),
+            },
+          });
+        }
+
+        const backupId = safeDecodeSegment(rest);
+        if (method === 'DELETE') {
+          const deleted = await backups.deleteBackup(backupId);
+          if (!deleted) {
+            return jsonResponse(req, { error: 'Backup not found' }, 404, {
+              'Cache-Control': 'no-store',
+            });
+          }
+          return jsonResponse(req, { deleted: true, ...backups.getOverview() }, 200, {
+            'Cache-Control': 'no-store',
+          });
         }
 
         return jsonResponse(req, { error: 'Method not allowed' }, 405);
@@ -1478,10 +1576,12 @@ export async function createTypoMarkServer(
     auth,
     exports: exportsQueue,
     git,
+    backups,
     port: resolvedPort,
     url: `http://${resolvedHost}:${resolvedPort}`,
     stop: async () => {
       events.shutdown();
+      await backups.shutdown();
       await exportsQueue.shutdown();
       await git.shutdown();
       server.stop(true);

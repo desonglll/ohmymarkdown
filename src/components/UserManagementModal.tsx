@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle,
   CircleNotch,
+  CloudCheck,
   Eye,
   EyeSlash,
   FolderLock,
@@ -42,6 +43,7 @@ import {
 } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { authApi, type AuthUser, type UserRole } from '@/store/authApi';
+import { AdminBackupPanel } from './AdminBackupPanel';
 import { McpTokensPanel } from './McpTokensPanel';
 
 export interface UserManagementModalProps {
@@ -52,7 +54,7 @@ export interface UserManagementModalProps {
   onLogout: () => Promise<void>;
 }
 
-type ModalTab = 'account' | 'mcp' | 'users';
+type ModalTab = 'account' | 'mcp' | 'users' | 'backups';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
 
@@ -535,6 +537,13 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                   >
                     {users.length}
                   </span>
+                </TabsTrigger>
+              )}
+
+              {isAdmin && (
+                <TabsTrigger value="backups" className="text-[12.5px]">
+                  <CloudCheck size={14} weight={activeTab === 'backups' ? 'duotone' : 'regular'} />
+                  <span>定期备份</span>
                 </TabsTrigger>
               )}
             </TabsList>
@@ -1714,6 +1723,16 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                   )}
                 </div>
               </div>
+            </TabsContent>
+          )}
+
+          {/* Tab 4: Admin Scheduled Server Backups to OSS */}
+          {isAdmin && (
+            <TabsContent
+              value="backups"
+              className="flex-1 min-h-0 overflow-y-auto p-[18px] data-[state=inactive]:hidden"
+            >
+              <AdminBackupPanel />
             </TabsContent>
           )}
         </Tabs>

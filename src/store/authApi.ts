@@ -46,6 +46,63 @@ export interface AdminUsersListResponse {
   allowRegistration: boolean;
 }
 
+export type BackupScheduleType =
+  | 'daily'
+  | 'every_6h'
+  | 'every_12h'
+  | 'weekly'
+  | 'custom_hours';
+
+export interface BackupConfig {
+  enabled: boolean;
+  schedule: BackupScheduleType;
+  hour: number;
+  minute: number;
+  dayOfWeek: number;
+  intervalHours: number;
+  retentionCount: number;
+  includeWorkspaces: boolean;
+  timezoneOffsetMinutes: number;
+  updatedAt: number;
+}
+
+export interface BackupRecord {
+  id: string;
+  createdAt: number;
+  completedAt: number;
+  trigger: 'scheduled' | 'manual';
+  triggeredBy?: string;
+  status: 'completed' | 'failed';
+  ossKey: string;
+  filename: string;
+  sizeBytes: number;
+  sha256: string;
+  fileCount: number;
+  userCount: number;
+  workspaceCount: number;
+  includeWorkspaces: boolean;
+  uploadedToOss: boolean;
+  error?: string;
+}
+
+export interface BackupStatusSnapshot {
+  running: boolean;
+  nextRunAt: number | null;
+  lastRunAt: number | null;
+  lastStatus: 'completed' | 'failed' | null;
+  lastError: string | null;
+  storageMode: 'oss' | 'local';
+  bucket: string;
+  prefix: string;
+  backupPrefix: string;
+}
+
+export interface BackupOverviewResponse {
+  config: BackupConfig;
+  status: BackupStatusSnapshot;
+  backups: BackupRecord[];
+}
+
 async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
@@ -241,5 +298,38 @@ export const authApi = {
     await requestJson<unknown>(`/api/v1/tokens/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+
+  async getBackupOverview(): Promise<BackupOverviewResponse> {
+    return requestJson<BackupOverviewResponse>('/api/v1/admin/backups', {
+      method: 'GET',
+    });
+  },
+
+  async updateBackupConfig(
+    patch: Partial<BackupConfig>
+  ): Promise<BackupOverviewResponse> {
+    return requestJson<BackupOverviewResponse>('/api/v1/admin/backups/config', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  async triggerBackupNow(): Promise<BackupOverviewResponse & { backup: BackupRecord }> {
+    return requestJson<BackupOverviewResponse & { backup: BackupRecord }>(
+      '/api/v1/admin/backups/run',
+      { method: 'POST' }
+    );
+  },
+
+  async deleteBackup(id: string): Promise<BackupOverviewResponse> {
+    return requestJson<BackupOverviewResponse>(
+      `/api/v1/admin/backups/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  getBackupDownloadUrl(id: string): string {
+    return `/api/v1/admin/backups/${encodeURIComponent(id)}/download`;
   },
 };
