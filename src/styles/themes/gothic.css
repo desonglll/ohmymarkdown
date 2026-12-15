@@ -48,9 +48,10 @@
   --table-stripe-bg: #f9fafb;
 
   /* Highlights & Interactive States */
-  --highlight-bg: #fef08a;
+  --highlight-bg: rgba(254, 240, 138, 0.78);
   --highlight-color: #111827;
-  --selection-bg: rgba(17, 24, 39, 0.14);
+  --selection-bg: rgba(128, 15, 47, 0.28);
+  --selection-bg-solid: color-mix(in srgb, #800f2f 32%, var(--bg-color));
   --active-line-bg: rgba(17, 24, 39, 0.025);
   --hover-bg: rgba(17, 24, 39, 0.05);
   --active-item-bg: rgba(17, 24, 39, 0.09);

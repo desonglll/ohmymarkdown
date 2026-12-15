@@ -50,7 +50,8 @@
   /* Highlights & Interactive States */
   --highlight-bg: rgba(250, 204, 21, 0.28);
   --highlight-color: #fef08a;
-  --selection-bg: #4a535c;
+  --selection-bg: rgba(158, 19, 56, 0.54);
+  --selection-bg-solid: color-mix(in srgb, #9e1338 58%, var(--bg-color));
   --active-line-bg: rgba(255, 255, 255, 0.035);
   --hover-bg: rgba(255, 255, 255, 0.06);
   --active-item-bg: rgba(110, 168, 254, 0.16);

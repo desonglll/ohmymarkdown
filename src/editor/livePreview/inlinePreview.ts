@@ -1943,3 +1943,39 @@ export const livePreviewLinePrefixGuard: Extension = EditorState.transactionFilt
     return [tr, { selection: EditorSelection.cursor(prefixEnd), sequential: true }];
   }
 );
+
+const SELECTED_MARK = Decoration.mark({ class: 'cm-md-selected' });
+
+function buildSelectionMarkDecorations(view: EditorView): DecorationSet {
+  const ranges: Range<Decoration>[] = [];
+  for (const r of view.state.selection.ranges) {
+    if (r.from < r.to) {
+      ranges.push(SELECTED_MARK.range(r.from, r.to));
+    }
+  }
+  return ranges.length > 0 ? Decoration.set(ranges, true) : Decoration.none;
+}
+
+/**
+ * Mirrors active non-empty selection ranges as inline `cm-md-selected` marks so
+ * spans with their own background inside `.cm-content` (such as `==highlight==`,
+ * inline `code`, `<kbd>`, and note anchors) always render the selection background
+ * cleanly on top of their inline background (CM6's `.cm-selectionLayer` sits
+ * behind `.cm-content` and would otherwise be occluded by opaque inline marks).
+ */
+export const selectionHighlightOverlayExtension: Extension = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = buildSelectionMarkDecorations(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.selectionSet || update.docChanged) {
+        this.decorations = buildSelectionMarkDecorations(update.view);
+      }
+    }
+  },
+  {
+    decorations: (plugin) => plugin.decorations,
+  }
+);

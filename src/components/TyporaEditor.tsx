@@ -31,6 +31,7 @@ import {
   createMarkdownLanguageSupport,
   createTypewriterExtension,
   scanDocumentStructure,
+  selectionHighlightOverlayExtension,
 } from '../editor/livePreview';
 import { documentStructureField } from '../editor/livePreview/blockWidgets';
 import { computeMinimalTextChanges } from '../editor/format';
@@ -982,6 +983,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         extensions: [
           history(),
           drawSelection(),
+          selectionHighlightOverlayExtension,
           dropCursor(),
           indentOnInput(),
           bracketMatching(),

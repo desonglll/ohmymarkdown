@@ -198,6 +198,7 @@ export {
   inlineLinkClickHandler,
   inlinePreviewPlugin,
   livePreviewLinePrefixGuard,
+  selectionHighlightOverlayExtension,
 } from './inlinePreview';
 export {
   createListFoldingExtension,

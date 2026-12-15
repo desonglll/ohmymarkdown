@@ -150,6 +150,29 @@
   background-color: var(--selection-bg) !important;
 }
 
+/* Selected text inside spans that paint their own inline background (==highlight==,
+   `code`, <kbd>, note anchors, search matches) must visibly show the wine-red
+   selection background above the inline mark's background, since CM6's
+   .cm-selectionLayer sits behind .cm-content. */
+.cm-editor .cm-md-highlight.cm-md-selected,
+.cm-editor .cm-md-highlight .cm-md-selected,
+.cm-editor .cm-md-code.cm-md-selected,
+.cm-editor .cm-md-code .cm-md-selected,
+.cm-editor .cm-md-kbd.cm-md-selected,
+.cm-editor .cm-md-kbd .cm-md-selected,
+.cm-editor .cm-md-note-anchor.cm-md-selected,
+.cm-editor .cm-md-note-anchor .cm-md-selected,
+.cm-editor .cm-searchMatch.cm-md-selected,
+.cm-editor .cm-searchMatch .cm-md-selected {
+  background-color: var(--selection-bg-solid, var(--selection-bg)) !important;
+  border-radius: 2px;
+}
+
+.cm-editor .cm-selectionMatch {
+  background-color: color-mix(in srgb, var(--selection-bg) 52%, transparent);
+  border-radius: 2px;
+}
+
 .cm-editor .cm-activeLine {
   background-color: transparent;
 }
@@ -1798,7 +1821,7 @@
 .cm-md-note-anchor {
   border-radius: 3px;
   padding: 0.5px 1px;
-  cursor: pointer;
+  cursor: text;
   transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 

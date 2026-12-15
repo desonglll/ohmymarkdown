@@ -214,7 +214,7 @@ const noteDecorationsBaseTheme = EditorView.baseTheme({
   '.cm-md-note-anchor': {
     borderRadius: '2px',
     padding: '0.04em 0',
-    cursor: 'pointer',
+    cursor: 'text',
     transition: 'background-color 140ms ease, box-shadow 140ms ease',
   },
   '.cm-md-note-amber': {
@@ -270,8 +270,10 @@ export function createNoteDecorationsExtension(
   options: NoteDecorationsOptions = {}
 ): Extension {
   const clickHandler = EditorView.domEventHandlers({
-    click(event) {
+    click(event, view) {
       if (!options.onClickNote) return false;
+      // Preserve mouse drag-selections across note anchors without hijacking focus
+      if (!view.state.selection.main.empty) return false;
       const target = event.target as HTMLElement | null;
       const anchorEl = target?.closest?.('[data-note-id]') as HTMLElement | null;
       const noteId = anchorEl?.getAttribute('data-note-id');
