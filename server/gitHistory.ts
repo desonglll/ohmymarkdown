@@ -584,4 +584,25 @@ export class GitWorkspaceHistory {
       pendingWorkspaces.map((ws) => this.syncBundleToOss(ws).catch(() => {}))
     );
   }
+
+  /** Clears local Git repo caches after a full system restore so repos re-clone cleanly from restored bundles. */
+  async resetAfterRestore(workspaceIds?: string[]): Promise<void> {
+    for (const timer of this.bundleTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.bundleTimers.clear();
+    this.initializedRepos.clear();
+    this.lastBundledSha.clear();
+    this.commitsSinceGc.clear();
+
+    if (workspaceIds && workspaceIds.length > 0) {
+      await Promise.all(
+        workspaceIds.map((ws) =>
+          fs.rm(this.repoDir(ws), { recursive: true, force: true }).catch(() => {})
+        )
+      );
+    } else {
+      await fs.rm(this.gitRootDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
 }

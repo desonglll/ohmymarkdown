@@ -323,6 +323,18 @@ export class DurableStorageEngine {
     return Array.from(this.manifests.keys()).sort();
   }
 
+  /** Clears in-memory caches and re-hydrates workspaces from local WAL / OSS after a system restore. */
+  async reloadFromStorage(): Promise<void> {
+    this.manifests.clear();
+    this.hydratedWorkspaces.clear();
+    this.revisionTracker.clear();
+    this.pendingOssWrites.clear();
+    await fs.mkdir(this.cacheDir, { recursive: true });
+    await this.loadPendingQueue();
+    await this.discoverAndHydrateLocalWorkspaces();
+    await this.ensureWorkspaceHydrated('default');
+  }
+
   // ---- Key & Path Helpers ----
 
   private workspaceOssBase(ws: string): string {

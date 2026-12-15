@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
+  ArrowCounterClockwise,
   ArrowsClockwise,
   CheckCircle,
   CircleNotch,
@@ -8,7 +9,9 @@ import {
   CloudCheck,
   Database,
   DownloadSimple,
+  FileArchive,
   Trash,
+  UploadSimple,
   WarningCircle,
 } from '@phosphor-icons/react';
 import {
@@ -26,6 +29,8 @@ import {
   type BackupConfig,
   type BackupOverviewResponse,
   type BackupScheduleType,
+  type SystemImportMode,
+  type SystemImportResult,
 } from '@/store/authApi';
 import { useI18n } from '@/i18n';
 
@@ -65,6 +70,17 @@ export const AdminBackupPanel: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [runningNow, setRunningNow] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [exportingFull, setExportingFull] = useState(false);
+  const [importingFull, setImportingFull] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [exportIncludeRevisions, setExportIncludeRevisions] = useState(true);
+  const [exportIncludeGit, setExportIncludeGit] = useState(true);
+  const [exportIncludeAssets, setExportIncludeAssets] = useState(true);
+  const [exportSaveToOss, setExportSaveToOss] = useState(false);
+  const [importMode, setImportMode] = useState<SystemImportMode>('replace');
+  const [createSafetyBackup, setCreateSafetyBackup] = useState(true);
+  const [lastRestoreResult, setLastRestoreResult] = useState<SystemImportResult | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -157,6 +173,142 @@ export const AdminBackupPanel: React.FC = () => {
       setError(err instanceof Error ? err.message : 'Failed to delete backup');
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleExportFullSystem = async () => {
+    if (exportingFull) return;
+    setExportingFull(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { blob, filename, sha256 } = await authApi.exportFullSystemArchive({
+        includeRevisions: exportIncludeRevisions,
+        includeGitBundles: exportIncludeGit,
+        includeAssets: exportIncludeAssets,
+        saveToOss: exportSaveToOss,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice(
+        pick(
+          `整站数据包已导出：${filename}（${formatBytes(blob.size)}${sha256 ? `，SHA-256: ${sha256.slice(0, 12)}` : ''}）`,
+          `Full system archive exported: ${filename} (${formatBytes(blob.size)})`,
+          `システム全体のアーカイブをエクスポートしました: ${filename}（${formatBytes(blob.size)}）`
+        )
+      );
+      if (exportSaveToOss) {
+        void loadOverview();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Full system export failed');
+    } finally {
+      setExportingFull(false);
+    }
+  };
+
+  const formatRestoreNotice = (res: SystemImportResult) => {
+    const r = res.restored;
+    const safetySuffix = res.safetyBackupId
+      ? pick(
+          `（恢复前安全快照：${res.safetyBackupId}）`,
+          ` (pre-restore safety backup: ${res.safetyBackupId})`,
+          `（復元前安全スナップショット: ${res.safetyBackupId}）`
+        )
+      : '';
+    return pick(
+      `系统数据恢复成功（${res.mode === 'replace' ? '完整覆盖' : '安全合并'}）：${r.users} 个用户、${r.workspaces} 个工作区、${r.documents} 篇文档、${r.revisions} 个历史版本、${r.assets} 个附件、${r.gitBundles} 个 Git 仓库${safetySuffix}`,
+      `System restored (${res.mode}): ${r.users} users, ${r.workspaces} workspaces, ${r.documents} docs, ${r.revisions} revisions, ${r.assets} assets, ${r.gitBundles} git bundles${safetySuffix}`,
+      `システムデータを復元しました（${res.mode}）: ユーザー ${r.users}・ワークスペース ${r.workspaces}・ドキュメント ${r.documents}${safetySuffix}`
+    );
+  };
+
+  const handleImportFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || importingFull) return;
+
+    const confirmMsg =
+      importMode === 'replace'
+        ? pick(
+            `确认从 "${file.name}" 执行【完整覆盖恢复】吗？\n\n这将替换当前系统的所有用户账号、配置与工作区文档（${createSafetyBackup ? '恢复前会自动在 OSS 创建一份安全备份' : '未开启恢复前安全备份！'}）。`,
+            `Restore full system from "${file.name}" in REPLACE mode?\n\nThis overwrites current users, config, and workspaces (${createSafetyBackup ? 'a pre-restore safety backup will be created on OSS first' : 'safety backup is disabled!'}).`,
+            `"${file.name}" から【完全上書き復元】を実行しますか？`
+          )
+        : pick(
+            `确认从 "${file.name}" 执行【安全合并导入】吗？\n\n已有账号和工作区文档将保留，缺失的数据会被导入合并。`,
+            `Import "${file.name}" in MERGE mode?\n\nExisting users and documents are preserved while missing entries are merged.`,
+            `"${file.name}" から【マージインポート】を実行しますか？`
+          );
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setImportingFull(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await authApi.importFullSystemZip(file, {
+        mode: importMode,
+        createSafetyBackup,
+      });
+      setOverview({
+        config: res.config,
+        status: res.status,
+        backups: res.backups,
+      });
+      setDraft(res.config);
+      setLastRestoreResult(res);
+      setNotice(formatRestoreNotice(res));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Full system import failed');
+    } finally {
+      setImportingFull(false);
+    }
+  };
+
+  const handleRestoreSnapshot = async (id: string, filename: string) => {
+    if (restoringId || importingFull) return;
+    const confirmMsg =
+      importMode === 'replace'
+        ? pick(
+            `确认从 OSS 快照 "${filename}" 执行【完整覆盖恢复】吗？\n\n${createSafetyBackup ? '恢复前会自动在 OSS 创建当前状态的安全备份。' : '警告：当前未开启恢复前安全备份！'}`,
+            `Restore from OSS snapshot "${filename}" in REPLACE mode?`,
+            `OSS スナップショット "${filename}" から復元しますか？`
+          )
+        : pick(
+            `确认从 OSS 快照 "${filename}" 执行【安全合并恢复】吗？`,
+            `Merge-restore from OSS snapshot "${filename}"?`,
+            `OSS スナップショット "${filename}" からマージ復元しますか？`
+          );
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setRestoringId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await authApi.restoreBackupById(id, {
+        mode: importMode,
+        createSafetyBackup,
+      });
+      setOverview({
+        config: res.config,
+        status: res.status,
+        backups: res.backups,
+      });
+      setDraft(res.config);
+      setLastRestoreResult(res);
+      setNotice(formatRestoreNotice(res));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Snapshot restore failed');
+    } finally {
+      setRestoringId(null);
     }
   };
 
@@ -351,6 +503,233 @@ export const AdminBackupPanel: React.FC = () => {
                   : pick('暂无记录', 'Never', '未実行')}
               </div>
             </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Full-System Export & Verified Import / Restore Card */}
+      <div
+        className="rounded-xl border p-4 space-y-4"
+        style={{
+          backgroundColor: 'var(--side-bar-bg-color, var(--bg-color))',
+          borderColor: 'var(--border-color)',
+        }}
+      >
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <FileArchive
+              size={17}
+              weight="duotone"
+              style={{ color: 'var(--accent-color)' }}
+            />
+            <h3
+              className="text-[13.5px] font-semibold"
+              style={{ color: 'var(--heading-color)' }}
+            >
+              {pick(
+                '整站全量数据导出 / 导入恢复',
+                'Full-System Export & Verified Import / Restore',
+                'システム全体データのエクスポート・復元'
+              )}
+            </h3>
+          </div>
+          <p
+            className="text-[12px] leading-relaxed"
+            style={{ color: 'var(--muted-text-color)' }}
+          >
+            {pick(
+              '一键导出所有用户账号、权限配置、MCP 令牌及全部 OSS 工作区文档/历史版本/附件/Git 仓库为带全文件 SHA-256 校验的 ZIP 压缩包；导入时自动校验完整性、同步写回本地与 OSS 并热重载服务状态。',
+              'Export all users, auth config, tokens, and every OSS workspace (docs, revisions, assets, Git bundles) into a SHA-256 verified ZIP archive. Importing verifies every checksum, writes back to local disk + OSS, and hot-reloads live server state.',
+              '全ユーザー・設定・トークンと OSS 上の全ワークスペースを SHA-256 検証付き ZIP で一括エクスポート／復元できます。'
+            )}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* Export Panel */}
+          <div
+            className="rounded-lg border p-3.5 flex flex-col justify-between gap-3"
+            style={{
+              backgroundColor: 'var(--bg-color)',
+              borderColor: 'var(--subtle-border-color)',
+            }}
+          >
+            <div className="space-y-2.5">
+              <div
+                className="text-[12.5px] font-semibold"
+                style={{ color: 'var(--heading-color)' }}
+              >
+                {pick('导出整站数据包', 'Export Full System Archive', '全データエクスポート')}
+              </div>
+              <div className="space-y-1.5 text-[12px]" style={{ color: 'var(--text-color)' }}>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={exportIncludeRevisions}
+                    onChange={(e) => setExportIncludeRevisions(e.target.checked)}
+                    className="rounded accent-[var(--accent-color)]"
+                  />
+                  <span>{pick('包含文档历史版本快照 (revisions)', 'Include document revisions', '履歴スナップショットを含む')}</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={exportIncludeGit}
+                    onChange={(e) => setExportIncludeGit(e.target.checked)}
+                    className="rounded accent-[var(--accent-color)]"
+                  />
+                  <span>{pick('包含用户独立 Git 仓库 (repo.bundle)', 'Include per-user Git bundles', 'Git バンドルを含む')}</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={exportIncludeAssets}
+                    onChange={(e) => setExportIncludeAssets(e.target.checked)}
+                    className="rounded accent-[var(--accent-color)]"
+                  />
+                  <span>{pick('包含工作区附件资源 (assets)', 'Include workspace assets', '添付ファイルを含む')}</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={exportSaveToOss}
+                    onChange={(e) => setExportSaveToOss(e.target.checked)}
+                    className="rounded accent-[var(--accent-color)]"
+                  />
+                  <span>{pick('导出同时在 OSS 留存一份快照', 'Also archive a copy to OSS', 'OSS にも同時保存')}</span>
+                </label>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              className="w-full"
+              onClick={() => void handleExportFullSystem()}
+              disabled={exportingFull}
+            >
+              {exportingFull ? (
+                <CircleNotch size={14} className="animate-spin" />
+              ) : (
+                <DownloadSimple size={14} weight="bold" />
+              )}
+              <span>
+                {exportingFull
+                  ? pick('正在打包整站数据…', 'Packaging full system…', 'エクスポート中…')
+                  : pick('一键导出整站数据 (.zip)', 'Export Full System (.zip)', '全データをエクスポート (.zip)')}
+              </span>
+            </Button>
+          </div>
+
+          {/* Import / Restore Panel */}
+          <div
+            className="rounded-lg border p-3.5 flex flex-col justify-between gap-3"
+            style={{
+              backgroundColor: 'var(--bg-color)',
+              borderColor: 'var(--subtle-border-color)',
+            }}
+          >
+            <div className="space-y-2.5">
+              <div
+                className="text-[12.5px] font-semibold"
+                style={{ color: 'var(--heading-color)' }}
+              >
+                {pick('导入 / 恢复整站数据', 'Import / Restore System Archive', '全データインポート・復元')}
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor={`${idPrefix}-import-mode`}
+                  className="block text-[11.5px] font-medium"
+                  style={{ color: 'var(--muted-text-color)' }}
+                >
+                  {pick('恢复模式（也适用于下方 OSS 快照一键恢复）', 'Restore Mode (also applies to OSS snapshots below)', '復元モード')}
+                </label>
+                <Select
+                  value={importMode}
+                  onValueChange={(val) => setImportMode(val as SystemImportMode)}
+                >
+                  <SelectTrigger id={`${idPrefix}-import-mode`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="replace">
+                      {pick('完整覆盖恢复 (replace) — 整站回滚/迁移', 'Full Replace — Rollback / Migration', '完全上書き (replace)')}
+                    </SelectItem>
+                    <SelectItem value="merge">
+                      {pick('安全合并导入 (merge) — 保留现有数据并补充缺失项', 'Safe Merge — Keep existing & add missing', '安全マージ (merge)')}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <label
+                htmlFor={`${idPrefix}-safety-backup`}
+                className="flex items-center justify-between gap-2 cursor-pointer text-[12px] pt-0.5"
+                style={{ color: 'var(--text-color)' }}
+              >
+                <span>
+                  {pick(
+                    '恢复前自动创建 OSS 安全备份（强烈建议）',
+                    'Auto-create OSS safety backup before restore',
+                    '復元前に OSS 安全バックアップを自動作成'
+                  )}
+                </span>
+                <Switch
+                  id={`${idPrefix}-safety-backup`}
+                  checked={createSafetyBackup}
+                  onCheckedChange={setCreateSafetyBackup}
+                />
+              </label>
+            </div>
+
+            <div>
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".zip,application/zip"
+                className="hidden"
+                onChange={(e) => void handleImportFileSelected(e)}
+              />
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                className="w-full"
+                onClick={() => importFileRef.current?.click()}
+                disabled={importingFull || Boolean(restoringId)}
+              >
+                {importingFull ? (
+                  <CircleNotch size={14} className="animate-spin" />
+                ) : (
+                  <UploadSimple size={14} weight="bold" />
+                )}
+                <span>
+                  {importingFull
+                    ? pick('正在校验并恢复数据…', 'Verifying & restoring…', '復元中…')
+                    : pick('选择备份包 (.zip) 导入恢复', 'Import & Restore Backup (.zip)', 'ZIP から復元')}
+                </span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {lastRestoreResult ? (
+          <div
+            className="rounded-lg border px-3 py-2 text-[11.5px] font-mono"
+            style={{
+              backgroundColor: 'var(--bg-color)',
+              borderColor: 'var(--subtle-border-color)',
+              color: 'var(--muted-text-color)',
+            }}
+          >
+            {pick('最近一次恢复摘要', 'Last restore summary', '直近の復元結果')}: format=
+            {lastRestoreResult.sourceFormat} · files={lastRestoreResult.restored.totalFiles} ·
+            users={lastRestoreResult.restored.users} · docs={lastRestoreResult.restored.documents}
+            {lastRestoreResult.safetyBackupId
+              ? ` · safety=${lastRestoreResult.safetyBackupId}`
+              : ''}
           </div>
         ) : null}
       </div>
@@ -676,18 +1055,42 @@ export const AdminBackupPanel: React.FC = () => {
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   {item.status === 'completed' ? (
-                    <a
-                      href={authApi.getBackupDownloadUrl(item.id)}
-                      download={item.filename}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] transition-colors hover:bg-[var(--hover-bg)]"
-                      style={{
-                        borderColor: 'var(--border-color)',
-                        color: 'var(--heading-color)',
-                      }}
-                    >
-                      <DownloadSimple size={13} />
-                      <span>{pick('下载', 'Download', 'DL')}</span>
-                    </a>
+                    <>
+                      <button
+                        type="button"
+                        disabled={Boolean(restoringId) || importingFull}
+                        onClick={() => void handleRestoreSnapshot(item.id, item.filename)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] transition-colors cursor-pointer hover:bg-[var(--hover-bg)] disabled:opacity-50"
+                        style={{
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--accent-color)',
+                        }}
+                        title={pick(
+                          '从此 OSS 备份快照恢复系统数据',
+                          'Restore system from this OSS backup snapshot',
+                          'このスナップショットから復元'
+                        )}
+                      >
+                        {restoringId === item.id ? (
+                          <CircleNotch size={13} className="animate-spin" />
+                        ) : (
+                          <ArrowCounterClockwise size={13} />
+                        )}
+                        <span>{pick('恢复', 'Restore', '復元')}</span>
+                      </button>
+                      <a
+                        href={authApi.getBackupDownloadUrl(item.id)}
+                        download={item.filename}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] transition-colors hover:bg-[var(--hover-bg)]"
+                        style={{
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--heading-color)',
+                        }}
+                      >
+                        <DownloadSimple size={13} />
+                        <span>{pick('下载', 'Download', 'DL')}</span>
+                      </a>
+                    </>
                   ) : null}
                   <button
                     type="button"

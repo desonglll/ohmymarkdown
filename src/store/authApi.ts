@@ -103,10 +103,43 @@ export interface BackupOverviewResponse {
   backups: BackupRecord[];
 }
 
+export type SystemImportMode = 'replace' | 'merge';
+
+export interface SystemExportOptions {
+  includeRevisions?: boolean;
+  includeGitBundles?: boolean;
+  includeAssets?: boolean;
+  saveToOss?: boolean;
+}
+
+export interface SystemImportResult {
+  ok: true;
+  mode: SystemImportMode;
+  sourceBackupId: string;
+  sourceFormat: string;
+  safetyBackupId: string | null;
+  restored: {
+    authFiles: number;
+    users: number;
+    workspaces: number;
+    documents: number;
+    revisions: number;
+    assets: number;
+    gitBundles: number;
+    totalFiles: number;
+  };
+}
+
+export type SystemImportResponse = SystemImportResult & BackupOverviewResponse;
+
 async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
-  if (init.body !== undefined && !headers.has('Content-Type')) {
+  if (
+    init.body !== undefined &&
+    !(init.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -331,5 +364,75 @@ export const authApi = {
 
   getBackupDownloadUrl(id: string): string {
     return `/api/v1/admin/backups/${encodeURIComponent(id)}/download`;
+  },
+
+  getFullSystemExportUrl(opts: SystemExportOptions = {}): string {
+    const params = new URLSearchParams();
+    if (opts.includeRevisions === false) params.set('includeRevisions', 'false');
+    if (opts.includeGitBundles === false) params.set('includeGitBundles', 'false');
+    if (opts.includeAssets === false) params.set('includeAssets', 'false');
+    if (opts.saveToOss === true) params.set('saveToOss', 'true');
+    const qs = params.toString();
+    return qs ? `/api/v1/admin/system/export?${qs}` : '/api/v1/admin/system/export';
+  },
+
+  async exportFullSystemArchive(
+    opts: SystemExportOptions = {}
+  ): Promise<{ blob: Blob; filename: string; backupId: string | null; sha256: string | null }> {
+    const response = await fetch(this.getFullSystemExportUrl(opts), {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      let message = `Export failed (${response.status})`;
+      try {
+        const json = (await response.json()) as { error?: string };
+        if (json?.error) message = json.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(message);
+    }
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = match?.[1] || `typomark-full-system-${Date.now()}.zip`;
+    const blob = await response.blob();
+    return {
+      blob,
+      filename,
+      backupId: response.headers.get('X-Backup-Id'),
+      sha256: response.headers.get('X-Backup-Sha256'),
+    };
+  },
+
+  async importFullSystemZip(
+    file: File,
+    opts: { mode?: SystemImportMode; createSafetyBackup?: boolean } = {}
+  ): Promise<SystemImportResponse> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('mode', opts.mode ?? 'replace');
+    form.append('createSafetyBackup', opts.createSafetyBackup === false ? 'false' : 'true');
+    return requestJson<SystemImportResponse>('/api/v1/admin/system/import', {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  async restoreBackupById(
+    id: string,
+    opts: { mode?: SystemImportMode; createSafetyBackup?: boolean } = {}
+  ): Promise<SystemImportResponse> {
+    return requestJson<SystemImportResponse>(
+      `/api/v1/admin/backups/${encodeURIComponent(id)}/restore`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: opts.mode ?? 'replace',
+          createSafetyBackup: opts.createSafetyBackup !== false,
+        }),
+      }
+    );
   },
 };

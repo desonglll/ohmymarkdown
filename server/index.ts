@@ -11,7 +11,13 @@ import {
   type AuthContext,
   type StoredUser,
 } from './auth.ts';
-import { BackupService, type BackupConfig } from './backupService.ts';
+import {
+  BackupService,
+  BackupValidationError,
+  MAX_SYSTEM_IMPORT_ZIP_BYTES,
+  type BackupConfig,
+  type SystemImportMode,
+} from './backupService.ts';
 import { SseEventHub } from './events.ts';
 import { ExportQueueService, MAX_ZIP_IMPORT_BYTES } from './exportQueue.ts';
 import { GitWorkspaceHistory } from './gitHistory.ts';
@@ -431,6 +437,11 @@ export async function createTypoMarkServer(
     dataDir,
     ossPrefix: storage.ossPrefix,
     tickIntervalMs: options.backupTickIntervalMs,
+    onAfterRestore: async (workspaceIds, mode) => {
+      await auth.reloadFromStorage();
+      await storage.reloadFromStorage();
+      await git.resetAfterRestore(mode === 'replace' ? undefined : workspaceIds);
+    },
   });
   await backups.init();
 
@@ -722,6 +733,102 @@ export async function createTypoMarkServer(
         return jsonResponse(req, { error: 'Method not allowed' }, 405);
       }
 
+      // ---- Admin Complete System Export & Full Restore/Import ----
+      if (pathname === '/api/v1/admin/system/export') {
+        const admin = requireAdmin(req);
+        if (method === 'GET' || method === 'POST') {
+          let includeRevisions = url.searchParams.get('includeRevisions') !== 'false';
+          let includeGitBundles = url.searchParams.get('includeGitBundles') !== 'false';
+          let includeAssets = url.searchParams.get('includeAssets') !== 'false';
+          let saveToOss = url.searchParams.get('saveToOss') === 'true';
+
+          if (method === 'POST') {
+            const contentType = req.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+              const body = await readJsonBody<{
+                includeRevisions?: boolean;
+                includeGitBundles?: boolean;
+                includeAssets?: boolean;
+                saveToOss?: boolean;
+              }>(req, AUTH_JSON_BODY_MAX_BYTES);
+              if (typeof body.includeRevisions === 'boolean') includeRevisions = body.includeRevisions;
+              if (typeof body.includeGitBundles === 'boolean') includeGitBundles = body.includeGitBundles;
+              if (typeof body.includeAssets === 'boolean') includeAssets = body.includeAssets;
+              if (typeof body.saveToOss === 'boolean') saveToOss = body.saveToOss;
+            }
+          }
+
+          const exported = await backups.exportFullSystemArchive({
+            includeRevisions,
+            includeGitBundles,
+            includeAssets,
+            saveToOss,
+            triggeredBy: admin.username,
+          });
+
+          return new Response(new Uint8Array(exported.data), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/zip',
+              'Content-Length': String(exported.data.byteLength),
+              'Content-Disposition': `attachment; filename="${exported.filename}"`,
+              'X-Backup-Id': exported.id,
+              'X-Backup-Sha256': exported.sha256,
+              'Cache-Control': 'no-store',
+              ...SECURITY_HEADERS,
+              ...buildCorsHeaders(req),
+            },
+          });
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname === '/api/v1/admin/system/import') {
+        const admin = requireAdmin(req);
+        if (method === 'POST') {
+          let mode: SystemImportMode =
+            url.searchParams.get('mode') === 'merge' ? 'merge' : 'replace';
+          let createSafetyBackup =
+            url.searchParams.get('createSafetyBackup') !== 'false';
+          let zipBytes: Uint8Array;
+
+          const contentType = (req.headers.get('content-type') || '').toLowerCase();
+          if (contentType.includes('multipart/form-data')) {
+            const form = await req.formData();
+            const fileField = form.get('file');
+            if (!(fileField instanceof Blob)) {
+              throw new BackupValidationError('Missing "file" ZIP upload in multipart form');
+            }
+            const modeField = form.get('mode');
+            if (modeField === 'merge' || modeField === 'replace') {
+              mode = modeField;
+            }
+            const safetyField = form.get('createSafetyBackup');
+            if (safetyField === 'false') {
+              createSafetyBackup = false;
+            } else if (safetyField === 'true') {
+              createSafetyBackup = true;
+            }
+            zipBytes = new Uint8Array(await fileField.arrayBuffer());
+          } else {
+            zipBytes = new Uint8Array(await req.arrayBuffer());
+          }
+
+          const result = await backups.importFullSystemArchive(zipBytes, {
+            mode,
+            createSafetyBackup,
+            triggeredBy: admin.username,
+          });
+          return jsonResponse(
+            req,
+            { ...result, ...backups.getOverview() },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
       // ---- Admin Scheduled Server Backups to OSS ----
       if (pathname === '/api/v1/admin/backups') {
         requireAdmin(req);
@@ -766,8 +873,39 @@ export async function createTypoMarkServer(
       }
 
       if (pathname.startsWith('/api/v1/admin/backups/')) {
-        requireAdmin(req);
+        const admin = requireAdmin(req);
         const rest = pathname.slice('/api/v1/admin/backups/'.length);
+
+        if (rest.endsWith('/restore')) {
+          if (method !== 'POST') {
+            return jsonResponse(req, { error: 'Method not allowed' }, 405);
+          }
+          const backupId = safeDecodeSegment(rest.slice(0, -'/restore'.length));
+          let mode: SystemImportMode = 'replace';
+          let createSafetyBackup = true;
+          const contentType = (req.headers.get('content-type') || '').toLowerCase();
+          if (contentType.includes('application/json')) {
+            const body = await readJsonBody<{
+              mode?: SystemImportMode;
+              createSafetyBackup?: boolean;
+            }>(req, AUTH_JSON_BODY_MAX_BYTES);
+            if (body.mode === 'merge' || body.mode === 'replace') mode = body.mode;
+            if (typeof body.createSafetyBackup === 'boolean') {
+              createSafetyBackup = body.createSafetyBackup;
+            }
+          }
+          const result = await backups.restoreFromBackupId(backupId, {
+            mode,
+            createSafetyBackup,
+            triggeredBy: admin.username,
+          });
+          return jsonResponse(
+            req,
+            { ...result, ...backups.getOverview() },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
 
         if (rest.endsWith('/download')) {
           if (method !== 'GET') {
@@ -1547,6 +1685,11 @@ export async function createTypoMarkServer(
         }
         return jsonResponse(req, { error: err.message }, err.status, extraHeaders);
       }
+      if (err instanceof BackupValidationError) {
+        return jsonResponse(req, { error: err.message }, err.status, {
+          'Cache-Control': 'no-store',
+        });
+      }
       if (err instanceof StorageValidationError) {
         return jsonResponse(req, { error: err.message }, 400);
       }
@@ -1562,7 +1705,7 @@ export async function createTypoMarkServer(
     port,
     hostname,
     idleTimeout: 255, // Keep SSE connections alive across 25s heartbeats
-    maxRequestBodySize: MAX_ZIP_IMPORT_BYTES + 2 * 1024 * 1024, // 82 MB headroom for ZIP imports
+    maxRequestBodySize: MAX_SYSTEM_IMPORT_ZIP_BYTES + 2 * 1024 * 1024, // 202 MB headroom for full system ZIP imports
     fetch: handleRequest,
   });
 

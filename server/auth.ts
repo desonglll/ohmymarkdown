@@ -523,6 +523,31 @@ export class AuthManager {
     await this.flushPendingOssWrites().catch(() => {});
   }
 
+  /** Hot-reloads users, config, API tokens, sessions & secret from local disk / OSS after a full restore. */
+  async reloadFromStorage(): Promise<void> {
+    return this.withLock(async () => {
+      this.usersById.clear();
+      this.usersByUsername.clear();
+      this.usersUpdatedAt = 0;
+      this.config = { allowRegistration: true };
+      this.configUpdatedAt = 0;
+      this.tokensById.clear();
+      this.tokensByHash.clear();
+      this.tokensUpdatedAt = 0;
+      this.revokedSessions.clear();
+      this.dirtyUsersOss = false;
+      this.dirtyConfigOss = false;
+      this.dirtyTokensOss = false;
+
+      await fs.mkdir(this.authDir, { recursive: true });
+      await this.loadOrGenerateSessionSecret();
+      await this.hydrateUsers();
+      await this.hydrateConfig();
+      await this.hydrateTokens();
+      await this.loadRevokedSessions();
+    });
+  }
+
   private async loadOrGenerateSessionSecret(): Promise<void> {
     const envSecret = this.explicitSecret?.trim();
     if (envSecret) {
