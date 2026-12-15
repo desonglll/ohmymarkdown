@@ -54,6 +54,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui';
+import { InspirationalQuote } from './InspirationalQuote';
 
 export interface MenuBarProps {
   activeDoc: MarkdownDocument | null;
@@ -960,8 +961,19 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           </nav>
         </div>
 
-        {/* Center: Quiet Typora-style Centered Document Title */}
-        <div className="flex-1 min-w-0 flex items-center justify-center px-2">
+        {/* Center-Left & Center: Top Blank Area Inspirational Quote + Quiet Document Title */}
+        <div className="flex-1 min-w-0 flex items-center justify-between gap-2 px-1">
+          {!settings.focusMode ? (
+            <div
+              className="flex-1 min-w-0 flex items-center pl-2.5 ml-1 border-l"
+              style={{ borderColor: 'var(--subtle-border-color)' }}
+            >
+              <InspirationalQuote />
+            </div>
+          ) : (
+            <div className="flex-1" />
+          )}
+
           {activeDoc ? (
             editingTitle ? (
               <input
@@ -980,7 +992,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     setEditingTitle(false);
                   }
                 }}
-                className="px-2 py-0.5 text-[12.5px] rounded border outline-none w-52 text-center"
+                className="px-2 py-0.5 text-[12.5px] rounded border outline-none w-48 text-center shrink-0"
                 style={{
                   backgroundColor: 'var(--bg-color)',
                   borderColor: 'var(--accent-color)',
@@ -997,7 +1009,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     ? `${activeDoc.title} · ${new Date(lastSavedAt).toLocaleTimeString()}`
                     : activeDoc.title
                 }
-                className="truncate max-w-[260px] text-[12.5px] font-medium px-2 py-0.5 rounded-md hover:bg-[var(--hover-bg)] transition-colors cursor-text"
+                className="hidden xl:inline-block truncate max-w-[190px] text-[12px] font-medium px-2 py-0.5 rounded-md hover:bg-[var(--hover-bg)] transition-colors cursor-text shrink-0 opacity-80 hover:opacity-100"
                 style={{ color: 'var(--heading-color)' }}
               >
                 {activeDoc.title.replace(/\.md$/i, '')}

@@ -32,6 +32,7 @@ import {
 } from '../editor/frontmatter/frontmatterManager';
 import { useI18n } from '../i18n';
 import type { MarkdownDocument } from '../types';
+import { InspirationalQuote } from './InspirationalQuote';
 
 export interface FrontmatterPanelProps {
   doc: MarkdownDocument;
@@ -367,6 +368,17 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
         borderColor: 'var(--subtle-border-color)',
       }}
     >
+      {/* Mobile-only subtle top inspirational motto strip (auto-hidden when keyboard opens or focus mode is on) */}
+      <div
+        className="md:hidden w-full px-2.5 py-0.5 border-b flex items-center justify-center"
+        style={{
+          borderColor: 'var(--subtle-border-color)',
+          backgroundColor: 'var(--side-bar-bg-color)',
+        }}
+      >
+        <InspirationalQuote compact />
+      </div>
+
       <div className="w-full px-2.5 md:px-3.5 py-1.5 flex items-start gap-2">
         {/* Far-Left In-Document Outline Toggle Button (directly adjacent to left workspace sidebar!) */}
         {onToggleOutline ? (
