@@ -1,4 +1,5 @@
 export type NoteColor = 'amber' | 'blue' | 'emerald' | 'rose' | 'purple';
+export type NoteKind = 'note' | 'unknown';
 
 export const NOTE_COLORS: readonly NoteColor[] = [
   'amber',
@@ -10,6 +11,7 @@ export const NOTE_COLORS: readonly NoteColor[] = [
 
 export interface DocumentNote {
   id: string;
+  kind?: NoteKind; // 'note' (default margin comment) | 'unknown' ("我不懂的东西" study bookmark)
   quote: string; // exact selected text snippet
   prefix: string; // up to 24 chars immediately before quote (for disambiguation)
   suffix: string; // up to 24 chars immediately after quote
@@ -122,6 +124,7 @@ export function parseDocumentNotes(markdown: string): DocumentNote[] {
 
       notes.push({
         id: rec.id,
+        kind: rec.kind === 'unknown' ? 'unknown' : 'note',
         quote: rec.quote,
         prefix: typeof rec.prefix === 'string' ? rec.prefix : '',
         suffix: typeof rec.suffix === 'string' ? rec.suffix : '',
@@ -174,7 +177,8 @@ export function createDocumentNote(
   from: number,
   to: number,
   comment = '',
-  color: NoteColor = 'amber'
+  color: NoteColor = 'amber',
+  kind: NoteKind = 'note'
 ): { note: DocumentNote; nextMarkdown: string } {
   const commentRange = findNotesCommentRange(markdown);
   const bodyEnd = commentRange ? commentRange.from : markdown.length;
@@ -191,11 +195,12 @@ export function createDocumentNote(
   const now = Date.now();
   const note: DocumentNote = {
     id: generateNoteId(now),
+    kind,
     quote,
     prefix,
     suffix,
     comment,
-    color: isValidNoteColor(color) ? color : 'amber',
+    color: isValidNoteColor(color) ? color : kind === 'unknown' ? 'purple' : 'amber',
     createdAt: now,
     updatedAt: now,
     resolved: false,

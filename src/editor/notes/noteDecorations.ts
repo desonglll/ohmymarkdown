@@ -14,6 +14,7 @@ import {
   findNotesCommentRange,
   parseDocumentNotes,
   type DocumentNote,
+  type NoteKind,
 } from './noteStore';
 
 /**
@@ -24,7 +25,7 @@ export const setActiveNoteIdEffect = StateEffect.define<string | null>();
 
 export interface NoteDecorationsOptions {
   activeNoteId?: string | null;
-  onClickNote?: (noteId: string) => void;
+  onClickNote?: (noteId: string, kind: NoteKind) => void;
   /** When true (Source Mode), raw trailing notes comment is kept visible if desired; default false hides it unless cursor is inside */
   sourceMode?: boolean;
 }
@@ -170,24 +171,38 @@ function buildNoteDecorations(
     }
   }
 
-  // 2. Highlight every anchored DocumentNote in the document body
+  // 2. Highlight every anchored DocumentNote (margin notes + "unknown / to-learn" bookmarks)
   for (const { note, from, to } of cached.anchors) {
     const isActive = activeNoteId !== null && activeNoteId === note.id;
-    const classes = [
-      'cm-md-note-anchor',
-      `cm-md-note-${note.color}`,
-      isActive ? 'cm-md-note-active' : '',
-      note.resolved ? 'cm-md-note-resolved' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
+    const isUnknown = note.kind === 'unknown';
+    const classes = isUnknown
+      ? [
+          'cm-md-unknown-anchor',
+          isActive ? 'cm-md-unknown-active' : '',
+          note.resolved ? 'cm-md-unknown-resolved' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : [
+          'cm-md-note-anchor',
+          `cm-md-note-${note.color}`,
+          isActive ? 'cm-md-note-active' : '',
+          note.resolved ? 'cm-md-note-resolved' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
 
     ranges.push(
       Decoration.mark({
         class: classes,
         attributes: {
           'data-note-id': note.id,
-          title: note.comment || 'Note',
+          'data-note-kind': isUnknown ? 'unknown' : 'note',
+          title: isUnknown
+            ? note.resolved
+              ? `已搞懂：${note.quote}`
+              : `我不懂的东西：${note.quote}`
+            : note.comment || 'Note',
         },
       }).range(from, to)
     );
@@ -277,8 +292,10 @@ export function createNoteDecorationsExtension(
       const target = event.target as HTMLElement | null;
       const anchorEl = target?.closest?.('[data-note-id]') as HTMLElement | null;
       const noteId = anchorEl?.getAttribute('data-note-id');
+      const kind: NoteKind =
+        anchorEl?.getAttribute('data-note-kind') === 'unknown' ? 'unknown' : 'note';
       if (noteId) {
-        options.onClickNote(noteId);
+        options.onClickNote(noteId, kind);
       }
       return false;
     },

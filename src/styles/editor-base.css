@@ -162,6 +162,8 @@
 .cm-editor .cm-md-kbd .cm-md-selected,
 .cm-editor .cm-md-note-anchor.cm-md-selected,
 .cm-editor .cm-md-note-anchor .cm-md-selected,
+.cm-editor .cm-md-unknown-anchor.cm-md-selected,
+.cm-editor .cm-md-unknown-anchor .cm-md-selected,
 .cm-editor .cm-searchMatch.cm-md-selected,
 .cm-editor .cm-searchMatch .cm-md-selected {
   background-color: var(--selection-bg-solid, var(--selection-bg)) !important;
@@ -1858,4 +1860,29 @@
 .cm-md-note-resolved {
   opacity: 0.55;
   border-bottom-style: dashed;
+}
+
+/* "我不懂的东西" (To-Learn / Unknown Concept) Inline Anchor */
+.cm-md-unknown-anchor {
+  border-radius: 3px;
+  padding: 0.5px 1.5px;
+  cursor: text;
+  background-color: rgba(139, 92, 246, 0.11);
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: rgba(124, 58, 237, 0.72);
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1.35px;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cm-md-unknown-anchor.cm-md-unknown-active {
+  background-color: rgba(139, 92, 246, 0.24);
+  box-shadow: 0 0 0 1.5px rgba(124, 58, 237, 0.45);
+}
+
+.cm-md-unknown-anchor.cm-md-unknown-resolved {
+  background-color: rgba(16, 185, 129, 0.08);
+  text-decoration-style: dotted;
+  text-decoration-color: rgba(16, 185, 129, 0.65);
 }

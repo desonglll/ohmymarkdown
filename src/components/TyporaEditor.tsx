@@ -48,9 +48,14 @@ import {
   findNoteAnchorInDoc,
   findNotesCommentRange,
   type DocumentNote,
+  type NoteKind,
 } from '../editor/notes/noteStore';
 import { MarginNotesLayer } from './MarginNotesLayer';
-import { DocumentOutlineRail } from './DocumentOutlineRail';
+import {
+  DocumentOutlineRail,
+  type LeftRailMode,
+  type UnknownBookmarkItem,
+} from './DocumentOutlineRail';
 import {
   SelectionBubbleToolbar,
   type SelectionRectBox,
@@ -112,16 +117,22 @@ export interface TyporaEditorProps {
   notes?: DocumentNote[];
   showMarginNotes?: boolean;
   outline?: OutlineItem[];
+  unknownItems?: UnknownBookmarkItem[];
+  leftRailMode?: LeftRailMode;
   activeLine?: number;
   outlineOpen?: boolean;
   onToggleOutline?: () => void;
   onJumpToHeading?: (item: OutlineItem) => void;
+  onJumpToUnknown?: (item: UnknownBookmarkItem) => void;
+  onToggleUnknownResolved?: (id: string, resolved: boolean) => void;
+  onDeleteUnknown?: (id: string) => void;
   isMobile?: boolean;
   isKeyboardOpen?: boolean;
   livePptOpen?: boolean;
   contextMenuOpen?: boolean;
   onAddNote?: (from: number, to: number) => void;
-  onClickNote?: (noteId: string) => void;
+  onAddUnknown?: (from: number, to: number) => void;
+  onClickNote?: (noteId: string, kind: NoteKind) => void;
   onSelectNote?: (noteId: string, jumpToEditor?: boolean) => void;
   onUpdateNote?: (
     noteId: string,
@@ -250,15 +261,21 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       notes = [],
       showMarginNotes = true,
       outline = [],
+      unknownItems = [],
+      leftRailMode = 'outline',
       activeLine = 1,
       outlineOpen = false,
       onToggleOutline,
       onJumpToHeading,
+      onJumpToUnknown,
+      onToggleUnknownResolved,
+      onDeleteUnknown,
       isMobile = false,
       isKeyboardOpen = false,
       livePptOpen = false,
       contextMenuOpen = false,
       onAddNote,
+      onAddUnknown,
       onClickNote,
       onSelectNote,
       onUpdateNote,
@@ -661,7 +678,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       createNoteDecorationsExtension({
         activeNoteId: callbacksRef.current.activeNoteId,
         sourceMode,
-        onClickNote: (noteId) => callbacksRef.current.onClickNote?.(noteId),
+        onClickNote: (noteId, kind) => callbacksRef.current.onClickNote?.(noteId, kind),
       });
 
     const buildLivePreviewExtension = (sourceMode: boolean) => {
@@ -773,7 +790,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           if (
             event.button === 0 &&
             target &&
-            !target.closest('.cm-md-note-anchor, .typomark-margin-note')
+            !target.closest('.cm-md-note-anchor, .cm-md-unknown-anchor, .typomark-margin-note')
           ) {
             callbacksRef.current.onClearActiveNote?.();
           }
@@ -1710,10 +1727,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         {onJumpToHeading && onToggleOutline ? (
           <DocumentOutlineRail
             open={outlineOpen}
+            mode={leftRailMode}
             outline={outline}
+            unknownItems={unknownItems}
+            activeUnknownId={activeNoteId}
             activeLine={activeLine}
             inlineMode={canDockInlineOutline}
             onJumpToHeading={onJumpToHeading}
+            onJumpToUnknown={onJumpToUnknown}
+            onToggleUnknownResolved={onToggleUnknownResolved}
+            onDeleteUnknown={onDeleteUnknown}
             onClose={onToggleOutline}
           />
         ) : null}
@@ -1745,6 +1768,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             scheduleMeasureSelectionBubble(80);
           }}
           onAddNote={onAddNote}
+          onAddUnknown={onAddUnknown}
           onClipboard={(op) => {
             const view = viewRef.current;
             if (!view) return;

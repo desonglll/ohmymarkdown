@@ -10,6 +10,7 @@ import {
   Highlighter,
   LinkSimple,
   MagicWand,
+  Question,
   Quotes,
   Scissors,
   Sigma,
@@ -123,6 +124,7 @@ export interface SelectionBubbleToolbarProps {
   isKeyboardOpen?: boolean;
   onAction: (action: EditorActionId) => void;
   onAddNote?: (from: number, to: number) => void;
+  onAddUnknown?: (from: number, to: number) => void;
   onClipboard: (op: 'copy' | 'cut') => void;
   onDismiss: () => void;
 }
@@ -134,6 +136,7 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
   isKeyboardOpen = false,
   onAction,
   onAddNote,
+  onAddUnknown,
   onClipboard,
   onDismiss,
 }) => {
@@ -244,6 +247,12 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
     onDismiss();
   };
 
+  const handleUnknown = () => {
+    setMoreOpen(false);
+    onAddUnknown?.(selection.from, selection.to);
+    onDismiss();
+  };
+
   const moreOpenUpward = pos.placement === 'docked-bottom';
 
   return createPortal(
@@ -306,6 +315,28 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
           >
             <ChatText size={iconSize} weight="duotone" />
             <span>{pick('批注', 'Note', 'メモ')}</span>
+          </button>
+        ) : null}
+
+        {/* 3. Mark as "我不懂的东西" (To-Learn study bookmark) */}
+        {onAddUnknown ? (
+          <button
+            type="button"
+            onClick={handleUnknown}
+            title={pick(
+              '标记到「我不懂的东西」，稍后回头搜索学习',
+              'Mark to "To Learn" list for later review',
+              '「わからないこと」に追加'
+            )}
+            aria-label={pick('不懂', 'To Learn', '不明')}
+            className={`${btnSizeClass} rounded-lg flex items-center justify-center gap-1 font-medium shrink-0 transition-colors cursor-pointer hover:opacity-90 active:scale-95`}
+            style={{
+              backgroundColor: 'rgba(139, 92, 246, 0.14)',
+              color: '#7c3aed',
+            }}
+          >
+            <Question size={iconSize} weight="duotone" />
+            <span>{pick('不懂', 'To Learn', '不明')}</span>
           </button>
         ) : null}
 

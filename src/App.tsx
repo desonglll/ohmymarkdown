@@ -29,6 +29,7 @@ import {
 } from './components';
 import { AppToaster, TooltipProvider, toast } from '@/components/ui';
 import { TyporaEditor } from './components/TyporaEditor';
+import type { LeftRailMode, UnknownBookmarkItem } from './components/DocumentOutlineRail';
 import { PresentationView } from './components/PresentationView';
 import { LivePptSidebar } from './components/LivePptSidebar';
 import { useMobileViewport } from './hooks/useMobileViewport';
@@ -177,6 +178,7 @@ export function App() {
     splitMode: SlideSplitMode;
   }>({ slideIndex: 0, splitMode: 'auto' });
   const [livePptOpen, setLivePptOpen] = useState(false);
+  const [leftRailMode, setLeftRailMode] = useState<LeftRailMode>('outline');
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [externalRenameDocId, setExternalRenameDocId] = useState<string | null>(null);
   const [externalRenameFolder, setExternalRenameFolder] = useState<string | null>(null);
@@ -278,10 +280,38 @@ export function App() {
     [documents, activeDocId]
   );
 
-  const docNotes = useMemo<DocumentNote[]>(
+  const allDocAnnotations = useMemo<DocumentNote[]>(
     () => (activeDoc ? parseDocumentNotes(activeDoc.content) : []),
     [activeDoc?.content]
   );
+
+  const docNotes = useMemo<DocumentNote[]>(
+    () => allDocAnnotations.filter((n) => n.kind !== 'unknown'),
+    [allDocAnnotations]
+  );
+
+  const unknownItems = useMemo<UnknownBookmarkItem[]>(() => {
+    if (!activeDoc) return [];
+    const content = activeDoc.content;
+    const list: UnknownBookmarkItem[] = [];
+    for (const note of allDocAnnotations) {
+      if (note.kind !== 'unknown') continue;
+      const anchor = findNoteAnchorInDoc(content, note);
+      if (!anchor) continue;
+      let lineNumber = 1;
+      for (let i = 0; i < anchor.from; i++) {
+        if (content.charCodeAt(i) === 10) lineNumber++;
+      }
+      list.push({
+        note,
+        lineNumber,
+        from: anchor.from,
+        to: anchor.to,
+      });
+    }
+    list.sort((a, b) => a.from - b.from);
+    return list;
+  }, [activeDoc?.content, allDocAnnotations]);
 
   // Reset active note selection when switching documents
   useEffect(() => {
@@ -821,6 +851,65 @@ export function App() {
     [activeDoc, applyProgrammaticContent, echoMessage, inlineMarginMode]
   );
 
+  const handleAddUnknown = useCallback(
+    (from: number, to: number) => {
+      if (!activeDoc || to <= from) {
+        echoMessage('请先选中不懂的内容');
+        return;
+      }
+      // Deduplicate if the exact same range is already marked
+      const existingSame = unknownItems.find(
+        (item) => Math.abs(item.from - from) <= 1 && Math.abs(item.to - to) <= 1
+      );
+      if (existingSame) {
+        setActiveNoteId(existingSame.note.id);
+        setLeftRailMode('unknowns');
+        if (!settings.outlineOpen) toggleOutline();
+        echoMessage('该片段已在「我不懂的东西」列表中');
+        return;
+      }
+      const { note, nextMarkdown } = createDocumentNote(
+        activeDoc.content,
+        from,
+        to,
+        '',
+        'purple',
+        'unknown'
+      );
+      applyProgrammaticContent(activeDoc.id, nextMarkdown);
+      setActiveNoteId(note.id);
+      echoMessage('已加入「我不懂的东西」');
+    },
+    [activeDoc, applyProgrammaticContent, echoMessage, settings.outlineOpen, toggleOutline, unknownItems]
+  );
+
+  const handleToggleOutlinePanel = useCallback(() => {
+    if (settings.outlineOpen && leftRailMode === 'outline') {
+      toggleOutline();
+    } else {
+      setLeftRailMode('outline');
+      if (!settings.outlineOpen) {
+        toggleOutline();
+      }
+    }
+  }, [leftRailMode, settings.outlineOpen, toggleOutline]);
+
+  const handleToggleUnknownsPanel = useCallback(() => {
+    if (settings.outlineOpen && leftRailMode === 'unknowns') {
+      toggleOutline();
+    } else {
+      setLeftRailMode('unknowns');
+      if (!settings.outlineOpen) {
+        toggleOutline();
+      }
+    }
+  }, [leftRailMode, settings.outlineOpen, toggleOutline]);
+
+  const handleJumpToUnknown = useCallback((item: UnknownBookmarkItem) => {
+    setActiveNoteId(item.note.id);
+    editorRef.current?.selectRangeAndScroll(item.from, item.to);
+  }, []);
+
   const handleUpdateNote = useCallback(
     (noteId: string, patch: Partial<Pick<DocumentNote, 'comment' | 'color' | 'resolved'>>) => {
       if (!activeDoc) return;
@@ -1137,9 +1226,12 @@ export function App() {
                       setMobileNotesOpen((v) => !v);
                     }
                   }}
-                  outlineOpen={settings.outlineOpen}
+                  outlineOpen={settings.outlineOpen && leftRailMode === 'outline'}
                   outlineCount={outline.length}
-                  onToggleOutline={toggleOutline}
+                  onToggleOutline={handleToggleOutlinePanel}
+                  unknownsOpen={settings.outlineOpen && leftRailMode === 'unknowns'}
+                  unknownCount={unknownItems.filter((item) => !item.note.resolved).length}
+                  onToggleUnknowns={handleToggleUnknownsPanel}
                   onMoveFolder={(folder) => {
                     moveDocumentToFolder(activeDoc.id, folder);
                     echoMessage(`Moved to ${folder}`);
@@ -1160,17 +1252,30 @@ export function App() {
                 notes={docNotes}
                 showMarginNotes={showMarginNotes}
                 outline={outline}
+                unknownItems={unknownItems}
+                leftRailMode={leftRailMode}
                 activeLine={activeLine}
                 outlineOpen={settings.outlineOpen}
                 onToggleOutline={toggleOutline}
                 onJumpToHeading={handleJumpToHeading}
+                onJumpToUnknown={handleJumpToUnknown}
+                onToggleUnknownResolved={(id, resolved) => handleUpdateNote(id, { resolved })}
+                onDeleteUnknown={handleDeleteNote}
                 isMobile={isMobile}
                 isKeyboardOpen={isKeyboardOpen}
                 livePptOpen={livePptOpen}
                 contextMenuOpen={Boolean(contextMenu)}
                 onAddNote={handleAddNote}
-                onClickNote={(noteId) => {
+                onAddUnknown={handleAddUnknown}
+                onClickNote={(noteId, kind) => {
                   setActiveNoteId(noteId);
+                  if (kind === 'unknown') {
+                    setLeftRailMode('unknowns');
+                    if (!settings.outlineOpen) {
+                      toggleOutline();
+                    }
+                    return;
+                  }
                   if (inlineMarginMode) {
                     setShowMarginNotes(true);
                   } else {
@@ -1461,6 +1566,7 @@ export function App() {
         onClose={() => setContextMenu(null)}
         onAction={(action) => void handleAction(action)}
         onAddNote={handleAddNote}
+        onAddUnknown={handleAddUnknown}
         onSetOrderedListStart={(lineNumber, newStart) => {
           editorRef.current?.setOrderedListStart(lineNumber, newStart);
         }}

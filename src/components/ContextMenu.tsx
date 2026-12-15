@@ -42,6 +42,7 @@ import {
   Paragraph,
   PencilSimple,
   Presentation,
+  Question,
   Quotes,
   Scissors,
   SplitHorizontal,
@@ -107,6 +108,7 @@ export interface ContextMenuProps {
   onClose: () => void;
   onAction: (action: EditorActionId) => void;
   onAddNote: (from: number, to: number) => void;
+  onAddUnknown?: (from: number, to: number) => void;
   onClipboardAction: (op: 'copy' | 'cut' | 'paste') => void;
   onCreateDocInFolder: (folder: string) => void;
   onRenameDoc: (docId: string) => void;
@@ -182,6 +184,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onClose,
   onAction,
   onAddNote,
+  onAddUnknown,
   onClipboardAction,
   onCreateDocInFolder,
   onRenameDoc,
@@ -687,6 +690,32 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onSelect: () =>
             runAndClose(() => onAddNote(target.selectionFrom, target.selectionTo)),
         },
+        ...(onAddUnknown
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'quick.addUnknown',
+                label: pickLocale(locale, {
+                  en: 'Mark as "To Learn"',
+                  zh: '标记为「我不懂的东西」',
+                  ja: '「わからないこと」に追加',
+                }),
+                hint: !hasSel
+                  ? pickLocale(locale, {
+                      en: 'Select text',
+                      zh: '需选中文本',
+                      ja: 'テキスト選択',
+                    })
+                  : undefined,
+                icon: <Question size={16} weight="duotone" style={{ color: '#7c3aed' }} />,
+                disabled: !hasSel,
+                onSelect: () =>
+                  runAndClose(() =>
+                    onAddUnknown(target.selectionFrom, target.selectionTo)
+                  ),
+              },
+            ]
+          : []),
         ...orderedListEntries,
         { kind: 'divider', id: 'div-editor-1' },
         {
@@ -1016,6 +1045,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     runAndClose,
     onAction,
     onAddNote,
+    onAddUnknown,
     onClipboardAction,
     onCreateDocInFolder,
     onRenameDoc,

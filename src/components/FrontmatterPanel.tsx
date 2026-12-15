@@ -10,6 +10,7 @@ import {
   FolderSimple,
   ListBullets,
   Plus,
+  Question,
   SlidersHorizontal,
   Tag,
   TextAlignLeft,
@@ -45,6 +46,9 @@ export interface FrontmatterPanelProps {
   outlineOpen?: boolean;
   outlineCount?: number;
   onToggleOutline?: () => void;
+  unknownsOpen?: boolean;
+  unknownCount?: number;
+  onToggleUnknowns?: () => void;
   onMoveFolder: (folder: string) => void;
   onChangeFrontmatter: (nextData: FrontmatterData) => void;
   onRenameTitle: (nextTitle: string) => void;
@@ -87,6 +91,9 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
   outlineOpen = false,
   outlineCount = 0,
   onToggleOutline,
+  unknownsOpen = false,
+  unknownCount = 0,
+  onToggleUnknowns,
   onMoveFolder,
   onChangeFrontmatter,
   onRenameTitle,
@@ -380,49 +387,122 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
       </div>
 
       <div className="w-full px-2.5 md:px-3.5 py-1.5 flex items-start gap-2">
-        {/* Far-Left In-Document Outline Toggle Button (directly adjacent to left workspace sidebar!) */}
-        {onToggleOutline ? (
-          <button
-            type="button"
-            onClick={onToggleOutline}
-            title={
-              locale === 'zh-CN'
-                ? outlineOpen
-                  ? '收起文档大纲'
-                  : '展开文档大纲'
-                : locale === 'ja'
-                  ? outlineOpen
-                    ? '目次を閉じる'
-                    : '目次を開く'
-                  : outlineOpen
-                    ? 'Hide Document Outline'
-                    : 'Show Document Outline'
-            }
-            aria-label={labels.toggleOutline}
-            aria-pressed={outlineOpen}
-            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
-            style={{
-              backgroundColor: outlineOpen ? 'var(--active-item-bg)' : 'transparent',
-              borderColor: outlineOpen
-                ? 'color-mix(in srgb, var(--accent-color) 45%, transparent)'
-                : 'var(--subtle-border-color)',
-              color: outlineOpen ? 'var(--accent-color)' : 'var(--muted-text-color)',
-            }}
-          >
-            <ListBullets
-              size={14}
-              weight={outlineOpen ? 'bold' : 'regular'}
-              className="shrink-0"
-            />
-            <span className="hidden sm:inline">
-              {locale === 'zh-CN' ? '目录' : locale === 'ja' ? '目次' : 'Outline'}
-            </span>
-            {outlineCount > 0 ? (
-              <span className="text-[10.5px] opacity-70 tabular-nums">
-                {outlineCount}
-              </span>
+        {/* Far-Left In-Document Outline & "我不懂的东西" Toggle Buttons (directly adjacent to left workspace sidebar!) */}
+        {onToggleOutline || onToggleUnknowns ? (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleOutline ? (
+              <button
+                type="button"
+                onClick={onToggleOutline}
+                title={
+                  locale === 'zh-CN'
+                    ? outlineOpen
+                      ? '收起文档大纲'
+                      : '展开文档大纲'
+                    : locale === 'ja'
+                      ? outlineOpen
+                        ? '目次を閉じる'
+                        : '目次を開く'
+                      : outlineOpen
+                        ? 'Hide Document Outline'
+                        : 'Show Document Outline'
+                }
+                aria-label={labels.toggleOutline}
+                aria-pressed={outlineOpen}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                style={{
+                  backgroundColor: outlineOpen ? 'var(--active-item-bg)' : 'transparent',
+                  borderColor: outlineOpen
+                    ? 'color-mix(in srgb, var(--accent-color) 45%, transparent)'
+                    : 'var(--subtle-border-color)',
+                  color: outlineOpen ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                }}
+              >
+                <ListBullets
+                  size={14}
+                  weight={outlineOpen ? 'bold' : 'regular'}
+                  className="shrink-0"
+                />
+                <span className="hidden sm:inline">
+                  {locale === 'zh-CN' ? '目录' : locale === 'ja' ? '目次' : 'Outline'}
+                </span>
+                {outlineCount > 0 ? (
+                  <span className="text-[10.5px] opacity-70 tabular-nums">
+                    {outlineCount}
+                  </span>
+                ) : null}
+              </button>
             ) : null}
-          </button>
+
+            {onToggleUnknowns ? (
+              <button
+                type="button"
+                onClick={onToggleUnknowns}
+                title={
+                  locale === 'zh-CN'
+                    ? unknownsOpen
+                      ? '收起「我不懂的东西」'
+                      : '查看标注的「我不懂的东西」'
+                    : locale === 'ja'
+                      ? unknownsOpen
+                        ? '「わからないこと」を閉じる'
+                        : '「わからないこと」一覧を開く'
+                      : unknownsOpen
+                        ? 'Hide "Things I Don\'t Know"'
+                        : 'Show "Things I Don\'t Know"'
+                }
+                aria-label={
+                  locale === 'zh-CN'
+                    ? '我不懂的东西'
+                    : locale === 'ja'
+                      ? 'わからないこと'
+                      : 'To Learn'
+                }
+                aria-pressed={unknownsOpen}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                style={{
+                  backgroundColor: unknownsOpen
+                    ? 'rgba(139, 92, 246, 0.13)'
+                    : 'transparent',
+                  borderColor: unknownsOpen
+                    ? 'rgba(124, 58, 237, 0.48)'
+                    : 'var(--subtle-border-color)',
+                  color: unknownsOpen
+                    ? '#7c3aed'
+                    : unknownCount > 0
+                      ? 'var(--heading-color)'
+                      : 'var(--muted-text-color)',
+                }}
+              >
+                <Question
+                  size={14}
+                  weight={unknownsOpen || unknownCount > 0 ? 'duotone' : 'regular'}
+                  className="shrink-0"
+                  style={{
+                    color: unknownsOpen || unknownCount > 0 ? '#7c3aed' : undefined,
+                  }}
+                />
+                <span className="hidden sm:inline">
+                  {locale === 'zh-CN'
+                    ? '我不懂的东西'
+                    : locale === 'ja'
+                      ? 'わからないこと'
+                      : 'To Learn'}
+                </span>
+                {unknownCount > 0 ? (
+                  <span
+                    className="px-1.5 py-0 rounded-full text-[10.5px] font-semibold tabular-nums leading-[1.45]"
+                    style={{
+                      backgroundColor: 'rgba(139, 92, 246, 0.16)',
+                      color: '#7c3aed',
+                    }}
+                  >
+                    {unknownCount}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
+          </div>
         ) : null}
 
         <div className="flex-1 min-w-0 max-w-[840px] mx-auto px-1 md:px-[44px]">
