@@ -1,0 +1,159 @@
+/* ==========================================================================
+   TypoMark — Print & Export-to-PDF Stylesheet
+   Hides all application chrome, expands writing column to full page width,
+   and keeps code blocks, tables, math & diagrams intact across page breaks.
+   ========================================================================== */
+
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+
+  /* Force crisp high-contrast light palette on print (even when Night theme is active) */
+  :root,
+  [data-theme] {
+    color-scheme: light !important;
+    --bg-color: #ffffff !important;
+    --side-bar-bg-color: #f9fafb !important;
+    --panel-bg-color: #ffffff !important;
+    --text-color: #111827 !important;
+    --heading-color: #000000 !important;
+    --muted-text-color: #4b5563 !important;
+    --border-color: #d1d5db !important;
+    --subtle-border-color: #e5e7eb !important;
+    --code-bg: #f6f8fa !important;
+    --code-border: #d1d5db !important;
+    --code-color: #111827 !important;
+    --inline-code-bg: #f3f4f6 !important;
+    --inline-code-color: #111827 !important;
+    --table-header-bg: #f3f4f6 !important;
+    --table-border: #d1d5db !important;
+    --table-stripe-bg: #f9fafb !important;
+    --blockquote-color: #374151 !important;
+    --blockquote-border: #9ca3af !important;
+    --blockquote-bg: transparent !important;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    width: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide application chrome, menus, sidebar, status bar, toolbars, overlays & modals */
+  .typomark-menubar,
+  .typomark-menubar-mobile,
+  .typomark-frontmatter-panel,
+  .typomark-sidebar,
+  .typomark-sidebar-resize-handle,
+  .typomark-statusbar,
+  .typomark-minibuffer,
+  .typomark-modal-backdrop,
+  .typomark-margin-notes-overlay,
+  .typomark-doc-outline-rail,
+  .typomark-doc-outline-popover,
+  .typomark-selection-bubble,
+  .typomark-mobile-toolbar,
+  .cm-md-code-toolbar,
+  .cm-md-table-toolbar,
+  .cm-md-mermaid-edit-btn,
+  .cm-md-widget-edit-btn,
+  .cm-panels,
+  .cm-gutters,
+  .cm-cursorLayer,
+  .cm-selectionLayer,
+  [data-print-hide="true"],
+  nav:not(.cm-md-toc-widget):not(.md-toc),
+  aside,
+  header[role="banner"],
+  footer[role="contentinfo"] {
+    display: none !important;
+  }
+
+  /* Expand editor & writing column to full page width */
+  main,
+  .cm-editor,
+  .cm-editor .cm-scroller,
+  .cm-editor .cm-content,
+  .typomark-export-body {
+    position: static !important;
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+
+  /* Reset Focus Mode opacity so the entire document prints clearly */
+  .cm-focus-mode .cm-line {
+    opacity: 1 !important;
+  }
+
+  /* Reset Typewriter vertical padding */
+  .cm-typewriter-mode .cm-content {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+
+  /* Avoid awkward page breaks */
+  .cm-md-h1,
+  .cm-md-h2,
+  .cm-md-h3,
+  .cm-md-h4,
+  .cm-md-h5,
+  .cm-md-h6,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .cm-md-codeblock-line,
+  .cm-md-table-widget,
+  .cm-md-math-block,
+  .cm-md-mermaid-widget,
+  .cm-md-image-widget,
+  .cm-md-toc-widget,
+  .cm-md-callout,
+  pre,
+  table,
+  blockquote,
+  figure,
+  img,
+  svg {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .cm-md-table-widget {
+    padding-top: 0 !important;
+    overflow: visible !important;
+  }
+
+  .cm-md-codeblock-line,
+  pre {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
+}

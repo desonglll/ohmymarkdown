@@ -1,0 +1,1514 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import {
+  AuthError,
+  AuthManager,
+  buildClearSessionCookie,
+  buildSessionCookie,
+  isSecureRequest,
+  toPublicUser,
+  type ApiTokenScope,
+  type AuthContext,
+  type StoredUser,
+} from './auth.ts';
+import { SseEventHub } from './events.ts';
+import { ExportQueueService, MAX_ZIP_IMPORT_BYTES } from './exportQueue.ts';
+import { GitWorkspaceHistory } from './gitHistory.ts';
+import { McpServerHandler } from './mcp.ts';
+import { OssClient } from './ossClient.ts';
+import {
+  DurableStorageEngine,
+  MAX_ASSET_BYTES,
+  StorageConflictError,
+  StorageValidationError,
+  validateWorkspaceId,
+} from './storage.ts';
+
+export interface ServerOptions {
+  port?: number;
+  hostname?: string;
+  oss?: OssClient;
+  mediaOss?: OssClient;
+  mediaPublicRead?: boolean;
+  dataDir?: string;
+  retryIntervalMs?: number;
+  heartbeatIntervalMs?: number;
+  revisionMinIntervalMs?: number;
+  revisionMinCharDelta?: number;
+  sessionSecret?: string;
+  disableRateLimit?: boolean;
+  rateLimitMax?: number;
+  rateLimitWindowMs?: number;
+}
+
+export interface TypoMarkServerInstance {
+  server: ReturnType<typeof Bun.serve>;
+  storage: DurableStorageEngine;
+  events: SseEventHub;
+  auth: AuthManager;
+  exports: ExportQueueService;
+  git: GitWorkspaceHistory;
+  url: string;
+  port: number;
+  stop: () => Promise<void>;
+}
+
+const DEFAULT_JSON_BODY_MAX_BYTES = 16 * 1024 * 1024; // 16 MB
+const AUTH_JSON_BODY_MAX_BYTES = 64 * 1024; // 64 KB
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+};
+
+const ACTIVE_ASSET_MIME_TYPES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'text/xml',
+  'application/xml',
+  'application/javascript',
+  'text/javascript',
+  'text/ecmascript',
+  'application/ecmascript',
+  'application/x-javascript',
+]);
+
+const ACTIVE_ASSET_EXTENSIONS = new Set([
+  '.html',
+  '.htm',
+  '.svg',
+  '.svgz',
+  '.xhtml',
+  '.xml',
+  '.js',
+  '.mjs',
+  '.cjs',
+]);
+
+class PayloadTooLargeError extends Error {
+  constructor(message = 'Payload Too Large') {
+    super(message);
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+export function isAllowedOrigin(origin: string, req: Request): boolean {
+  let originUrl: URL;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') {
+    return false;
+  }
+
+  // Allow local Vite dev & automated tests on localhost / 127.0.0.1
+  const hostname = originUrl.hostname.toLowerCase();
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    return true;
+  }
+
+  // Allow same-origin matching Host or X-Forwarded-Host
+  let fallbackUrlHost = '';
+  try {
+    fallbackUrlHost = new URL(req.url).host.toLowerCase();
+  } catch {
+    // ignore invalid req.url
+  }
+  const rawReqHost = (
+    req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+    req.headers.get('host')?.trim() ||
+    fallbackUrlHost
+  ).toLowerCase();
+
+  if (rawReqHost) {
+    const normalizedReqHost =
+      originUrl.protocol === 'http:' && rawReqHost.endsWith(':80')
+        ? rawReqHost.slice(0, -3)
+        : originUrl.protocol === 'https:' && rawReqHost.endsWith(':443')
+          ? rawReqHost.slice(0, -4)
+          : rawReqHost;
+    if (originUrl.host.toLowerCase() === normalizedReqHost) {
+      return true;
+    }
+  }
+
+  // Allow explicitly configured comma-separated origins from ALLOWED_ORIGINS
+  const allowedEnv = process.env.ALLOWED_ORIGINS;
+  if (allowedEnv) {
+    const entries = allowedEnv
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    for (const entry of entries) {
+      try {
+        if (new URL(entry).origin === originUrl.origin) {
+          return true;
+        }
+      } catch {
+        // Ignore malformed ALLOWED_ORIGINS entries
+      }
+    }
+  }
+
+  return false;
+}
+
+function isSensitiveNoStorePath(pathname: string): boolean {
+  return (
+    pathname === '/api/v1/auth' ||
+    pathname.startsWith('/api/v1/auth/') ||
+    pathname === '/api/v1/tokens' ||
+    pathname.startsWith('/api/v1/tokens/') ||
+    pathname === '/api/v1/admin' ||
+    pathname.startsWith('/api/v1/admin/')
+  );
+}
+
+function isActiveAsset(contentType: string, filename: string): boolean {
+  const normalizedMime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (ACTIVE_ASSET_MIME_TYPES.has(normalizedMime)) {
+    return true;
+  }
+  const ext = path.extname(filename).toLowerCase();
+  return ACTIVE_ASSET_EXTENSIONS.has(ext);
+}
+
+function isLoopbackIp(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase();
+  return (
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '::ffff:127.0.0.1'
+  );
+}
+
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin');
+  const base: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers':
+      'Content-Type, X-Workspace-Id, X-Client-Id, X-Filename, Authorization',
+    'Access-Control-Max-Age': '86400',
+  };
+  if (origin) {
+    if (isAllowedOrigin(origin, req)) {
+      return {
+        ...base,
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Credentials': 'true',
+        Vary: 'Origin',
+      };
+    }
+    return {
+      Vary: 'Origin',
+    };
+  }
+  return {
+    Vary: 'Origin',
+  };
+}
+
+function jsonResponse(
+  req: Request,
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string>
+): Response {
+  let pathname = '/';
+  try {
+    pathname = new URL(req.url).pathname.replace(/\/+$/, '') || '/';
+  } catch {
+    // ignore
+  }
+  const sensitiveHeaders: Record<string, string> = isSensitiveNoStorePath(pathname)
+    ? { 'Cache-Control': 'no-store' }
+    : {};
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...SECURITY_HEADERS,
+      ...sensitiveHeaders,
+      ...buildCorsHeaders(req),
+      ...extraHeaders,
+    },
+  });
+}
+
+export function getClientIp(req: Request, bunServer?: ReturnType<typeof Bun.serve>): string {
+  const socketIp = bunServer?.requestIP(req)?.address?.trim() || '';
+  const trustProxyHeaders = !socketIp || isLoopbackIp(socketIp);
+
+  if (trustProxyHeaders) {
+    const realIp = req.headers.get('x-real-ip')?.trim();
+    if (realIp) return realIp;
+
+    const forwarded = req.headers.get('x-forwarded-for');
+    if (forwarded) {
+      const ips = forwarded
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      for (let i = ips.length - 1; i >= 0; i--) {
+        if (!isLoopbackIp(ips[i])) {
+          return ips[i];
+        }
+      }
+      if (ips.length > 0) {
+        return ips[ips.length - 1];
+      }
+    }
+  }
+
+  if (socketIp) return socketIp;
+  return 'local';
+}
+
+function getClientIdFromRequest(req: Request, url: URL, bodyClientId?: unknown): string | undefined {
+  if (typeof bodyClientId === 'string' && bodyClientId.trim()) {
+    return bodyClientId.trim().slice(0, 64);
+  }
+  const headerId = req.headers.get('x-client-id');
+  if (headerId && headerId.trim()) {
+    return headerId.trim().slice(0, 64);
+  }
+  const queryId = url.searchParams.get('clientId');
+  if (queryId && queryId.trim()) {
+    return queryId.trim().slice(0, 64);
+  }
+  return undefined;
+}
+
+async function readJsonBody<T extends Record<string, unknown>>(
+  req: Request,
+  maxBytes = DEFAULT_JSON_BODY_MAX_BYTES
+): Promise<T> {
+  const contentLengthHeader = req.headers.get('content-length');
+  if (contentLengthHeader) {
+    const declaredLength = Number(contentLengthHeader);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      throw new PayloadTooLargeError('Payload Too Large');
+    }
+  }
+
+  let text = '';
+  if (req.body) {
+    const reader = req.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel().catch(() => {});
+            throw new PayloadTooLargeError('Payload Too Large');
+          }
+          chunks.push(value);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (totalBytes > 0) {
+      const combined = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      text = new TextDecoder().decode(combined);
+    }
+  } else {
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+      throw new PayloadTooLargeError('Payload Too Large');
+    }
+    text = raw;
+  }
+
+  if (!text.trim()) {
+    return {} as T;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as T;
+    }
+    throw new StorageValidationError('Request body must be a JSON object');
+  } catch (err) {
+    if (err instanceof StorageValidationError) throw err;
+    throw new StorageValidationError('Invalid JSON request body');
+  }
+}
+
+function safeDecodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new StorageValidationError('Malformed URL path segment');
+  }
+}
+
+export async function createTypoMarkServer(
+  options: ServerOptions = {}
+): Promise<TypoMarkServerInstance> {
+  const startedAt = Date.now();
+  const dataDir =
+    options.dataDir ?? process.env.DATA_DIR ?? path.resolve(import.meta.dir, '.data');
+  const oss =
+    options.oss ??
+    OssClient.fromEnv({
+      localFallbackDir: path.join(dataDir, 'oss-fallback'),
+    });
+
+  // Dedicated OSS bucket for user-uploaded images & files (isolated from Markdown document bucket!)
+  const mediaBucketName = (process.env.OSS_MEDIA_BUCKET || '').trim();
+  const mediaOss =
+    options.mediaOss ??
+    (mediaBucketName && process.env.OSS_ACCESS_KEY_ID && process.env.OSS_ACCESS_KEY_SECRET
+      ? new OssClient({
+          endpoint: process.env.OSS_MEDIA_ENDPOINT || process.env.OSS_ENDPOINT || 'oss-cn-shanghai.aliyuncs.com',
+          bucket: mediaBucketName,
+          accessKeyId: process.env.OSS_ACCESS_KEY_ID,
+          accessKeySecret: process.env.OSS_ACCESS_KEY_SECRET,
+          prefix: 'uploads',
+          localFallbackDir: path.join(dataDir, 'oss-media-fallback'),
+        })
+      : null);
+  const mediaPublicRead =
+    options.mediaPublicRead ?? process.env.OSS_MEDIA_PUBLIC === 'true';
+
+  const git = new GitWorkspaceHistory({
+    oss,
+    dataDir,
+    ossPrefix: oss.prefix,
+  });
+
+  const storage = new DurableStorageEngine({
+    oss,
+    dataDir,
+    retryIntervalMs: options.retryIntervalMs,
+    revisionMinIntervalMs: options.revisionMinIntervalMs,
+    revisionMinCharDelta: options.revisionMinCharDelta,
+    threeWayMerge: (base, ours, theirs) => git.threeWayMerge(base, ours, theirs),
+  });
+  await storage.init();
+
+  const auth = new AuthManager({
+    oss,
+    dataDir,
+    ossPrefix: storage.ossPrefix,
+    sessionSecret: options.sessionSecret,
+    disableRateLimit: options.disableRateLimit,
+    rateLimitMax: options.rateLimitMax,
+    rateLimitWindowMs: options.rateLimitWindowMs,
+    retryIntervalMs: options.retryIntervalMs,
+  });
+  await auth.init();
+
+  const events = new SseEventHub(options.heartbeatIntervalMs ?? 25_000);
+  const exportsQueue = new ExportQueueService({
+    storage,
+    events,
+    git,
+    dataDir,
+  });
+  await exportsQueue.init();
+
+  const mcpHandler = new McpServerHandler({
+    storage,
+    auth,
+    events,
+    exports: exportsQueue,
+  });
+
+  const port = options.port ?? (Number(process.env.PORT) || 18100);
+  const hostname = options.hostname ?? process.env.HOST ?? '0.0.0.0';
+
+  const requireAuthWithScope = (req: Request, requiredScope?: ApiTokenScope): AuthContext => {
+    const ctx = auth.authenticateRequestWithScopes(req);
+    if (!ctx) {
+      throw new AuthError(401, 'Authentication required');
+    }
+    if (requiredScope && !ctx.scopes.includes(requiredScope)) {
+      throw new AuthError(403, `Token lacks required "${requiredScope}" scope`);
+    }
+    return ctx;
+  };
+
+  const requireAuth = (req: Request, requiredScope?: ApiTokenScope): StoredUser =>
+    requireAuthWithScope(req, requiredScope).user;
+
+  const requireAdmin = (req: Request): StoredUser => {
+    const user = requireAuth(req);
+    if (user.role !== 'admin') {
+      throw new AuthError(403, 'Admin privileges required');
+    }
+    return user;
+  };
+
+  const handleRequest = async (
+    req: Request,
+    bunServer: ReturnType<typeof Bun.serve>
+  ): Promise<Response> => {
+    const url = new URL(req.url);
+    const method = req.method.toUpperCase();
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+    // Standard MCP Streamable HTTP + RFC 9728 / RFC 8414 / OAuth 2.1 PKCE endpoints
+    const mcpResponse = await mcpHandler.handleRequest(req, url);
+    if (mcpResponse) {
+      return mcpResponse;
+    }
+
+    if (method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...SECURITY_HEADERS,
+          ...buildCorsHeaders(req),
+        },
+      });
+    }
+
+    // CSRF defense-in-depth for non-Bearer state-changing API requests
+    if (
+      pathname.startsWith('/api/v1/') &&
+      (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') &&
+      !auth.extractBearerToken(req)
+    ) {
+      const origin = req.headers.get('origin');
+      if (origin && !isAllowedOrigin(origin, req)) {
+        return jsonResponse(req, { error: 'Cross-origin request blocked' }, 403);
+      }
+      const secFetchSite = (req.headers.get('sec-fetch-site') ?? '').trim().toLowerCase();
+      if (secFetchSite === 'cross-site') {
+        return jsonResponse(req, { error: 'Cross-origin request blocked' }, 403);
+      }
+    }
+
+    try {
+      // ---- Public: Health ----
+      if (method === 'GET' && pathname === '/api/v1/health') {
+        return jsonResponse(req, {
+          ok: true,
+          storage: oss.isCloudEnabled ? 'oss' : 'local',
+          bucket: oss.isCloudEnabled ? oss.bucket : null,
+          mediaBucket: mediaOss?.isCloudEnabled ? mediaOss.bucket : null,
+          mediaPublicRead,
+          prefix: storage.ossPrefix,
+          pendingOssWrites: storage.getPendingOssWriteCount(),
+          sseConnections: events.getTotalConnections(),
+          uptime: Math.floor((Date.now() - startedAt) / 1000),
+          authRequired: true,
+          needsSetup: auth.needsSetup(),
+        });
+      }
+
+      // ---- Public: Auth Status & Session Lifecycle ----
+      if (method === 'GET' && pathname === '/api/v1/auth/me') {
+        const sessionUser = auth.authenticateRequest(req);
+        return jsonResponse(
+          req,
+          {
+            authenticated: Boolean(sessionUser),
+            needsSetup: auth.needsSetup(),
+            allowRegistration: auth.getConfig().allowRegistration,
+            user: sessionUser ? toPublicUser(sessionUser) : null,
+          },
+          200,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/auth/register') {
+        auth.enforceRateLimit(`auth:${getClientIp(req, bunServer)}`);
+        const body = await readJsonBody<{
+          username?: unknown;
+          password?: unknown;
+          displayName?: unknown;
+        }>(req, AUTH_JSON_BODY_MAX_BYTES);
+        const { user, token } = await auth.register({
+          username: body.username,
+          password: body.password,
+          displayName: body.displayName,
+        });
+        return jsonResponse(
+          req,
+          { user, needsSetup: false },
+          201,
+          {
+            'Set-Cookie': buildSessionCookie(token, isSecureRequest(req, url)),
+            'Cache-Control': 'no-store',
+          }
+        );
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/auth/login') {
+        auth.enforceRateLimit(`auth:${getClientIp(req, bunServer)}`);
+        const body = await readJsonBody<{
+          username?: unknown;
+          password?: unknown;
+        }>(req, AUTH_JSON_BODY_MAX_BYTES);
+        const { user, token } = await auth.login({
+          username: body.username,
+          password: body.password,
+        });
+        return jsonResponse(
+          req,
+          { user },
+          200,
+          {
+            'Set-Cookie': buildSessionCookie(token, isSecureRequest(req, url)),
+            'Cache-Control': 'no-store',
+          }
+        );
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/auth/logout') {
+        const token = auth.extractSessionToken(req);
+        await auth.revokeSessionToken(token);
+        return jsonResponse(
+          req,
+          { ok: true },
+          200,
+          {
+            'Set-Cookie': buildClearSessionCookie(isSecureRequest(req, url)),
+            'Cache-Control': 'no-store',
+          }
+        );
+      }
+
+      // ---- Authenticated User Profile & Password ----
+      if (method === 'PATCH' && pathname === '/api/v1/auth/profile') {
+        const sessionUser = requireAuth(req);
+        const body = await readJsonBody<{ displayName?: unknown }>(req, AUTH_JSON_BODY_MAX_BYTES);
+        const user = await auth.updateProfile(sessionUser.id, {
+          displayName: body.displayName,
+        });
+        return jsonResponse(req, { user }, 200, { 'Cache-Control': 'no-store' });
+      }
+
+      if (method === 'POST' && pathname === '/api/v1/auth/password') {
+        const sessionUser = requireAuth(req);
+        const clientIp = getClientIp(req, bunServer);
+        auth.enforceRateLimit(`password:${clientIp}`);
+        auth.enforceRateLimit(`password-user:${sessionUser.id}`);
+        const body = await readJsonBody<{
+          currentPassword?: unknown;
+          newPassword?: unknown;
+        }>(req, AUTH_JSON_BODY_MAX_BYTES);
+        const { user, token } = await auth.changePassword(sessionUser.id, {
+          currentPassword: body.currentPassword,
+          newPassword: body.newPassword,
+        });
+        return jsonResponse(
+          req,
+          { user, ok: true },
+          200,
+          {
+            'Set-Cookie': buildSessionCookie(token, isSecureRequest(req, url)),
+            'Cache-Control': 'no-store',
+          }
+        );
+      }
+
+      // ---- Admin-Only Routes ----
+      if (pathname === '/api/v1/admin/users') {
+        requireAdmin(req);
+
+        if (method === 'GET') {
+          return jsonResponse(
+            req,
+            {
+              users: auth.listUsers(),
+              allowRegistration: auth.getConfig().allowRegistration,
+            },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+
+        if (method === 'POST') {
+          const body = await readJsonBody<{
+            username?: unknown;
+            password?: unknown;
+            displayName?: unknown;
+            role?: unknown;
+          }>(req);
+          const user = await auth.adminCreateUser({
+            username: body.username,
+            password: body.password,
+            displayName: body.displayName,
+            role: body.role,
+          });
+          return jsonResponse(req, { user }, 201, { 'Cache-Control': 'no-store' });
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname.startsWith('/api/v1/admin/users/')) {
+        const adminUser = requireAdmin(req);
+        const targetId = safeDecodeSegment(pathname.slice('/api/v1/admin/users/'.length));
+        if (!targetId || targetId.includes('/')) {
+          return jsonResponse(req, { error: 'Not found' }, 404);
+        }
+
+        if (method === 'PATCH') {
+          const body = await readJsonBody<{
+            displayName?: unknown;
+            role?: unknown;
+            disabled?: unknown;
+            password?: unknown;
+          }>(req);
+          const { user, sessionsRevoked } = await auth.adminUpdateUser(targetId, {
+            displayName: body.displayName,
+            role: body.role,
+            disabled: body.disabled,
+            password: body.password,
+          });
+          if (sessionsRevoked) {
+            events.disconnectWorkspace(user.workspaceId);
+          }
+          return jsonResponse(req, { user }, 200, { 'Cache-Control': 'no-store' });
+        }
+
+        if (method === 'DELETE') {
+          const deleted = await auth.adminDeleteUser(adminUser.id, targetId);
+          events.disconnectWorkspace(deleted.workspaceId);
+          return jsonResponse(req, { ok: true, id: deleted.id }, 200, {
+            'Cache-Control': 'no-store',
+          });
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname === '/api/v1/admin/settings') {
+        requireAdmin(req);
+
+        if (method === 'GET') {
+          return jsonResponse(req, auth.getConfig(), 200, { 'Cache-Control': 'no-store' });
+        }
+
+        if (method === 'PATCH') {
+          const body = await readJsonBody<{ allowRegistration?: unknown }>(req);
+          const config = await auth.updateSettings({
+            allowRegistration: body.allowRegistration,
+          });
+          return jsonResponse(req, config, 200, { 'Cache-Control': 'no-store' });
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      // ---- Authenticated & Strictly Workspace-Isolated SSE Events ----
+      if (method === 'GET' && pathname === '/api/v1/events') {
+        const sessionUser = requireAuth(req);
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const clientId = getClientIdFromRequest(req, url);
+        const stream = events.createStream(ws, clientId, req.signal);
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+            ...SECURITY_HEADERS,
+            ...buildCorsHeaders(req),
+          },
+        });
+      }
+
+      // ---- Authenticated & Strictly Workspace-Isolated Docs Collection ----
+      if (pathname === '/api/v1/docs') {
+        if (method === 'GET') {
+          const sessionUser = requireAuth(req, 'read');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const includeTrash = url.searchParams.get('includeTrash') === 'true';
+          const [docs, folders, tags] = await Promise.all([
+            storage.listDocs(ws, includeTrash),
+            storage.listFolders(ws),
+            storage.listTags(ws),
+          ]);
+          return jsonResponse(req, { docs, folders, tags, syncedAt: Date.now() });
+        }
+
+        if (method === 'POST') {
+          const sessionUser = requireAuth(req, 'write');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const body = await readJsonBody<{
+            id?: string;
+            title?: string;
+            folder?: string;
+            tags?: string[];
+            content?: string;
+            clientId?: string;
+          }>(req);
+          const clientId = getClientIdFromRequest(req, url, body.clientId);
+
+          if (body.content !== undefined && typeof body.content !== 'string') {
+            throw new StorageValidationError('content must be a string');
+          }
+
+          const doc = await storage.createDoc(ws, {
+            id: typeof body.id === 'string' ? body.id : undefined,
+            title: typeof body.title === 'string' ? body.title : undefined,
+            folder: typeof body.folder === 'string' ? body.folder : undefined,
+            tags: Array.isArray(body.tags) ? body.tags : undefined,
+            content: body.content ?? '',
+            clientId,
+          });
+
+          events.broadcast(ws, 'doc.created', { doc, clientId });
+          void git
+            .commitDocument(ws, doc, {
+              action: 'create',
+              author: sessionUser.displayName || sessionUser.username,
+            })
+            .catch(() => {});
+          return jsonResponse(req, { doc }, 201);
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      // ---- Folders CRUD (/api/v1/folders) ----
+      if (pathname === '/api/v1/folders') {
+        if (method === 'GET') {
+          const sessionUser = requireAuth(req, 'read');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const folders = await storage.listFolders(ws);
+          return jsonResponse(req, { folders });
+        }
+
+        if (method === 'POST') {
+          const sessionUser = requireAuth(req, 'write');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const body = await readJsonBody<{ name?: string; clientId?: string }>(req);
+          const clientId = getClientIdFromRequest(req, url, body.clientId);
+          const folders = await storage.createFolder(ws, body.name ?? '');
+          events.broadcast(ws, 'folders.updated', { folders, clientId });
+          return jsonResponse(req, { folders }, 201);
+        }
+
+        if (method === 'PATCH') {
+          const sessionUser = requireAuth(req, 'write');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const body = await readJsonBody<{ from?: string; to?: string; clientId?: string }>(req);
+          const clientId = getClientIdFromRequest(req, url, body.clientId);
+          const result = await storage.renameFolder(ws, body.from ?? '', body.to ?? '');
+          events.broadcast(ws, 'folders.updated', { folders: result.folders, clientId });
+          for (const docMeta of result.updatedDocs) {
+            const full = await storage.getDoc(ws, docMeta.id);
+            if (full) {
+              events.broadcast(ws, 'doc.updated', { doc: full, clientId });
+            }
+          }
+          return jsonResponse(req, { folders: result.folders, updatedCount: result.updatedDocs.length });
+        }
+
+        if (method === 'DELETE') {
+          const sessionUser = requireAuth(req, 'write');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const body = await readJsonBody<{ name?: string; fallbackFolder?: string; clientId?: string }>(req);
+          const targetName = body.name ?? url.searchParams.get('name') ?? '';
+          const clientId = getClientIdFromRequest(req, url, body.clientId);
+          const result = await storage.deleteFolder(ws, targetName, body.fallbackFolder ?? 'Notes');
+          events.broadcast(ws, 'folders.updated', { folders: result.folders, clientId });
+          for (const docMeta of result.movedDocs) {
+            const full = await storage.getDoc(ws, docMeta.id);
+            if (full) {
+              events.broadcast(ws, 'doc.updated', { doc: full, clientId });
+            }
+          }
+          return jsonResponse(req, { folders: result.folders, movedCount: result.movedDocs.length });
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      // ---- Tags & Search (/api/v1/tags, /api/v1/search) ----
+      if (pathname === '/api/v1/tags' && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const tags = await storage.listTags(ws);
+        return jsonResponse(req, { tags });
+      }
+
+      if (pathname === '/api/v1/search' && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const results = await storage.searchDocs(ws, {
+          query: url.searchParams.get('q') ?? undefined,
+          folder: url.searchParams.get('folder') ?? undefined,
+          tag: url.searchParams.get('tag') ?? undefined,
+          limit: Number(url.searchParams.get('limit') || '30') || 30,
+        });
+        return jsonResponse(req, { results });
+      }
+
+      // ---- Server Export Job Queue (/api/v1/exports) ----
+      if (pathname === '/api/v1/exports') {
+        if (method === 'GET') {
+          const sessionUser = requireAuth(req, 'export');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          return jsonResponse(req, { jobs: exportsQueue.listJobs(ws) });
+        }
+
+        if (method === 'POST') {
+          const sessionUser = requireAuth(req, 'export');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const body = await readJsonBody<{
+            format?: 'markdown' | 'git';
+            scope?: 'all' | 'folder' | 'tag';
+            folder?: string;
+            tag?: string;
+            includeAssets?: boolean;
+          }>(req);
+          const job = exportsQueue.enqueueExport({
+            workspaceId: ws,
+            createdBy: sessionUser.id,
+            format: body.format === 'git' ? 'git' : 'markdown',
+            scope: body.scope === 'folder' || body.scope === 'tag' ? body.scope : 'all',
+            folder: typeof body.folder === 'string' ? body.folder : undefined,
+            tag: typeof body.tag === 'string' ? body.tag : undefined,
+            includeAssets: body.includeAssets !== false,
+          });
+          return jsonResponse(req, { job }, 202);
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname.startsWith('/api/v1/exports/')) {
+        const sessionUser = requireAuth(req, 'export');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const rest = pathname.slice('/api/v1/exports/'.length).split('/');
+        const jobId = safeDecodeSegment(rest[0] ?? '');
+
+        if (rest.length === 1 && method === 'GET') {
+          const job = exportsQueue.getJob(ws, jobId);
+          if (!job) {
+            return jsonResponse(req, { error: 'Export job not found' }, 404);
+          }
+          return jsonResponse(req, { job });
+        }
+
+        if (rest.length === 2 && rest[1] === 'download' && method === 'GET') {
+          const result = await exportsQueue.readExportZip(ws, jobId);
+          if (!result) {
+            return jsonResponse(req, { error: 'Export archive not ready or expired' }, 404);
+          }
+          const encodedFilename = encodeURIComponent(result.filename);
+          return new Response(Buffer.from(result.bytes), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/zip',
+              'Content-Length': String(result.bytes.byteLength),
+              'Content-Disposition': `attachment; filename="${result.filename.replace(/"/g, '')}"; filename*=UTF-8''${encodedFilename}`,
+              'Cache-Control': 'no-store',
+              ...SECURITY_HEADERS,
+              ...buildCorsHeaders(req),
+            },
+          });
+        }
+
+        return jsonResponse(req, { error: 'Not found' }, 404);
+      }
+
+      // ---- ZIP Archive Import (/api/v1/import/zip) ----
+      if (pathname === '/api/v1/import/zip' && method === 'POST') {
+        const sessionUser = requireAuth(req, 'write');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const clientId = getClientIdFromRequest(req, url);
+        const contentTypeHeader = (req.headers.get('content-type') || '').toLowerCase();
+
+        let bytes: Uint8Array;
+        if (contentTypeHeader.includes('multipart/form-data')) {
+          const formData = await req.formData();
+          const fileEntry = formData.get('file');
+          if (!fileEntry || typeof fileEntry === 'string') {
+            throw new StorageValidationError('Multipart field "file" (.zip) is required');
+          }
+          bytes = new Uint8Array(await (fileEntry as File).arrayBuffer());
+        } else {
+          bytes = new Uint8Array(await req.arrayBuffer());
+        }
+
+        const result = await exportsQueue.importZipArchive(ws, bytes, clientId);
+        return jsonResponse(req, result, 201);
+      }
+
+      // ---- API / MCP Personal Access Tokens (/api/v1/tokens) ----
+      // Require cookie auth so an AI Bearer token cannot mint/revoke other tokens
+      if (pathname === '/api/v1/tokens') {
+        const ctx = requireAuthWithScope(req);
+        if (ctx.authMethod !== 'cookie') {
+          throw new AuthError(403, 'Session authentication required to manage API tokens');
+        }
+        if (method === 'GET') {
+          return jsonResponse(req, { tokens: auth.listApiTokens(ctx.user.id) });
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody<{
+            name?: string;
+            scopes?: string[];
+            expiresInDays?: number | null;
+          }>(req);
+          const created = await auth.createApiToken(ctx.user.id, {
+            name: body.name ?? '',
+            scopes: body.scopes,
+            expiresInDays: body.expiresInDays,
+          });
+          return jsonResponse(req, created, 201, { 'Cache-Control': 'no-store' });
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname.startsWith('/api/v1/tokens/') && method === 'DELETE') {
+        const ctx = requireAuthWithScope(req);
+        if (ctx.authMethod !== 'cookie') {
+          throw new AuthError(403, 'Session authentication required to revoke API tokens');
+        }
+        const tokenId = safeDecodeSegment(pathname.slice('/api/v1/tokens/'.length));
+        await auth.revokeApiToken(ctx.user.id, tokenId);
+        return jsonResponse(req, { ok: true, id: tokenId });
+      }
+
+      // ---- Authenticated & Strictly Workspace-Isolated Single Document & Sub-resources ----
+      if (pathname.startsWith('/api/v1/docs/')) {
+        const sessionUser = requireAuth(req);
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const rest = pathname.slice('/api/v1/docs/'.length).split('/');
+        const docId = safeDecodeSegment(rest[0] ?? '');
+
+        // /api/v1/docs/:id
+        if (rest.length === 1) {
+          if (method === 'GET') {
+            const doc = await storage.getDoc(ws, docId);
+            if (!doc) {
+              return jsonResponse(req, { error: 'Document not found' }, 404);
+            }
+            return jsonResponse(req, { doc });
+          }
+
+          if (method === 'PUT') {
+            requireAuth(req, 'write');
+            const body = await readJsonBody<{
+              title?: string;
+              folder?: string;
+              tags?: string[];
+              content?: string;
+              baseVersion?: number;
+              baseContent?: string;
+              clientId?: string;
+              forceRevision?: boolean;
+            }>(req);
+
+            if (typeof body.content !== 'string') {
+              throw new StorageValidationError('content (string) is required');
+            }
+            if (
+              body.baseVersion !== undefined &&
+              (typeof body.baseVersion !== 'number' || !Number.isFinite(body.baseVersion))
+            ) {
+              throw new StorageValidationError('baseVersion must be a finite number');
+            }
+
+            const clientId = getClientIdFromRequest(req, url, body.clientId);
+            const result = await storage.updateDoc(ws, docId, {
+              title: typeof body.title === 'string' ? body.title : undefined,
+              folder: typeof body.folder === 'string' ? body.folder : undefined,
+              tags: Array.isArray(body.tags) ? body.tags : undefined,
+              content: body.content,
+              baseVersion: body.baseVersion,
+              baseContent: typeof body.baseContent === 'string' ? body.baseContent : undefined,
+              clientId,
+              forceRevision: Boolean(body.forceRevision),
+            });
+
+            if (result.status === 'not_found') {
+              return jsonResponse(req, { error: 'Document not found' }, 404);
+            }
+
+            if (result.status === 'conflict') {
+              return jsonResponse(
+                req,
+                {
+                  conflict: true,
+                  error: 'Document version conflict; incoming draft preserved as revision',
+                  serverDoc: result.serverDoc,
+                  conflictRevisionKey: result.conflictRevisionKey,
+                },
+                409
+              );
+            }
+
+            if (result.changed) {
+              events.broadcast(ws, 'doc.updated', { doc: result.doc, clientId });
+            }
+
+            if (result.changed || result.autoMerged) {
+              void git
+                .commitDocument(ws, result.doc, {
+                  action: result.autoMerged ? 'merge' : 'save',
+                  author: sessionUser.displayName || sessionUser.username,
+                })
+                .catch(() => {});
+            }
+
+            return jsonResponse(req, {
+              doc: result.doc,
+              changed: result.changed,
+              autoMerged: Boolean(result.autoMerged),
+              revisionKey: result.revisionKey,
+            });
+          }
+
+          if (method === 'DELETE') {
+            requireAuth(req, 'write');
+            const clientId = getClientIdFromRequest(req, url);
+            const existingBeforeDelete = await storage.getDoc(ws, docId);
+            const deleted = await storage.deleteDoc(ws, docId);
+            if (!deleted) {
+              return jsonResponse(req, { error: 'Document not found' }, 404);
+            }
+            if (existingBeforeDelete) {
+              void git
+                .commitDocument(ws, existingBeforeDelete, {
+                  action: 'delete',
+                  author: sessionUser.displayName || sessionUser.username,
+                })
+                .catch(() => {});
+            }
+            events.broadcast(ws, 'doc.deleted', {
+              id: deleted.id,
+              deletedAt: deleted.deletedAt,
+              clientId,
+            });
+            return jsonResponse(req, { id: deleted.id, deletedAt: deleted.deletedAt });
+          }
+
+          return jsonResponse(req, { error: 'Method not allowed' }, 405);
+        }
+
+        // /api/v1/docs/:id/restore
+        if (rest.length === 2 && rest[1] === 'restore' && method === 'POST') {
+          requireAuth(req, 'write');
+          const clientId = getClientIdFromRequest(req, url);
+          const doc = await storage.restoreDoc(ws, docId);
+          if (!doc) {
+            return jsonResponse(req, { error: 'Document not found' }, 404);
+          }
+          void git
+            .commitDocument(ws, doc, {
+              action: 'restore',
+              author: sessionUser.displayName || sessionUser.username,
+            })
+            .catch(() => {});
+          events.broadcast(ws, 'doc.restored', { doc, clientId });
+          return jsonResponse(req, { doc });
+        }
+
+        // /api/v1/docs/:id/revisions
+        if (rest.length === 2 && rest[1] === 'revisions' && method === 'GET') {
+          const revisions = await storage.listRevisions(ws, docId);
+          return jsonResponse(req, { revisions });
+        }
+
+        // /api/v1/docs/:id/revisions/:revKey
+        if (rest.length === 3 && rest[1] === 'revisions' && method === 'GET') {
+          const revKey = safeDecodeSegment(rest[2] ?? '');
+          const revision = await storage.getRevisionContent(ws, docId, revKey);
+          if (!revision) {
+            return jsonResponse(req, { error: 'Revision not found' }, 404);
+          }
+          return jsonResponse(req, revision);
+        }
+
+        // /api/v1/docs/:id/revisions/:revKey/restore
+        if (
+          rest.length === 4 &&
+          rest[1] === 'revisions' &&
+          rest[3] === 'restore' &&
+          method === 'POST'
+        ) {
+          requireAuth(req, 'write');
+          const revKey = safeDecodeSegment(rest[2] ?? '');
+          const clientId = getClientIdFromRequest(req, url);
+          const doc = await storage.restoreRevision(ws, docId, revKey);
+          if (!doc) {
+            return jsonResponse(req, { error: 'Document or revision not found' }, 404);
+          }
+          void git
+            .commitDocument(ws, doc, {
+              action: 'restore',
+              author: sessionUser.displayName || sessionUser.username,
+            })
+            .catch(() => {});
+          events.broadcast(ws, 'doc.updated', { doc, clientId });
+          return jsonResponse(req, { doc });
+        }
+
+        return jsonResponse(req, { error: 'Not found' }, 404);
+      }
+
+      // ---- Native Git Version Control Endpoints (/api/v1/git/*) ----
+      if (pathname === '/api/v1/git/log' && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const docId = url.searchParams.get('docId') || undefined;
+        const limit = Number(url.searchParams.get('limit') || '50') || 50;
+        let commits = await git.getLog(ws, { docId, limit });
+        // Backfill initial Git commit lazily for pre-existing documents created before Git was enabled
+        if (commits.length === 0 && docId) {
+          const existing = await storage.getDoc(ws, docId);
+          if (existing && !existing.deletedAt) {
+            await git.commitDocument(ws, existing, {
+              action: 'create',
+              message: `Initial Git snapshot: ${existing.title}`,
+              author: sessionUser.displayName || sessionUser.username,
+            });
+            commits = await git.getLog(ws, { docId, limit });
+          }
+        }
+        return jsonResponse(req, { commits });
+      }
+
+      if (pathname.startsWith('/api/v1/git/commit/') && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const sha = safeDecodeSegment(pathname.slice('/api/v1/git/commit/'.length));
+        const docId = url.searchParams.get('docId') || undefined;
+        const [content, diff] = await Promise.all([
+          docId ? git.getDocAtCommit(ws, docId, sha) : Promise.resolve(null),
+          git.getCommitDiff(ws, sha, docId),
+        ]);
+        if (content === null && diff === null) {
+          return jsonResponse(req, { error: 'Git commit not found' }, 404);
+        }
+        return jsonResponse(req, { sha, content, diff });
+      }
+
+      if (pathname === '/api/v1/git/restore' && method === 'POST') {
+        const sessionUser = requireAuth(req, 'write');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const body = await readJsonBody<{ docId?: string; sha?: string; clientId?: string }>(req);
+        const docId = typeof body.docId === 'string' ? body.docId.trim() : '';
+        const sha = typeof body.sha === 'string' ? body.sha.trim() : '';
+        if (!docId || !sha) {
+          throw new StorageValidationError('docId and sha are required');
+        }
+        const historicalContent = await git.getDocAtCommit(ws, docId, sha);
+        if (historicalContent === null) {
+          return jsonResponse(req, { error: 'Document not found in that Git commit' }, 404);
+        }
+        const clientId = getClientIdFromRequest(req, url, body.clientId);
+        const updated = await storage.updateDoc(ws, docId, {
+          content: historicalContent,
+          forceRevision: true,
+          clientId,
+        });
+        if (updated.status !== 'ok') {
+          return jsonResponse(req, { error: 'Document not found' }, 404);
+        }
+        await git.commitDocument(ws, updated.doc, {
+          action: 'restore',
+          message: `Restore ${updated.doc.title} to ${sha.slice(0, 7)}`,
+          author: sessionUser.displayName || sessionUser.username,
+        });
+        events.broadcast(ws, 'doc.updated', { doc: updated.doc, clientId });
+        return jsonResponse(req, { doc: updated.doc });
+      }
+
+      // ---- Direct Browser -> Dedicated Media OSS Bucket Presigned Upload & Direct Read ----
+      // Zero file bytes ever pass through the backend!
+      if (pathname === '/api/v1/media/presign' && method === 'POST') {
+        const sessionUser = requireAuth(req, 'write');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const body = await readJsonBody<{
+          filename?: unknown;
+          contentType?: unknown;
+          size?: unknown;
+          sha256?: unknown;
+        }>(req);
+
+        const rawName = typeof body.filename === 'string' ? body.filename.trim() : 'file';
+        const rawType =
+          typeof body.contentType === 'string' && body.contentType.trim()
+            ? body.contentType.split(';')[0].trim().toLowerCase()
+            : 'application/octet-stream';
+        const size = typeof body.size === 'number' && Number.isFinite(body.size) ? body.size : 0;
+        const MAX_MEDIA_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB direct to OSS
+        if (size < 0 || size > MAX_MEDIA_UPLOAD_BYTES) {
+          return jsonResponse(
+            req,
+            { error: `File exceeds maximum upload limit of ${MAX_MEDIA_UPLOAD_BYTES / (1024 * 1024)} MB` },
+            413
+          );
+        }
+
+        if (!mediaOss || !mediaOss.isCloudEnabled) {
+          return jsonResponse(req, {
+            directUpload: false,
+            fallbackEndpoint: '/api/v1/assets',
+          });
+        }
+
+        // Sanitize filename & preserve safe extension
+        const baseName = path.basename(rawName).replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]/g, '_');
+        const extMatch = /\.([a-zA-Z0-9]{1,12})$/.exec(baseName);
+        const ext = extMatch ? extMatch[1].toLowerCase() : '';
+        const stem = (extMatch ? baseName.slice(0, -extMatch[0].length) : baseName)
+          .replace(/[^a-zA-Z0-9_-]/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 48) || 'file';
+
+        const now = new Date();
+        const yyyy = String(now.getUTCFullYear());
+        const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
+        const hashPart =
+          typeof body.sha256 === 'string' && /^[0-9a-f]{12,64}$/i.test(body.sha256)
+            ? body.sha256.slice(0, 16).toLowerCase()
+            : crypto.randomBytes(8).toString('hex');
+
+        const safeFileName = ext ? `${hashPart}-${stem}.${ext}` : `${hashPart}-${stem}`;
+        const objectKey = `uploads/${ws}/${yyyy}/${mm}/${safeFileName}`;
+
+        const signed = mediaOss.presignPutUrl(objectKey, rawType, 300);
+        const readSigned = mediaPublicRead ? null : mediaOss.presignGetUrl(objectKey, 3600);
+
+        return jsonResponse(
+          req,
+          {
+            directUpload: true,
+            method: 'PUT',
+            bucket: mediaOss.bucket,
+            key: signed.key,
+            uploadUrl: signed.uploadUrl,
+            publicUrl: signed.publicUrl,
+            readUrl: readSigned ? readSigned.signedUrl : signed.publicUrl,
+            publicRead: mediaPublicRead,
+            headers: {
+              'Content-Type': rawType,
+            },
+            expiresAt: signed.expiresAt,
+          },
+          200,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      if (pathname === '/api/v1/media/presign-read' && method === 'POST') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        if (!mediaOss || !mediaOss.isCloudEnabled) {
+          return jsonResponse(req, { error: 'Media OSS bucket is not configured' }, 404);
+        }
+
+        const body = await readJsonBody<{ url?: unknown; urls?: unknown }>(req);
+        const inputUrls: string[] = [];
+        if (typeof body.url === 'string' && body.url.trim()) {
+          inputUrls.push(body.url.trim());
+        }
+        if (Array.isArray(body.urls)) {
+          for (const item of body.urls.slice(0, 50)) {
+            if (typeof item === 'string' && item.trim()) inputUrls.push(item.trim());
+          }
+        }
+
+        const origin = mediaOss.publicOrigin;
+        const allowedPrefix = `uploads/${ws}/`;
+        const signedMap: Record<string, { signedUrl: string; expiresAt: number }> = {};
+
+        for (const rawUrl of inputUrls) {
+          try {
+            const parsed = new URL(rawUrl);
+            if (parsed.origin !== origin) continue;
+            const decodedKey = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+            if (!decodedKey.startsWith(allowedPrefix) || decodedKey.includes('..')) continue;
+            if (mediaPublicRead) {
+              signedMap[rawUrl] = {
+                signedUrl: mediaOss.getObjectPublicUrl(decodedKey),
+                expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+              };
+            } else {
+              const s = mediaOss.presignGetUrl(decodedKey, 3600);
+              signedMap[rawUrl] = { signedUrl: s.signedUrl, expiresAt: s.expiresAt };
+            }
+          } catch {
+            // Skip malformed URLs
+          }
+        }
+
+        const firstUrl = inputUrls[0];
+        const firstSigned = firstUrl ? signedMap[firstUrl] : undefined;
+        return jsonResponse(
+          req,
+          {
+            signedUrl: firstSigned?.signedUrl ?? null,
+            expiresAt: firstSigned?.expiresAt ?? null,
+            urls: signedMap,
+          },
+          200,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      // ---- Authenticated & Strictly Workspace-Isolated Assets Upload ----
+      if (pathname === '/api/v1/assets' && method === 'POST') {
+        const sessionUser = requireAuth(req);
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const contentLength = Number(req.headers.get('content-length') || '0');
+        if (contentLength > MAX_ASSET_BYTES + 65536) {
+          return jsonResponse(
+            req,
+            { error: `Payload exceeds maximum size of ${MAX_ASSET_BYTES} bytes` },
+            413
+          );
+        }
+
+        const contentTypeHeader = req.headers.get('content-type') || '';
+        let bytes: Uint8Array;
+        let fileMime: string | undefined;
+        let originalFilename: string | undefined;
+
+        if (contentTypeHeader.toLowerCase().includes('multipart/form-data')) {
+          const formData = await req.formData();
+          const fileEntry = formData.get('file');
+          if (!fileEntry || typeof fileEntry === 'string') {
+            throw new StorageValidationError('Multipart field "file" is required');
+          }
+          const blob = fileEntry as File;
+          bytes = new Uint8Array(await blob.arrayBuffer());
+          fileMime = blob.type || undefined;
+          originalFilename = blob.name || undefined;
+        } else {
+          bytes = new Uint8Array(await req.arrayBuffer());
+          fileMime = contentTypeHeader || undefined;
+          originalFilename =
+            req.headers.get('x-filename') || url.searchParams.get('filename') || undefined;
+        }
+
+        const result = await storage.saveAsset(ws, bytes, fileMime, originalFilename);
+        return jsonResponse(req, result, 201);
+      }
+
+      // ---- Authenticated & Strictly Workspace-Isolated Assets Download ----
+      if (pathname.startsWith('/api/v1/assets/') && method === 'GET') {
+        const sessionUser = requireAuth(req);
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const filename = safeDecodeSegment(pathname.slice('/api/v1/assets/'.length));
+        if (filename.includes('/')) {
+          return jsonResponse(req, { error: 'Invalid asset filename' }, 400);
+        }
+
+        const asset = await storage.getAsset(ws, filename);
+        if (!asset) {
+          return jsonResponse(req, { error: 'Asset not found' }, 404);
+        }
+
+        const assetHeaders: Record<string, string> = {
+          'Content-Type': asset.contentType,
+          'Content-Length': String(asset.bytes.byteLength),
+          'Cache-Control': 'private, max-age=31536000, immutable',
+          ...SECURITY_HEADERS,
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          ...buildCorsHeaders(req),
+        };
+        if (isActiveAsset(asset.contentType, filename)) {
+          assetHeaders['Content-Disposition'] = 'attachment';
+        }
+        return new Response(Buffer.from(asset.bytes), {
+          status: 200,
+          headers: assetHeaders,
+        });
+      }
+
+      return jsonResponse(req, { error: 'Not found' }, 404);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        return jsonResponse(req, { error: err.message }, 413);
+      }
+      if (err instanceof AuthError) {
+        const extraHeaders: Record<string, string> = { 'Cache-Control': 'no-store' };
+        if (err.retryAfter !== undefined) {
+          extraHeaders['Retry-After'] = String(err.retryAfter);
+        }
+        return jsonResponse(req, { error: err.message }, err.status, extraHeaders);
+      }
+      if (err instanceof StorageValidationError) {
+        return jsonResponse(req, { error: err.message }, 400);
+      }
+      if (err instanceof StorageConflictError) {
+        return jsonResponse(req, { error: err.message, conflict: true, doc: err.doc }, 409);
+      }
+      console.error(`[server] Error handling ${method} ${pathname}:`, err);
+      return jsonResponse(req, { error: 'Internal server error' }, 500);
+    }
+  };
+
+  const server = Bun.serve({
+    port,
+    hostname,
+    idleTimeout: 255, // Keep SSE connections alive across 25s heartbeats
+    maxRequestBodySize: MAX_ZIP_IMPORT_BYTES + 2 * 1024 * 1024, // 82 MB headroom for ZIP imports
+    fetch: handleRequest,
+  });
+
+  const resolvedPort = server.port ?? port;
+  const resolvedHost = hostname === '0.0.0.0' ? '127.0.0.1' : hostname;
+
+  return {
+    server,
+    storage,
+    events,
+    auth,
+    exports: exportsQueue,
+    git,
+    port: resolvedPort,
+    url: `http://${resolvedHost}:${resolvedPort}`,
+    stop: async () => {
+      events.shutdown();
+      await exportsQueue.shutdown();
+      await git.shutdown();
+      server.stop(true);
+      await auth.shutdown();
+      await storage.shutdown();
+    },
+  };
+}
+
+if (import.meta.main) {
+  const instance = await createTypoMarkServer();
+  console.log(
+    `[typomark-server] Listening on ${instance.url} (storage=${
+      instance.storage.oss.isCloudEnabled ? 'oss' : 'local'
+    }, prefix=${instance.storage.ossPrefix}, dataDir=${instance.storage.dataDir})`
+  );
+
+  const shutdown = async (signal: string) => {
+    console.log(`[typomark-server] Received ${signal}, flushing pending OSS writes...`);
+    await instance.stop();
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
+  });
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+}

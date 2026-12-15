@@ -1,0 +1,131 @@
+/* ==========================================================================
+   TypoMark Theme: Newsprint (Authentic Typora Warm Editorial Paper)
+   Warm #f3f2ee paper canvas, #1f0909 ink, classic PT Serif / Georgia stack,
+   editorial double-rule H1, warm sepia blockquote accents.
+   ========================================================================== */
+
+[data-theme="newsprint"] {
+  color-scheme: light;
+
+  /* Surface & Chrome */
+  --bg-color: #f3f2ee;
+  --side-bar-bg-color: #eae8e1;
+  --menu-bg-color: #eceae3;
+  --status-bg-color: #eceae3;
+  --panel-bg-color: #f7f6f2;
+
+  /* Ink & Typography */
+  --text-color: #1f0909;
+  --heading-color: #1a0707;
+  --muted-text-color: #6f685f;
+  --syntax-marker-color: #9e9689;
+
+  /* Accents & Borders */
+  --accent-color: #8c3b2b;
+  --accent-fg: #ffffff;
+  --danger-color: #dc2626;
+  --success-color: #059669;
+  --highlight-icon-color: #b45309;
+  --link-color: #7a2e22;
+  --border-color: #d6d2c7;
+  --subtle-border-color: #e2dfd5;
+  --caret-color: #1f0909;
+
+  /* Code */
+  --code-bg: #eae7df;
+  --code-border: #d8d3c6;
+  --inline-code-bg: #e7e4dc;
+  --inline-code-color: #4a1f1a;
+
+  /* Blockquote */
+  --blockquote-border: #bababa;
+  --blockquote-color: #554d46;
+  --blockquote-bg: rgba(186, 186, 186, 0.08);
+
+  /* Tables */
+  --table-border: #cdc8bc;
+  --table-header-bg: #e8e5dc;
+  --table-stripe-bg: #eeece5;
+
+  /* Highlights & Interactive States */
+  --highlight-bg: #f7e396;
+  --highlight-color: #1f0909;
+  --selection-bg: rgba(140, 59, 43, 0.18);
+  --active-line-bg: rgba(31, 9, 9, 0.03);
+  --hover-bg: rgba(31, 9, 9, 0.05);
+  --active-item-bg: rgba(140, 59, 43, 0.12);
+
+  /* GFM Callouts (warm editorial tints) */
+  --callout-note-bg: #eceff4;
+  --callout-note-border: #3b6ea5;
+  --callout-tip-bg: #eaf2eb;
+  --callout-tip-border: #2e6f40;
+  --callout-important-bg: #f1ebf5;
+  --callout-important-border: #6d4c8c;
+  --callout-warning-bg: #f7f0df;
+  --callout-warning-border: #9c6b19;
+  --callout-caution-bg: #f7e9e8;
+  --callout-caution-border: #a63232;
+
+  /* Syntax Highlighting (Warm Ink) */
+  --code-keyword: #8c2d19;
+  --code-string: #2c6e49;
+  --code-comment: #7d756b;
+  --code-number: #8b5a00;
+  --code-func: #5e3c85;
+  --code-type: #255c7a;
+  --code-operator: #7a2e22;
+  --code-attr: #3f6a46;
+
+  /* Font Stacks */
+  --font-body: "PT Serif", Georgia, "Times New Roman", "Noto Serif SC",
+    "Songti SC", "STSong", serif;
+  --font-heading: "PT Serif", Georgia, "Times New Roman", "Noto Serif SC",
+    "Songti SC", "STSong", serif;
+  --font-mono: "JetBrains Mono", "Fira Code", "SFMono-Regular", Menlo,
+    Consolas, monospace;
+
+  /* Heading Borders (Editorial double rule on H1) */
+  --h1-border: 3px double #c5c0b4;
+  --h2-border: 1px solid #d5d0c4;
+
+  /* Shadows, Keys & Scrollbar */
+  --shadow-sm: 0 1px 2px rgba(31, 9, 9, 0.07);
+  --shadow-md: 0 6px 18px rgba(31, 9, 9, 0.12), 0 1px 3px rgba(31, 9, 9, 0.06);
+  --shadow-lg: 0 18px 42px rgba(31, 9, 9, 0.18), 0 2px 8px rgba(31, 9, 9, 0.08);
+  --kbd-bg: #f7f5ef;
+  --kbd-border: #c8c2b4;
+  --kbd-shadow: #b7b0a0;
+  --scrollbar-thumb: rgba(31, 9, 9, 0.18);
+  --scrollbar-thumb-hover: rgba(31, 9, 9, 0.34);
+
+  /* Emacs Cues */
+  --emacs-mark-bg: rgba(140, 59, 43, 0.17);
+  --isearch-bg: rgba(217, 160, 40, 0.32);
+  --isearch-current-bg: #a85520;
+  --isearch-current-color: #fdfbf7;
+}
+
+/* Newsprint Editorial Typography Accents */
+[data-theme="newsprint"] .cm-md-h1,
+[data-theme="newsprint"] .typomark-export-body h1 {
+  letter-spacing: -0.015em;
+  padding-bottom: 0.35em;
+}
+
+[data-theme="newsprint"] .cm-md-blockquote,
+[data-theme="newsprint"] .typomark-export-body blockquote {
+  font-style: italic;
+}
+
+[data-theme="newsprint"] .cm-md-hr {
+  height: 4px;
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  background: transparent;
+}
+
+[data-theme="newsprint"] .typomark-export-body hr {
+  border-top-style: double;
+  border-top-width: 3px;
+}

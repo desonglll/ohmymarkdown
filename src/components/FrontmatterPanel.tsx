@@ -1,0 +1,1115 @@
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  CalendarBlank,
+  CaretDown,
+  CaretUp,
+  ChatText,
+  Clock,
+  EyeSlash,
+  FileText,
+  FolderSimple,
+  ListBullets,
+  Plus,
+  SlidersHorizontal,
+  Tag,
+  TextAlignLeft,
+  Trash,
+  User,
+  X,
+} from '@phosphor-icons/react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+} from '@/components/ui';
+import {
+  extractFrontmatter,
+  formatYamlDate,
+  type FrontmatterData,
+} from '../editor/frontmatter/frontmatterManager';
+import { useI18n } from '../i18n';
+import type { MarkdownDocument } from '../types';
+
+export interface FrontmatterPanelProps {
+  doc: MarkdownDocument;
+  allFolders: string[];
+  allTags: string[];
+  authorDefault?: string;
+  notesCount: number;
+  notesOpen: boolean;
+  onToggleNotes: () => void;
+  outlineOpen?: boolean;
+  outlineCount?: number;
+  onToggleOutline?: () => void;
+  onMoveFolder: (folder: string) => void;
+  onChangeFrontmatter: (nextData: FrontmatterData) => void;
+  onRenameTitle: (nextTitle: string) => void;
+  onChangeTags: (nextTags: string[]) => void;
+}
+
+const RESERVED_CUSTOM_KEYS = new Set([
+  'title',
+  'date',
+  'updated',
+  'tags',
+  'categories',
+  'author',
+  'description',
+  'draft',
+]);
+
+function mergeTags(primary: string[], secondary: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...primary, ...secondary]) {
+    const cleaned = raw.trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
+  doc,
+  allFolders,
+  allTags,
+  authorDefault = '',
+  notesCount,
+  notesOpen,
+  onToggleNotes,
+  outlineOpen = false,
+  outlineCount = 0,
+  onToggleOutline,
+  onMoveFolder,
+  onChangeFrontmatter,
+  onRenameTitle,
+  onChangeTags,
+}) => {
+  const { locale } = useI18n();
+  const fieldIdPrefix = useId();
+
+  const [expanded, setExpanded] = useState(false);
+  const [addingTag, setAddingTag] = useState(false);
+  const [tagDraft, setTagDraft] = useState('');
+  const [addingFormTag, setAddingFormTag] = useState(false);
+  const [formTagDraft, setFormTagDraft] = useState('');
+  const [newPropKey, setNewPropKey] = useState('');
+  const [newPropValue, setNewPropValue] = useState('');
+
+  const tagInputRef = useRef<HTMLInputElement>(null);
+  const formTagInputRef = useRef<HTMLInputElement>(null);
+
+  const labels = useMemo(() => {
+    if (locale === 'zh-CN') {
+      return {
+        properties: '属性',
+        notes: '批注',
+        tag: '标签',
+        moveFolder: '移动到文件夹',
+        title: '标题',
+        created: '创建时间',
+        updated: '更新时间',
+        tags: '标签',
+        author: '作者',
+        description: '摘要描述',
+        draft: '草稿状态',
+        draftOn: '草稿',
+        draftOff: '已发布',
+        now: '当前时间',
+        customFields: '自定义属性',
+        propKey: '属性名 (如 slug, cover, layout)',
+        propValue: '属性值',
+        addProp: '添加属性',
+        removeProp: '删除属性',
+        titlePlaceholder: '文档标题…',
+        authorPlaceholder: '作者姓名…',
+        descPlaceholder: '一句话简介或 SEO 描述…',
+        tagPlaceholder: '输入标签…',
+        toggleOutline: '切换文档大纲',
+        removeTag: (tag: string) => `移除标签 ${tag}`,
+      };
+    }
+    if (locale === 'ja') {
+      return {
+        properties: 'プロパティ',
+        notes: 'メモ',
+        tag: 'タグ',
+        moveFolder: 'フォルダーへ移動',
+        title: 'タイトル',
+        created: '作成日時',
+        updated: '更新日時',
+        tags: 'タグ',
+        author: '作成者',
+        description: '説明',
+        draft: '下書き',
+        draftOn: '下書き',
+        draftOff: '公開',
+        now: '現在時刻',
+        customFields: 'カスタム項目',
+        propKey: 'キー (slug, cover, layout など)',
+        propValue: '値',
+        addProp: 'プロパティを追加',
+        removeProp: '削除',
+        titlePlaceholder: 'ドキュメントのタイトル…',
+        authorPlaceholder: '作成者名…',
+        descPlaceholder: '短い概要や説明…',
+        tagPlaceholder: 'タグ…',
+        toggleOutline: '目次の表示を切り替え',
+        removeTag: (tag: string) => `タグ「${tag}」を削除`,
+      };
+    }
+    return {
+      properties: 'Properties',
+      notes: 'Notes',
+      tag: 'Tag',
+      moveFolder: 'Move document to folder',
+      title: 'Title',
+      created: 'Created',
+      updated: 'Updated',
+      tags: 'Tags',
+      author: 'Author',
+      description: 'Description',
+      draft: 'Draft',
+      draftOn: 'Draft',
+      draftOff: 'Published',
+      now: 'Now',
+      customFields: 'Custom Properties',
+      propKey: 'key (e.g. slug, cover, layout)',
+      propValue: 'value',
+      addProp: 'Add Property',
+      removeProp: 'Remove property',
+      titlePlaceholder: 'Document title…',
+      authorPlaceholder: 'Author name…',
+      descPlaceholder: 'Short summary or SEO description…',
+      tagPlaceholder: 'tag…',
+      toggleOutline: 'Toggle Document Outline',
+      removeTag: (tag: string) => `Remove tag ${tag}`,
+    };
+  }, [locale]);
+
+  // Parse live Front Matter from doc.content merged with MarkdownDocument metadata
+  const frontmatter = useMemo<FrontmatterData>(() => {
+    const { data } = extractFrontmatter(doc.content);
+    const resolvedTags =
+      data.tags !== undefined
+        ? mergeTags(doc.tags ?? [], data.tags)
+        : [...(doc.tags ?? [])];
+
+    return {
+      title: data.title !== undefined && data.title !== '' ? data.title : doc.title,
+      date:
+        data.date && data.date.trim() !== ''
+          ? data.date
+          : formatYamlDate(doc.createdAt),
+      updated:
+        data.updated && data.updated.trim() !== ''
+          ? data.updated
+          : formatYamlDate(doc.updatedAt),
+      tags: resolvedTags,
+      author: data.author ?? (authorDefault || ''),
+      description: data.description ?? '',
+      categories: data.categories,
+      draft: Boolean(data.draft),
+      custom: { ...(data.custom ?? {}) },
+    };
+  }, [doc.content, doc.title, doc.createdAt, doc.updatedAt, doc.tags, authorDefault]);
+
+  // Local text drafts so typing inside inputs never fights async editor updates
+  const [titleDraft, setTitleDraft] = useState(frontmatter.title);
+  const [dateDraft, setDateDraft] = useState(frontmatter.date);
+  const [updatedDraft, setUpdatedDraft] = useState(frontmatter.updated);
+  const [authorDraft, setAuthorDraft] = useState(frontmatter.author ?? '');
+  const [descDraft, setDescDraft] = useState(frontmatter.description ?? '');
+  const [customDrafts, setCustomDrafts] = useState<Record<string, string>>(
+    frontmatter.custom
+  );
+
+  useEffect(() => {
+    setTitleDraft(frontmatter.title);
+  }, [doc.id, frontmatter.title]);
+
+  useEffect(() => {
+    setDateDraft(frontmatter.date);
+  }, [doc.id, frontmatter.date]);
+
+  useEffect(() => {
+    setUpdatedDraft(frontmatter.updated);
+  }, [doc.id, frontmatter.updated]);
+
+  useEffect(() => {
+    setAuthorDraft(frontmatter.author ?? '');
+  }, [doc.id, frontmatter.author]);
+
+  useEffect(() => {
+    setDescDraft(frontmatter.description ?? '');
+  }, [doc.id, frontmatter.description]);
+
+  useEffect(() => {
+    setCustomDrafts(frontmatter.custom);
+  }, [doc.id, frontmatter.custom]);
+
+  const folderOptions = useMemo(() => {
+    const set = new Set<string>(['Notes']);
+    for (const f of allFolders) {
+      if (f && f.trim()) set.add(f);
+    }
+    if (doc.folder && doc.folder.trim()) set.add(doc.folder);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allFolders, doc.folder]);
+
+  const computeTagSuggestions = (query: string) => {
+    const existing = new Set(frontmatter.tags.map((t) => t.toLowerCase()));
+    const q = query.trim().toLowerCase();
+    return allTags
+      .filter(
+        (t) => !existing.has(t.toLowerCase()) && (!q || t.toLowerCase().includes(q))
+      )
+      .slice(0, 6);
+  };
+
+  const headerTagSuggestions = useMemo(
+    () => computeTagSuggestions(tagDraft),
+    [allTags, frontmatter.tags, tagDraft]
+  );
+
+  const formTagSuggestions = useMemo(
+    () => computeTagSuggestions(formTagDraft),
+    [allTags, frontmatter.tags, formTagDraft]
+  );
+
+  const emitFrontmatter = (patch: Partial<FrontmatterData>) => {
+    const next: FrontmatterData = {
+      ...frontmatter,
+      title: titleDraft,
+      date: dateDraft,
+      updated: updatedDraft,
+      author: authorDraft.trim() ? authorDraft : undefined,
+      description: descDraft.trim() ? descDraft : undefined,
+      custom: { ...customDrafts },
+      ...patch,
+    };
+    onChangeFrontmatter(next);
+  };
+
+  const commitTitle = (value: string) => {
+    const trimmed = value.trim() || 'Untitled';
+    setTitleDraft(trimmed);
+    if (trimmed !== doc.title) {
+      onRenameTitle(trimmed);
+    }
+    emitFrontmatter({ title: trimmed });
+  };
+
+  const commitTag = (raw: string, fromForm = false) => {
+    const cleaned = raw.trim().replace(/^#+/, '').trim().slice(0, 32);
+    if (cleaned) {
+      if (
+        !frontmatter.tags.some((t) => t.toLowerCase() === cleaned.toLowerCase())
+      ) {
+        const nextTags = [...frontmatter.tags, cleaned];
+        onChangeTags(nextTags);
+        emitFrontmatter({ tags: nextTags });
+      }
+    }
+    if (fromForm) {
+      setFormTagDraft('');
+      setAddingFormTag(false);
+    } else {
+      setTagDraft('');
+      setAddingTag(false);
+    }
+  };
+
+  const removeTag = (target: string) => {
+    const nextTags = frontmatter.tags.filter((t) => t !== target);
+    onChangeTags(nextTags);
+    emitFrontmatter({ tags: nextTags });
+  };
+
+  const handleAddCustomProp = () => {
+    const cleanKey = newPropKey.trim().replace(/[^A-Za-z0-9_.-]/g, '');
+    if (!cleanKey || RESERVED_CUSTOM_KEYS.has(cleanKey)) return;
+    const nextCustom = {
+      ...customDrafts,
+      [cleanKey]: newPropValue.trim(),
+    };
+    setCustomDrafts(nextCustom);
+    setNewPropKey('');
+    setNewPropValue('');
+    emitFrontmatter({ custom: nextCustom });
+  };
+
+  const handleRemoveCustomProp = (key: string) => {
+    const nextCustom = { ...customDrafts };
+    delete nextCustom[key];
+    setCustomDrafts(nextCustom);
+    emitFrontmatter({ custom: nextCustom });
+  };
+
+  const shortDate = useMemo(() => {
+    const raw = frontmatter.date || frontmatter.updated || '';
+    return raw.slice(0, 10);
+  }, [frontmatter.date, frontmatter.updated]);
+
+  const customEntries = Object.entries(customDrafts);
+
+  return (
+    <div
+      className="typomark-frontmatter-panel shrink-0 w-full border-b select-none"
+      style={{
+        backgroundColor: 'var(--bg-color)',
+        borderColor: 'var(--subtle-border-color)',
+      }}
+    >
+      <div className="w-full px-2.5 md:px-3.5 py-1.5 flex items-start gap-2">
+        {/* Far-Left In-Document Outline Toggle Button (directly adjacent to left workspace sidebar!) */}
+        {onToggleOutline ? (
+          <button
+            type="button"
+            onClick={onToggleOutline}
+            title={
+              locale === 'zh-CN'
+                ? outlineOpen
+                  ? '收起文档大纲'
+                  : '展开文档大纲'
+                : locale === 'ja'
+                  ? outlineOpen
+                    ? '目次を閉じる'
+                    : '目次を開く'
+                  : outlineOpen
+                    ? 'Hide Document Outline'
+                    : 'Show Document Outline'
+            }
+            aria-label={labels.toggleOutline}
+            aria-pressed={outlineOpen}
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+            style={{
+              backgroundColor: outlineOpen ? 'var(--active-item-bg)' : 'transparent',
+              borderColor: outlineOpen
+                ? 'color-mix(in srgb, var(--accent-color) 45%, transparent)'
+                : 'var(--subtle-border-color)',
+              color: outlineOpen ? 'var(--accent-color)' : 'var(--muted-text-color)',
+            }}
+          >
+            <ListBullets
+              size={14}
+              weight={outlineOpen ? 'bold' : 'regular'}
+              className="shrink-0"
+            />
+            <span className="hidden sm:inline">
+              {locale === 'zh-CN' ? '目录' : locale === 'ja' ? '目次' : 'Outline'}
+            </span>
+            {outlineCount > 0 ? (
+              <span className="text-[10.5px] opacity-70 tabular-nums">
+                {outlineCount}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+
+        <div className="flex-1 min-w-0 max-w-[840px] mx-auto px-1 md:px-[44px]">
+        {/* Compact Header Row */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center flex-wrap gap-1.5 text-[12px] min-w-0">
+            {/* Folder Selector Pill */}
+            <Select
+              value={doc.folder && doc.folder.trim() ? doc.folder : 'Notes'}
+              onValueChange={onMoveFolder}
+            >
+              <SelectTrigger
+                className="h-auto w-auto min-w-0 max-w-[180px] gap-1.5 rounded-md border-[var(--subtle-border-color)] bg-[var(--side-bar-bg-color)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted-text-color)] hover:bg-[var(--hover-bg)] hover:border-[var(--subtle-border-color)]"
+                title={labels.moveFolder}
+                aria-label={labels.moveFolder}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <FolderSimple
+                    size={13}
+                    weight="duotone"
+                    style={{ color: 'var(--accent-color)' }}
+                    className="shrink-0"
+                  />
+                  <span className="max-w-[140px] truncate">
+                    <SelectValue />
+                  </span>
+                </span>
+              </SelectTrigger>
+              <SelectContent className="min-w-[180px]">
+                {folderOptions.map((folder) => (
+                  <SelectItem key={folder} value={folder}>
+                    {folder}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <span
+              className="h-3.5 w-px mx-0.5"
+              style={{ backgroundColor: 'var(--subtle-border-color)' }}
+              aria-hidden="true"
+            />
+
+            {/* Quick Tag Chips */}
+            {frontmatter.tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11.5px] font-medium"
+                style={{
+                  backgroundColor: 'var(--active-item-bg)',
+                  color: 'var(--accent-color)',
+                }}
+              >
+                <Tag size={11} weight="duotone" className="opacity-80 shrink-0" />
+                <span>{tag}</span>
+                <button
+                  type="button"
+                  onClick={() => removeTag(tag)}
+                  className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer"
+                  aria-label={labels.removeTag(tag)}
+                >
+                  <X size={10} weight="bold" />
+                </button>
+              </span>
+            ))}
+
+            {/* Quick + Tag Inline Input */}
+            {addingTag ? (
+              <div className="relative">
+                <input
+                  ref={tagInputRef}
+                  type="text"
+                  autoFocus
+                  value={tagDraft}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  onBlur={() => {
+                    setTimeout(() => {
+                      if (tagDraft.trim()) commitTag(tagDraft, false);
+                      else setAddingTag(false);
+                    }, 120);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      commitTag(tagDraft, false);
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setTagDraft('');
+                      setAddingTag(false);
+                    } else if (
+                      e.key === 'Backspace' &&
+                      !tagDraft &&
+                      frontmatter.tags.length > 0
+                    ) {
+                      removeTag(frontmatter.tags[frontmatter.tags.length - 1]);
+                    }
+                  }}
+                  placeholder={labels.tagPlaceholder}
+                  className="w-28 px-2 py-0.5 rounded-full border outline-none text-[16px] md:text-[11.5px]"
+                  style={{
+                    backgroundColor: 'var(--bg-color)',
+                    borderColor: 'var(--accent-color)',
+                    color: 'var(--text-color)',
+                  }}
+                  aria-label={labels.tag}
+                />
+                {headerTagSuggestions.length > 0 && (
+                  <div
+                    className="absolute left-0 top-[calc(100%+4px)] min-w-[150px] py-1 rounded-lg border z-40 shadow-lg"
+                    style={{
+                      backgroundColor: 'var(--panel-bg-color)',
+                      borderColor: 'var(--border-color)',
+                    }}
+                  >
+                    {headerTagSuggestions.map((sug) => (
+                      <button
+                        key={sug}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          commitTag(sug, false);
+                        }}
+                        className="w-full px-2.5 py-1 text-left text-[12px] flex items-center gap-1.5 hover:bg-[var(--hover-bg)] cursor-pointer"
+                        style={{ color: 'var(--text-color)' }}
+                      >
+                        <Tag size={12} weight="duotone" className="opacity-65" />
+                        <span className="truncate">{sug}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingTag(true);
+                  setTimeout(() => tagInputRef.current?.focus(), 0);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] border border-dashed transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                style={{
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--muted-text-color)',
+                }}
+              >
+                <Plus size={11} weight="bold" />
+                <span>{labels.tag}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Right Controls: Properties Toggle & Notes Pill */}
+          <div className="flex items-center gap-1.5 shrink-0 text-[12px]">
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+              style={{
+                borderColor: expanded
+                  ? 'var(--accent-color)'
+                  : 'var(--subtle-border-color)',
+                backgroundColor: expanded
+                  ? 'var(--active-item-bg)'
+                  : 'transparent',
+                color: expanded
+                  ? 'var(--accent-color)'
+                  : 'var(--muted-text-color)',
+              }}
+            >
+              <SlidersHorizontal size={13} weight="regular" />
+              <span className="font-medium">{labels.properties}</span>
+              {shortDate && (
+                <span className="hidden sm:inline text-[11px] opacity-70 tabular-nums">
+                  · {shortDate}
+                </span>
+              )}
+              {expanded ? (
+                <CaretUp size={11} weight="bold" />
+              ) : (
+                <CaretDown size={11} weight="bold" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleNotes}
+              aria-pressed={notesOpen}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+              style={{
+                borderColor: notesOpen
+                  ? 'var(--accent-color)'
+                  : 'var(--subtle-border-color)',
+                backgroundColor: notesOpen
+                  ? 'var(--active-item-bg)'
+                  : 'var(--side-bar-bg-color)',
+                color: notesOpen
+                  ? 'var(--accent-color)'
+                  : 'var(--muted-text-color)',
+              }}
+            >
+              <ChatText
+                size={14}
+                weight="duotone"
+                style={{
+                  color: notesOpen
+                    ? 'var(--accent-color)'
+                    : notesCount > 0
+                      ? 'var(--accent-color)'
+                      : 'var(--muted-text-color)',
+                }}
+              />
+              <span className="font-medium">{labels.notes}</span>
+              {notesCount > 0 && (
+                <span
+                  className="px-1.5 rounded-full text-[10.5px] font-semibold tabular-nums leading-[16px]"
+                  style={{
+                    backgroundColor: 'var(--accent-color)',
+                    color: 'var(--accent-fg, #ffffff)',
+                  }}
+                >
+                  {notesCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Expanded Visual Front Matter Properties Card */}
+        {expanded && (
+          <div
+            className="mt-2.5 mb-1 rounded-xl border p-3.5 text-[12.5px] select-text"
+            style={{
+              backgroundColor: 'var(--side-bar-bg-color)',
+              borderColor: 'var(--border-color)',
+            }}
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-y-2.5 gap-x-3 items-center">
+              {/* Title */}
+              <label
+                htmlFor={`${fieldIdPrefix}-title`}
+                className="flex items-center gap-1.5 text-[12px] font-medium"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <FileText size={14} weight="duotone" className="shrink-0" />
+                <span>{labels.title}</span>
+              </label>
+              <input
+                id={`${fieldIdPrefix}-title`}
+                type="text"
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => commitTitle(titleDraft)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder={labels.titlePlaceholder}
+                className="w-full px-2.5 py-1 rounded-md border outline-none text-[12.5px] transition-colors"
+                style={{
+                  backgroundColor: 'var(--panel-bg-color)',
+                  borderColor: 'var(--subtle-border-color)',
+                  color: 'var(--heading-color)',
+                }}
+              />
+
+              {/* Created Date */}
+              <label
+                htmlFor={`${fieldIdPrefix}-created`}
+                className="flex items-center gap-1.5 text-[12px] font-medium"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <CalendarBlank size={14} weight="duotone" className="shrink-0" />
+                <span>{labels.created}</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id={`${fieldIdPrefix}-created`}
+                  type="text"
+                  value={dateDraft}
+                  onChange={(e) => setDateDraft(e.target.value)}
+                  onBlur={() => emitFrontmatter({ date: dateDraft.trim() })}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
+                  placeholder="YYYY-MM-DD HH:mm:ss"
+                  className="flex-1 min-w-0 px-2.5 py-1 rounded-md border outline-none text-[12px] font-mono tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--panel-bg-color)',
+                    borderColor: 'var(--subtle-border-color)',
+                    color: 'var(--text-color)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nowStr = formatYamlDate();
+                    setDateDraft(nowStr);
+                    emitFrontmatter({ date: nowStr });
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                  style={{
+                    backgroundColor: 'var(--panel-bg-color)',
+                    borderColor: 'var(--subtle-border-color)',
+                    color: 'var(--muted-text-color)',
+                  }}
+                >
+                  <Clock size={12} weight="regular" />
+                  <span>{labels.now}</span>
+                </button>
+              </div>
+
+              {/* Updated Date */}
+              <label
+                htmlFor={`${fieldIdPrefix}-updated`}
+                className="flex items-center gap-1.5 text-[12px] font-medium"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <Clock size={14} weight="duotone" className="shrink-0" />
+                <span>{labels.updated}</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id={`${fieldIdPrefix}-updated`}
+                  type="text"
+                  value={updatedDraft}
+                  onChange={(e) => setUpdatedDraft(e.target.value)}
+                  onBlur={() => emitFrontmatter({ updated: updatedDraft.trim() })}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
+                  placeholder="YYYY-MM-DD HH:mm:ss"
+                  className="flex-1 min-w-0 px-2.5 py-1 rounded-md border outline-none text-[12px] font-mono tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--panel-bg-color)',
+                    borderColor: 'var(--subtle-border-color)',
+                    color: 'var(--text-color)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nowStr = formatYamlDate();
+                    setUpdatedDraft(nowStr);
+                    emitFrontmatter({ updated: nowStr });
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                  style={{
+                    backgroundColor: 'var(--panel-bg-color)',
+                    borderColor: 'var(--subtle-border-color)',
+                    color: 'var(--muted-text-color)',
+                  }}
+                >
+                  <Clock size={12} weight="regular" />
+                  <span>{labels.now}</span>
+                </button>
+              </div>
+
+              {/* Tags */}
+              <label
+                htmlFor={`${fieldIdPrefix}-tags`}
+                className="flex items-center gap-1.5 text-[12px] font-medium self-start pt-1"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <Tag size={14} weight="duotone" className="shrink-0" />
+                <span>{labels.tags}</span>
+              </label>
+              <div
+                className="flex items-center flex-wrap gap-1.5 px-2 py-1 rounded-md border min-h-[30px]"
+                style={{
+                  backgroundColor: 'var(--panel-bg-color)',
+                  borderColor: 'var(--subtle-border-color)',
+                }}
+              >
+                {frontmatter.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11.5px] font-medium"
+                    style={{
+                      backgroundColor: 'var(--active-item-bg)',
+                      color: 'var(--accent-color)',
+                    }}
+                  >
+                    <span>{tag}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeTag(tag)}
+                      className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer"
+                      aria-label={labels.removeTag(tag)}
+                    >
+                      <X size={10} weight="bold" />
+                    </button>
+                  </span>
+                ))}
+                {addingFormTag ? (
+                  <div className="relative">
+                    <input
+                      id={`${fieldIdPrefix}-tags`}
+                      ref={formTagInputRef}
+                      type="text"
+                      autoFocus
+                      value={formTagDraft}
+                      onChange={(e) => setFormTagDraft(e.target.value)}
+                      onBlur={() => {
+                        setTimeout(() => {
+                          if (formTagDraft.trim()) commitTag(formTagDraft, true);
+                          else setAddingFormTag(false);
+                        }, 120);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                        if (e.key === 'Enter' || e.key === ',') {
+                          e.preventDefault();
+                          commitTag(formTagDraft, true);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setFormTagDraft('');
+                          setAddingFormTag(false);
+                        }
+                      }}
+                      placeholder={labels.tagPlaceholder}
+                      aria-label={labels.tags}
+                      className="w-24 px-1.5 py-0.5 rounded text-[11.5px] outline-none"
+                      style={{
+                        backgroundColor: 'var(--code-bg)',
+                        color: 'var(--text-color)',
+                      }}
+                    />
+                    {formTagSuggestions.length > 0 && (
+                      <div
+                        className="absolute left-0 top-[calc(100%+4px)] min-w-[140px] py-1 rounded-lg border z-40 shadow-lg"
+                        style={{
+                          backgroundColor: 'var(--panel-bg-color)',
+                          borderColor: 'var(--border-color)',
+                        }}
+                      >
+                        {formTagSuggestions.map((sug) => (
+                          <button
+                            key={sug}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              commitTag(sug, true);
+                            }}
+                            className="w-full px-2.5 py-1 text-left text-[12px] flex items-center gap-1.5 hover:bg-[var(--hover-bg)] cursor-pointer"
+                            style={{ color: 'var(--text-color)' }}
+                          >
+                            <Tag size={11} weight="duotone" className="opacity-65" />
+                            <span className="truncate">{sug}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    id={`${fieldIdPrefix}-tags`}
+                    type="button"
+                    onClick={() => {
+                      setAddingFormTag(true);
+                      setTimeout(() => formTagInputRef.current?.focus(), 0);
+                    }}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11.5px] transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                    style={{ color: 'var(--muted-text-color)' }}
+                  >
+                    <Plus size={11} weight="bold" />
+                    <span>{labels.tag}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Author */}
+              <label
+                htmlFor={`${fieldIdPrefix}-author`}
+                className="flex items-center gap-1.5 text-[12px] font-medium"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <User size={14} weight="duotone" className="shrink-0" />
+                <span>{labels.author}</span>
+              </label>
+              <input
+                id={`${fieldIdPrefix}-author`}
+                type="text"
+                value={authorDraft}
+                onChange={(e) => setAuthorDraft(e.target.value)}
+                onBlur={() =>
+                  emitFrontmatter({
+                    author: authorDraft.trim() || undefined,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+                placeholder={authorDefault || labels.authorPlaceholder}
+                className="w-full px-2.5 py-1 rounded-md border outline-none text-[12.5px]"
+                style={{
+                  backgroundColor: 'var(--panel-bg-color)',
+                  borderColor: 'var(--subtle-border-color)',
+                  color: 'var(--text-color)',
+                }}
+              />
+
+              {/* Description */}
+              <label
+                htmlFor={`${fieldIdPrefix}-description`}
+                className="flex items-center gap-1.5 text-[12px] font-medium"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <TextAlignLeft size={14} weight="duotone" className="shrink-0" />
+                <span>{labels.description}</span>
+              </label>
+              <input
+                id={`${fieldIdPrefix}-description`}
+                type="text"
+                value={descDraft}
+                onChange={(e) => setDescDraft(e.target.value)}
+                onBlur={() =>
+                  emitFrontmatter({
+                    description: descDraft.trim() || undefined,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+                placeholder={labels.descPlaceholder}
+                className="w-full px-2.5 py-1 rounded-md border outline-none text-[12.5px]"
+                style={{
+                  backgroundColor: 'var(--panel-bg-color)',
+                  borderColor: 'var(--subtle-border-color)',
+                  color: 'var(--text-color)',
+                }}
+              />
+
+              {/* Draft Toggle Switch */}
+              <label
+                htmlFor={`${fieldIdPrefix}-draft`}
+                className="flex items-center gap-1.5 text-[12px] font-medium"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <EyeSlash size={14} weight="duotone" className="shrink-0" />
+                <span>{labels.draft}</span>
+              </label>
+              <div className="flex items-center gap-2.5">
+                <Switch
+                  id={`${fieldIdPrefix}-draft`}
+                  checked={Boolean(frontmatter.draft)}
+                  onCheckedChange={(checked) => emitFrontmatter({ draft: checked })}
+                  aria-label={labels.draft}
+                />
+                <span
+                  className="text-[12px]"
+                  style={{
+                    color: frontmatter.draft
+                      ? 'var(--accent-color)'
+                      : 'var(--muted-text-color)',
+                  }}
+                >
+                  {frontmatter.draft ? labels.draftOn : labels.draftOff}
+                </span>
+              </div>
+            </div>
+
+            {/* Custom YAML Properties Section */}
+            <div
+              className="mt-3 pt-3 border-t"
+              style={{ borderColor: 'var(--subtle-border-color)' }}
+            >
+              <div
+                className="text-[11px] font-semibold uppercase tracking-wider mb-2"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                {labels.customFields}
+              </div>
+
+              {customEntries.length > 0 && (
+                <div className="space-y-1.5 mb-2">
+                  {customEntries.map(([key, val]) => (
+                    <div
+                      key={key}
+                      className="grid grid-cols-[120px_1fr_auto] gap-2 items-center"
+                    >
+                      <span
+                        className="px-2 py-1 rounded-md text-[11.5px] font-mono truncate border"
+                        style={{
+                          backgroundColor: 'var(--code-bg)',
+                          borderColor: 'var(--subtle-border-color)',
+                          color: 'var(--muted-text-color)',
+                        }}
+                        title={key}
+                      >
+                        {key}
+                      </span>
+                      <input
+                        type="text"
+                        value={val}
+                        aria-label={key}
+                        onChange={(e) => {
+                          const nextCustom = {
+                            ...customDrafts,
+                            [key]: e.target.value,
+                          };
+                          setCustomDrafts(nextCustom);
+                        }}
+                        onBlur={() => emitFrontmatter({ custom: customDrafts })}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                        }}
+                        className="w-full px-2.5 py-1 rounded-md border outline-none text-[12px]"
+                        style={{
+                          backgroundColor: 'var(--panel-bg-color)',
+                          borderColor: 'var(--subtle-border-color)',
+                          color: 'var(--text-color)',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCustomProp(key)}
+                        title={labels.removeProp}
+                        aria-label={`${labels.removeProp} ${key}`}
+                        className="p-1.5 rounded-md transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                        style={{ color: 'var(--muted-text-color)' }}
+                      >
+                        <Trash size={13} weight="regular" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* + Add Property Row */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newPropKey}
+                  aria-label={labels.propKey}
+                  onChange={(e) => setNewPropKey(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomProp();
+                    }
+                  }}
+                  placeholder={labels.propKey}
+                  className="sm:w-[180px] px-2.5 py-1 rounded-md border outline-none text-[12px] font-mono"
+                  style={{
+                    backgroundColor: 'var(--panel-bg-color)',
+                    borderColor: 'var(--subtle-border-color)',
+                    color: 'var(--text-color)',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={newPropValue}
+                  aria-label={labels.propValue}
+                  onChange={(e) => setNewPropValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomProp();
+                    }
+                  }}
+                  placeholder={labels.propValue}
+                  className="flex-1 min-w-0 px-2.5 py-1 rounded-md border outline-none text-[12px]"
+                  style={{
+                    backgroundColor: 'var(--panel-bg-color)',
+                    borderColor: 'var(--subtle-border-color)',
+                    color: 'var(--text-color)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomProp}
+                  disabled={!newPropKey.trim()}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed hover:bg-[var(--hover-bg)] shrink-0"
+                  style={{
+                    backgroundColor: 'var(--panel-bg-color)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--accent-color)',
+                  }}
+                >
+                  <Plus size={12} weight="bold" />
+                  <span>{labels.addProp}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        </div>
+      </div>
+    </div>
+  );
+};

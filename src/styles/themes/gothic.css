@@ -1,0 +1,126 @@
+/* ==========================================================================
+   TypoMark Theme: Gothic (Minimalist Geometric Sans)
+   Clean #fcfcfc canvas, #f3f4f6 sidebar, #222222 charcoal ink, Inter / Avenir
+   Next geometric sans, tight letter-spacing headings, refined #111827 accents.
+   ========================================================================== */
+
+[data-theme="gothic"] {
+  color-scheme: light;
+
+  /* Surface & Chrome */
+  --bg-color: #fcfcfc;
+  --side-bar-bg-color: #f3f4f6;
+  --menu-bg-color: #f5f6f8;
+  --status-bg-color: #f5f6f8;
+  --panel-bg-color: #ffffff;
+
+  /* Ink & Typography */
+  --text-color: #222222;
+  --heading-color: #111827;
+  --muted-text-color: #6b7280;
+  --syntax-marker-color: #9ca3af;
+
+  /* Accents & Borders */
+  --accent-color: #111827;
+  --accent-fg: #ffffff;
+  --danger-color: #dc2626;
+  --success-color: #059669;
+  --highlight-icon-color: #b45309;
+  --link-color: #2563eb;
+  --border-color: #e5e7eb;
+  --subtle-border-color: #eceef1;
+  --caret-color: #111827;
+
+  /* Code */
+  --code-bg: #f4f5f7;
+  --code-border: #e5e7eb;
+  --inline-code-bg: #f1f2f5;
+  --inline-code-color: #111827;
+
+  /* Blockquote */
+  --blockquote-border: #111827;
+  --blockquote-color: #4b5563;
+  --blockquote-bg: #f8f9fa;
+
+  /* Tables */
+  --table-border: #e2e5ea;
+  --table-header-bg: #f3f4f6;
+  --table-stripe-bg: #f9fafb;
+
+  /* Highlights & Interactive States */
+  --highlight-bg: #fef08a;
+  --highlight-color: #111827;
+  --selection-bg: rgba(17, 24, 39, 0.14);
+  --active-line-bg: rgba(17, 24, 39, 0.025);
+  --hover-bg: rgba(17, 24, 39, 0.05);
+  --active-item-bg: rgba(17, 24, 39, 0.09);
+
+  /* GFM Callouts (Crisp Modern Neutral) */
+  --callout-note-bg: #eff6ff;
+  --callout-note-border: #2563eb;
+  --callout-tip-bg: #ecfdf5;
+  --callout-tip-border: #059669;
+  --callout-important-bg: #f5f3ff;
+  --callout-important-border: #6d28d9;
+  --callout-warning-bg: #fffbeb;
+  --callout-warning-border: #d97706;
+  --callout-caution-bg: #fef2f2;
+  --callout-caution-border: #dc2626;
+
+  /* Syntax Highlighting (Minimal High-Contrast) */
+  --code-keyword: #111827;
+  --code-string: #047857;
+  --code-comment: #9ca3af;
+  --code-number: #1d4ed8;
+  --code-func: #6d28d9;
+  --code-type: #b45309;
+  --code-operator: #374151;
+  --code-attr: #0f766e;
+
+  /* Font Stacks */
+  --font-body: "Inter", "Avenir Next", "Helvetica Neue", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-heading: "Inter", "Avenir Next", "Helvetica Neue", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Heading Borders */
+  --h1-border: 2px solid #111827;
+  --h2-border: 1px solid #e5e7eb;
+
+  /* Shadows, Keys & Scrollbar */
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.06);
+  --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.1), 0 1px 3px rgba(17, 24, 39, 0.05);
+  --shadow-lg: 0 20px 44px rgba(17, 24, 39, 0.16), 0 2px 8px rgba(17, 24, 39, 0.08);
+  --kbd-bg: #f9fafb;
+  --kbd-border: #d1d5db;
+  --kbd-shadow: #9ca3af;
+  --scrollbar-thumb: rgba(17, 24, 39, 0.18);
+  --scrollbar-thumb-hover: rgba(17, 24, 39, 0.34);
+
+  /* Emacs Cues */
+  --emacs-mark-bg: rgba(17, 24, 39, 0.15);
+  --isearch-bg: rgba(250, 204, 21, 0.36);
+  --isearch-current-bg: #111827;
+  --isearch-current-color: #ffffff;
+}
+
+/* Gothic Tight Geometric Heading Rhythm */
+[data-theme="gothic"] .cm-md-h1,
+[data-theme="gothic"] .typomark-export-body h1 {
+  letter-spacing: -0.03em;
+  font-weight: 800;
+}
+
+[data-theme="gothic"] .cm-md-h2,
+[data-theme="gothic"] .typomark-export-body h2 {
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+
+[data-theme="gothic"] .cm-md-h3,
+[data-theme="gothic"] .cm-md-h4,
+[data-theme="gothic"] .typomark-export-body h3,
+[data-theme="gothic"] .typomark-export-body h4 {
+  letter-spacing: -0.015em;
+}

@@ -1,0 +1,82 @@
+// TypoMark Offline-First Service Worker
+// Strategy:
+//  - /api/*, /mcp, /oauth/*, /.well-known/* -> Network-Only (never stale API data)
+//  - /assets/* (Vite content-hashed immutable bundles/fonts) -> Cache-First
+//  - HTML navigations & app shell -> Network-First with Cache fallback (works in airplane mode!)
+
+const SHELL_CACHE = 'typomark-shell-v1';
+const ASSETS_CACHE = 'typomark-assets-v1';
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(['/', '/index.html']).catch(() => {}))
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k !== SHELL_CACHE && k !== ASSETS_CACHE)
+            .map((k) => caches.delete(k))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Never intercept API, SSE, MCP, or OAuth traffic
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/mcp') ||
+    url.pathname.startsWith('/oauth/') ||
+    url.pathname.startsWith('/.well-known/')
+  ) {
+    return;
+  }
+
+  // Immutable hashed Vite assets & KaTeX fonts -> Cache-First
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(ASSETS_CACHE).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        const fresh = await fetch(req);
+        if (fresh && fresh.ok) {
+          cache.put(req, fresh.clone()).catch(() => {});
+        }
+        return fresh;
+      })
+    );
+    return;
+  }
+
+  // App shell & navigation -> Network-First, fall back to cached shell when offline
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put('/index.html', copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cache = await caches.open(SHELL_CACHE);
+          return (await cache.match('/index.html')) || (await cache.match('/')) || Response.error();
+        })
+    );
+  }
+});

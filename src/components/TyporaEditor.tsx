@@ -1,0 +1,1925 @@
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { CloudArrowUp, Flag } from '@phosphor-icons/react';
+import { Compartment, EditorState } from '@codemirror/state';
+import {
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLine,
+  keymap,
+  lineNumbers,
+} from '@codemirror/view';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from '@codemirror/commands';
+import { bracketMatching, indentOnInput } from '@codemirror/language';
+import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import type {
+  EditorActionId,
+  EditorBridge,
+  EditorSettings,
+  EmacsStatusState,
+  OutlineItem,
+} from '../types';
+import {
+  createFocusModeExtension,
+  createLivePreviewExtension,
+  createMarkdownHighlightExtension,
+  createMarkdownLanguageSupport,
+  createTypewriterExtension,
+  scanDocumentStructure,
+} from '../editor/livePreview';
+import { documentStructureField } from '../editor/livePreview/blockWidgets';
+import { computeMinimalTextChanges } from '../editor/format';
+import {
+  getSlideBreakLineStatus,
+  insertSlideBreakAfterLine,
+  removeSlideBreakAtLine,
+} from '../editor/slides';
+import {
+  createNoteDecorationsExtension,
+  setActiveNoteIdEffect,
+} from '../editor/notes/noteDecorations';
+import {
+  findNoteAnchorInDoc,
+  findNotesCommentRange,
+  type DocumentNote,
+} from '../editor/notes/noteStore';
+import { MarginNotesLayer } from './MarginNotesLayer';
+import { DocumentOutlineRail } from './DocumentOutlineRail';
+import {
+  SelectionBubbleToolbar,
+  type SelectionRectBox,
+} from './SelectionBubbleToolbar';
+import {
+  OrderedListMarkerPopover,
+  type OrderedListMarkerPopoverState,
+} from './OrderedListMarkerPopover';
+import {
+  createEmacsExtension,
+  createTyporaKeymapExtension,
+  emacsMinibufferController,
+  executeEditorAction,
+  getOrderedListRunInfo,
+  insertMarkdownTable,
+  setOrderedListStartNumber,
+  type OrderedListRunInfo,
+} from '../editor/keymaps';
+import { resolveImageUrl } from '../store';
+import { useI18n } from '../i18n';
+import {
+  formatFileSize,
+  isOssMediaUrl,
+  resolveDirectOssUrl,
+  type DirectUploadResult,
+} from '../utils/mediaUpload';
+
+const DROP_OVERLAY_COPY = {
+  'zh-CN': {
+    title: '松开上传图片或文件直传 OSS',
+    subtitle: '图片自动压缩至 ≤ 200KB · .md 文件将导入为新文档',
+  },
+  en: {
+    title: 'Drop images or files to upload',
+    subtitle: 'Images auto-compressed to ≤ 200KB · .md files import as new documents',
+  },
+  ja: {
+    title: 'ドロップして画像・ファイルをアップロード',
+    subtitle: '画像は自動で 200KB 以下に圧縮 · .md ファイルは新規ドキュメントとして取り込み',
+  },
+} as const;
+
+export interface TyporaEditorProps {
+  docId: string;
+  docTitle?: string;
+  content: string;
+  remoteUpdateSeq: number;
+  settings: EditorSettings;
+  onChange: (content: string) => void;
+  onActiveLineChange: (line: number) => void;
+  onEmacsStatusChange: (status: EmacsStatusState) => void;
+  onAction: (action: EditorActionId) => void;
+  onOpenCommandPalette: () => void;
+  onOpenShortcuts: () => void;
+  onSwitchBuffer: () => void;
+  onUploadImage: (file: File | Blob, filename?: string) => Promise<string | DirectUploadResult>;
+  onDropMarkdownFiles: (files: Array<{ title: string; content: string }>) => void;
+  activeNoteId?: string | null;
+  notes?: DocumentNote[];
+  showMarginNotes?: boolean;
+  outline?: OutlineItem[];
+  activeLine?: number;
+  outlineOpen?: boolean;
+  onToggleOutline?: () => void;
+  onJumpToHeading?: (item: OutlineItem) => void;
+  isMobile?: boolean;
+  isKeyboardOpen?: boolean;
+  livePptOpen?: boolean;
+  contextMenuOpen?: boolean;
+  onAddNote?: (from: number, to: number) => void;
+  onClickNote?: (noteId: string) => void;
+  onSelectNote?: (noteId: string, jumpToEditor?: boolean) => void;
+  onUpdateNote?: (
+    noteId: string,
+    patch: Partial<Pick<DocumentNote, 'comment' | 'color' | 'resolved'>>
+  ) => void;
+  onDeleteNote?: (noteId: string) => void;
+  onClearActiveNote?: () => void;
+  onMarginModeChange?: (inlineActive: boolean) => void;
+  onEditorContextMenu?: (
+    event: React.MouseEvent,
+    selection: {
+      from: number;
+      to: number;
+      text: string;
+      orderedListInfo?: OrderedListRunInfo | null;
+    }
+  ) => void;
+}
+
+interface SavedCursorViewport {
+  anchor: number;
+  head: number;
+  scrollTop: number;
+  updatedAt: number;
+}
+
+const CURSOR_STORAGE_KEY = 'typomark-cursor-positions';
+const MAX_SAVED_CURSORS = 100;
+
+function loadAllSavedCursors(): Record<string, SavedCursorViewport> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CURSOR_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, SavedCursorViewport>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function loadSavedCursor(docId: string): SavedCursorViewport | null {
+  if (!docId) return null;
+  const entry = loadAllSavedCursors()[docId];
+  if (
+    !entry ||
+    typeof entry.anchor !== 'number' ||
+    typeof entry.head !== 'number' ||
+    typeof entry.scrollTop !== 'number'
+  ) {
+    return null;
+  }
+  return entry;
+}
+
+function saveCursorToStorage(docId: string, pos: SavedCursorViewport): void {
+  if (!docId || typeof window === 'undefined') return;
+  try {
+    const all = loadAllSavedCursors();
+    all[docId] = pos;
+    const keys = Object.keys(all);
+    if (keys.length > MAX_SAVED_CURSORS) {
+      keys
+        .sort((a, b) => (all[a]?.updatedAt ?? 0) - (all[b]?.updatedAt ?? 0))
+        .slice(0, keys.length - MAX_SAVED_CURSORS)
+        .forEach((k) => {
+          delete all[k];
+        });
+    }
+    window.localStorage.setItem(CURSOR_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore quota / privacy storage errors
+  }
+}
+
+function computeBodyStartOffset(docText: string): number {
+  let bodyStart = 0;
+  const structure = scanDocumentStructure(docText);
+  if (structure.frontmatter) {
+    bodyStart = structure.frontmatter.to;
+    while (bodyStart < docText.length && docText[bodyStart] === '\n') {
+      bodyStart += 1;
+    }
+  }
+  return Math.min(bodyStart, docText.length);
+}
+
+function shouldAutoFocusEditor(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  // Avoid popping virtual keyboard unexpectedly on touch-primary phones/tablets
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth < 768) {
+    return false;
+  }
+  // Never steal focus if user is actively typing in a modal/search/rename input
+  const active = document.activeElement as HTMLElement | null;
+  if (
+    active &&
+    active !== document.body &&
+    (active.tagName === 'INPUT' ||
+      active.tagName === 'TEXTAREA' ||
+      active.tagName === 'SELECT')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
+  function TyporaEditor(
+    {
+      docId,
+      docTitle = '',
+      content,
+      remoteUpdateSeq,
+      settings,
+      onChange,
+      onActiveLineChange,
+      onEmacsStatusChange,
+      onAction,
+      onOpenCommandPalette,
+      onOpenShortcuts,
+      onSwitchBuffer,
+      onUploadImage,
+      onDropMarkdownFiles,
+      activeNoteId = null,
+      notes = [],
+      showMarginNotes = true,
+      outline = [],
+      activeLine = 1,
+      outlineOpen = false,
+      onToggleOutline,
+      onJumpToHeading,
+      isMobile = false,
+      isKeyboardOpen = false,
+      livePptOpen = false,
+      contextMenuOpen = false,
+      onAddNote,
+      onClickNote,
+      onSelectNote,
+      onUpdateNote,
+      onDeleteNote,
+      onClearActiveNote,
+      onMarginModeChange,
+      onEditorContextMenu,
+    },
+    ref
+  ) {
+    const { locale } = useI18n();
+    const dropOverlayCopy = DROP_OVERLAY_COPY[locale] ?? DROP_OVERLAY_COPY.en;
+    const outerHostRef = useRef<HTMLDivElement>(null);
+    const hostRef = useRef<HTMLDivElement>(null);
+    const viewRef = useRef<EditorView | null>(null);
+    const marginTrackRef = useRef<HTMLDivElement | null>(null);
+    const currentDocIdRef = useRef<string>(docId);
+    const lastEmittedContentRef = useRef<string>(content);
+    const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+    const dragDepthRef = useRef(0);
+
+    // Feishu-style floating selection bubble state (Desktop + 100% Touch/Mobile)
+    const [selectionBubble, setSelectionBubble] = useState<{
+      from: number;
+      to: number;
+      text: string;
+      rect: SelectionRectBox;
+    } | null>(null);
+    const [isTouchPointer, setIsTouchPointer] = useState(isMobile);
+    const [olMarkerPopover, setOlMarkerPopover] =
+      useState<OrderedListMarkerPopoverState | null>(null);
+    const [hoverSlideBreak, setHoverSlideBreak] = useState<{
+      lineNumber: number;
+      top: number;
+      left: number;
+      right: number;
+      isExistingBreak: boolean;
+    } | null>(null);
+    const [flagHovered, setFlagHovered] = useState(false);
+    const isSelectingPointerRef = useRef(false);
+    const lastPointerTouchRef = useRef(isMobile);
+    const selectionBubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const selectionBubbleVisibleRef = useRef(false);
+    selectionBubbleVisibleRef.current = selectionBubble !== null;
+
+    // Feishu-style inline right-margin notes geometry state
+    const [hostWidth, setHostWidth] = useState<number>(() =>
+      typeof window !== 'undefined' ? window.innerWidth : 1280
+    );
+    const [marginLayout, setMarginLayout] = useState<{
+      anchorYMap: Record<string, number>;
+      anchorFromMap: Record<string, number>;
+      railLeft: number;
+      railWidth: number;
+    }>({
+      anchorYMap: {},
+      anchorFromMap: {},
+      railLeft: 0,
+      railWidth: 244,
+    });
+
+    const canShowInlineMargin = hostWidth >= 860;
+    const hasInlineMarginNotes =
+      canShowInlineMargin && showMarginNotes && notes.length > 0;
+    const canDockInlineOutline = hasInlineMarginNotes
+      ? hostWidth >= 1060
+      : hostWidth >= 900;
+    const hasInlineLeftOutline = outlineOpen && canDockInlineOutline;
+
+    // Latest callback refs so CM6 compartments/listeners never go stale
+    const callbacksRef = useRef({
+      onChange,
+      onActiveLineChange,
+      onEmacsStatusChange,
+      onAction,
+      onOpenCommandPalette,
+      onOpenShortcuts,
+      onSwitchBuffer,
+      onUploadImage,
+      onDropMarkdownFiles,
+      onClickNote,
+      onClearActiveNote,
+      onMarginModeChange,
+      notes,
+      activeNoteId,
+      sourceMode: settings.sourceMode,
+      theme: settings.theme,
+      showLineNumbersInCode: settings.showLineNumbersInCode,
+      docTitle,
+    });
+    callbacksRef.current = {
+      onChange,
+      onActiveLineChange,
+      onEmacsStatusChange,
+      onAction,
+      onOpenCommandPalette,
+      onOpenShortcuts,
+      onSwitchBuffer,
+      onUploadImage,
+      onDropMarkdownFiles,
+      onClickNote,
+      onClearActiveNote,
+      onMarginModeChange,
+      notes,
+      activeNoteId,
+      sourceMode: settings.sourceMode,
+      theme: settings.theme,
+      showLineNumbersInCode: settings.showLineNumbersInCode,
+      docTitle,
+    };
+
+    const getEditorScrollTop = useCallback(
+      () => viewRef.current?.scrollDOM.scrollTop ?? 0,
+      []
+    );
+
+    const syncMarginScrollTransform = useCallback(() => {
+      const view = viewRef.current;
+      const track = marginTrackRef.current;
+      if (!view || !track) return;
+      track.style.transform = `translate3d(0, ${-view.scrollDOM.scrollTop}px, 0)`;
+    }, []);
+
+    const recomputeMarginLayout = useCallback(() => {
+      const view = viewRef.current;
+      const host = hostRef.current;
+      const currentNotes = callbacksRef.current.notes;
+      if (!view || !host || currentNotes.length === 0) return;
+
+      const hostRect = host.getBoundingClientRect();
+      if (hostRect.width < 860) return;
+
+      const contentRect = view.contentDOM.getBoundingClientRect();
+      const padRight =
+        parseFloat(window.getComputedStyle(view.contentDOM).paddingRight) || 0;
+      const textRight = contentRect.right - hostRect.left - padRight;
+      const railWidth = Math.min(252, Math.max(196, Math.floor(hostRect.width - textRight - 28)));
+      const preferredLeft = textRight + 24;
+      const maxLeft = Math.max(textRight + 12, hostRect.width - railWidth - 14);
+      const railLeft = Math.round(Math.min(preferredLeft, maxLeft));
+
+      const scrollRect = view.scrollDOM.getBoundingClientRect();
+      const docTopOffset = Math.max(
+        0,
+        view.documentTop - scrollRect.top + view.scrollDOM.scrollTop
+      );
+      const docText = view.state.doc.toString();
+      const docLen = view.state.doc.length;
+
+      const nextAnchorY: Record<string, number> = {};
+      const nextAnchorFrom: Record<string, number> = {};
+      for (const note of currentNotes) {
+        const anchor = findNoteAnchorInDoc(docText, note);
+        if (!anchor) continue;
+        const safePos = Math.max(0, Math.min(anchor.from, docLen));
+        const block = view.lineBlockAt(safePos);
+        nextAnchorY[note.id] = Math.max(16, Math.round(docTopOffset + block.top - 4));
+        nextAnchorFrom[note.id] = safePos;
+      }
+
+      setMarginLayout((prev) => {
+        const prevKeys = Object.keys(prev.anchorYMap);
+        const nextKeys = Object.keys(nextAnchorY);
+        const same =
+          prev.railLeft === railLeft &&
+          prev.railWidth === railWidth &&
+          prevKeys.length === nextKeys.length &&
+          nextKeys.every(
+            (k) =>
+              prev.anchorYMap[k] === nextAnchorY[k] &&
+              prev.anchorFromMap[k] === nextAnchorFrom[k]
+          );
+        if (same) return prev;
+        return {
+          anchorYMap: nextAnchorY,
+          anchorFromMap: nextAnchorFrom,
+          railLeft,
+          railWidth,
+        };
+      });
+      syncMarginScrollTransform();
+    }, [syncMarginScrollTransform]);
+
+    const marginLayoutRafRef = useRef<number | null>(null);
+    const scheduleRecomputeMarginLayout = useCallback(() => {
+      if (marginLayoutRafRef.current !== null) return;
+      marginLayoutRafRef.current = requestAnimationFrame(() => {
+        marginLayoutRafRef.current = null;
+        recomputeMarginLayout();
+      });
+    }, [recomputeMarginLayout]);
+
+    const clearSelectionBubbleTimer = useCallback(() => {
+      if (selectionBubbleTimerRef.current !== null) {
+        clearTimeout(selectionBubbleTimerRef.current);
+        selectionBubbleTimerRef.current = null;
+      }
+    }, []);
+
+    const measureSelectionBubbleNow = useCallback(() => {
+      const view = viewRef.current;
+      if (!view) {
+        setSelectionBubble(null);
+        return;
+      }
+      const sel = view.state.selection.main;
+      if (sel.from === sel.to) {
+        setSelectionBubble(null);
+        return;
+      }
+      const text = view.state.sliceDoc(sel.from, sel.to);
+      if (!text.trim()) {
+        setSelectionBubble(null);
+        return;
+      }
+
+      let rect: SelectionRectBox | null = null;
+      const domSel = typeof window !== 'undefined' ? window.getSelection() : null;
+      if (
+        domSel &&
+        domSel.rangeCount > 0 &&
+        !domSel.isCollapsed &&
+        domSel.anchorNode &&
+        domSel.focusNode &&
+        view.contentDOM.contains(domSel.anchorNode) &&
+        view.contentDOM.contains(domSel.focusNode)
+      ) {
+        const domRect = domSel.getRangeAt(0).getBoundingClientRect();
+        if (domRect.width > 0 || domRect.height > 0) {
+          rect = {
+            left: domRect.left,
+            right: domRect.right,
+            top: domRect.top,
+            bottom: domRect.bottom,
+          };
+        }
+      }
+
+      if (!rect) {
+        const c1 = view.coordsAtPos(sel.from);
+        const c2 = view.coordsAtPos(sel.to);
+        if (c1 && c2) {
+          rect = {
+            left: Math.min(c1.left, c2.left),
+            right: Math.max(c1.right, c2.right),
+            top: Math.min(c1.top, c2.top),
+            bottom: Math.max(c1.bottom, c2.bottom),
+          };
+        }
+      }
+
+      if (!rect) {
+        setSelectionBubble(null);
+        return;
+      }
+
+      // Hide bubble cleanly if the selected text has been scrolled completely out of view
+      const scrollerRect = view.scrollDOM.getBoundingClientRect();
+      if (rect.bottom < scrollerRect.top + 4 || rect.top > scrollerRect.bottom - 4) {
+        setSelectionBubble(null);
+        return;
+      }
+
+      setSelectionBubble({
+        from: sel.from,
+        to: sel.to,
+        text,
+        rect,
+      });
+    }, []);
+
+    const scheduleMeasureSelectionBubble = useCallback(
+      (delayMs = 60) => {
+        clearSelectionBubbleTimer();
+        selectionBubbleTimerRef.current = setTimeout(() => {
+          selectionBubbleTimerRef.current = null;
+          if (!isSelectingPointerRef.current) {
+            measureSelectionBubbleNow();
+          }
+        }, delayMs);
+      },
+      [clearSelectionBubbleTimer, measureSelectionBubbleNow]
+    );
+
+    // Hide selection bubble whenever explicit right-click ContextMenu opens
+    useEffect(() => {
+      if (contextMenuOpen) {
+        clearSelectionBubbleTimer();
+        setSelectionBubble(null);
+      }
+    }, [contextMenuOpen, clearSelectionBubbleTimer]);
+
+    // Global pointerup / touchend + iOS/Android `selectionchange` + visualViewport sync
+    useEffect(() => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+      const onPointerOrTouchEnd = () => {
+        if (!isSelectingPointerRef.current && !lastPointerTouchRef.current) return;
+        isSelectingPointerRef.current = false;
+        scheduleMeasureSelectionBubble(lastPointerTouchRef.current || isMobile ? 180 : 45);
+      };
+
+      const onSelectionChange = () => {
+        const view = viewRef.current;
+        if (!view) return;
+        const domSel = window.getSelection();
+        if (
+          !domSel ||
+          domSel.isCollapsed ||
+          !domSel.anchorNode ||
+          !view.contentDOM.contains(domSel.anchorNode)
+        ) {
+          return;
+        }
+        // On touch devices (iOS Safari / Android Chrome), dragging selection handles fires selectionchange
+        if (isMobile || lastPointerTouchRef.current) {
+          isSelectingPointerRef.current = false;
+          scheduleMeasureSelectionBubble(170);
+        }
+      };
+
+      const onViewportChange = () => {
+        if (selectionBubbleVisibleRef.current) {
+          measureSelectionBubbleNow();
+        }
+      };
+
+      window.addEventListener('pointerup', onPointerOrTouchEnd, { passive: true });
+      window.addEventListener('touchend', onPointerOrTouchEnd, { passive: true });
+      document.addEventListener('selectionchange', onSelectionChange);
+      window.visualViewport?.addEventListener('resize', onViewportChange);
+      window.visualViewport?.addEventListener('scroll', onViewportChange);
+
+      return () => {
+        clearSelectionBubbleTimer();
+        window.removeEventListener('pointerup', onPointerOrTouchEnd);
+        window.removeEventListener('touchend', onPointerOrTouchEnd);
+        document.removeEventListener('selectionchange', onSelectionChange);
+        window.visualViewport?.removeEventListener('resize', onViewportChange);
+        window.visualViewport?.removeEventListener('scroll', onViewportChange);
+      };
+    }, [isMobile, scheduleMeasureSelectionBubble, measureSelectionBubbleNow, clearSelectionBubbleTimer]);
+
+    // Track editor host width to switch cleanly between inline right-margin notes & mobile sheet
+    useEffect(() => {
+      const host = hostRef.current;
+      if (!host) return;
+      const measure = () => {
+        const w = Math.round(host.getBoundingClientRect().width);
+        if (w > 0) setHostWidth(w);
+        scheduleRecomputeMarginLayout();
+      };
+      measure();
+      if (typeof ResizeObserver === 'undefined') return;
+      const ro = new ResizeObserver(measure);
+      ro.observe(host);
+      return () => ro.disconnect();
+    }, [scheduleRecomputeMarginLayout]);
+
+    useEffect(() => {
+      callbacksRef.current.onMarginModeChange?.(canShowInlineMargin);
+    }, [canShowInlineMargin]);
+
+    useEffect(() => {
+      scheduleRecomputeMarginLayout();
+      // Re-measure right after the 180ms margin-left CSS transition settles
+      const timer = setTimeout(scheduleRecomputeMarginLayout, 210);
+      return () => clearTimeout(timer);
+    }, [
+      hasInlineMarginNotes,
+      hasInlineLeftOutline,
+      outlineOpen,
+      notes,
+      content,
+      docId,
+      docTitle,
+      hostWidth,
+      settings.maxEditorWidth,
+      settings.fontSize,
+      settings.lineHeight,
+      settings.cjkFont,
+      settings.latinFont,
+      settings.sourceMode,
+      scheduleRecomputeMarginLayout,
+    ]);
+
+    // Compartments for zero-recreation dynamic mode reconfiguration
+    const compartmentsRef = useRef({
+      livePreview: new Compartment(),
+      noteDecorations: new Compartment(),
+      focusMode: new Compartment(),
+      typewriterMode: new Compartment(),
+      emacsMode: new Compartment(),
+      typoraKeymap: new Compartment(),
+      wordWrap: new Compartment(),
+      sourceGutter: new Compartment(),
+    });
+
+    const buildNoteDecorationsExtension = (sourceMode: boolean) =>
+      createNoteDecorationsExtension({
+        activeNoteId: callbacksRef.current.activeNoteId,
+        sourceMode,
+        onClickNote: (noteId) => callbacksRef.current.onClickNote?.(noteId),
+      });
+
+    const buildLivePreviewExtension = (sourceMode: boolean) => {
+      if (sourceMode) {
+        return EditorView.editorAttributes.of({ class: 'cm-source-mode' });
+      }
+      return createLivePreviewExtension({
+        theme: callbacksRef.current.theme,
+        showLineNumbersInCode: callbacksRef.current.showLineNumbersInCode,
+        documentTitle: callbacksRef.current.docTitle,
+        getImageUrl: async (src: string) => {
+          if (src.startsWith('idb://')) {
+            return await resolveImageUrl(src);
+          }
+          if (isOssMediaUrl(src)) {
+            return await resolveDirectOssUrl(src);
+          }
+          return src;
+        },
+        onOpenLink: (href: string) => {
+          if (isOssMediaUrl(href)) {
+            void resolveDirectOssUrl(href).then((directUrl) => {
+              window.open(directUrl, '_blank', 'noopener,noreferrer');
+            });
+            return;
+          }
+          if (/^(https?:|mailto:)/i.test(href)) {
+            window.open(href, '_blank', 'noopener,noreferrer');
+          }
+        },
+        onJumpToLine: (line: number) => {
+          const view = viewRef.current;
+          if (!view) return;
+          const clamped = Math.min(Math.max(1, line), view.state.doc.lines);
+          const lineInfo = view.state.doc.line(clamped);
+          view.dispatch({
+            selection: { anchor: lineInfo.from },
+            effects: EditorView.scrollIntoView(lineInfo.from, { y: 'start', yMargin: 60 }),
+          });
+          view.focus();
+        },
+      });
+    };
+
+    const buildEmacsExtension = (enabled: boolean) => {
+      if (!enabled) return [];
+      return createEmacsExtension({
+        onStatusChange: (status) => callbacksRef.current.onEmacsStatusChange(status),
+        onOpenCommandPalette: () => callbacksRef.current.onOpenCommandPalette(),
+        onOpenShortcuts: () => callbacksRef.current.onOpenShortcuts(),
+        onAction: (action) => callbacksRef.current.onAction(action),
+        onSwitchBuffer: () => callbacksRef.current.onSwitchBuffer(),
+      });
+    };
+
+    const insertUploadedMedia = async (view: EditorView, file: File) => {
+      const isImage = (file.type || '').startsWith('image/');
+      const displayName = file.name || (isImage ? 'image' : 'file');
+      const placeholder = isImage
+        ? `![Uploading ${displayName} → OSS...]()\n`
+        : `[Uploading ${displayName} → OSS...]()`;
+      const pos = view.state.selection.main.from;
+      view.dispatch({
+        changes: { from: pos, to: view.state.selection.main.to, insert: placeholder },
+      });
+      try {
+        const res = await callbacksRef.current.onUploadImage(file, file.name);
+        const url = typeof res === 'string' ? res : res.url;
+        const finalName = typeof res === 'string' ? displayName : res.filename || displayName;
+        const sizeBytes = typeof res === 'string' ? file.size : res.uploadedBytes;
+        const alt = finalName.replace(/\.[^.]+$/, '');
+        const markdownSnippet = isImage
+          ? `![${alt}](${url})\n`
+          : `[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})`;
+
+        const currentText = view.state.doc.toString();
+        const idx = currentText.indexOf(placeholder);
+        if (idx !== -1) {
+          view.dispatch({
+            changes: {
+              from: idx,
+              to: idx + placeholder.length,
+              insert: markdownSnippet,
+            },
+          });
+        }
+      } catch {
+        const currentText = view.state.doc.toString();
+        const idx = currentText.indexOf(placeholder);
+        if (idx !== -1) {
+          view.dispatch({
+            changes: { from: idx, to: idx + placeholder.length, insert: '' },
+          });
+        }
+      }
+    };
+
+    // Mount CodeMirror 6 once
+    useEffect(() => {
+      const host = hostRef.current;
+      if (!host) return;
+
+      const comp = compartmentsRef.current;
+
+      const domHandlers = EditorView.domEventHandlers({
+        mousedown(event, view) {
+          const target = event.target as HTMLElement | null;
+          // Clicking normal document text outside a note anchor gently clears active note card focus
+          if (
+            event.button === 0 &&
+            target &&
+            !target.closest('.cm-md-note-anchor, .typomark-margin-note')
+          ) {
+            callbacksRef.current.onClearActiveNote?.();
+          }
+
+          // Ignore mouse interactions on the read-only filename H1 header or floating outline
+          if (
+            target?.closest(
+              '.cm-md-doc-title, .typomark-doc-outline-rail, .typomark-doc-outline-popover'
+            )
+          ) {
+            return false;
+          }
+
+          // 1. Clean triple-click line selection: select only the line content [line.from, line.to]
+          //    without bleeding the trailing newline onto the start of the next line!
+          if (event.button === 0 && event.detail === 3) {
+            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+            if (pos !== null) {
+              const line = view.state.doc.lineAt(pos);
+              event.preventDefault();
+              view.dispatch({
+                selection: { anchor: line.from, head: line.to },
+              });
+              view.focus();
+              return true;
+            }
+          }
+
+          // 2. Click in the empty space below the last line:
+          //    If the last visible content line is non-empty, automatically append a new blank line!
+          if (
+            event.button === 0 &&
+            event.detail === 1 &&
+            !event.shiftKey &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey
+          ) {
+            // Never intercept clicks on any rendered text line or widget — only truly empty canvas below
+            if (
+              target &&
+              target.closest(
+                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-doc-title, button, input, a'
+              )
+            ) {
+              return false;
+            }
+
+            const docText = view.state.doc.toString();
+            const notesRange = findNotesCommentRange(docText);
+            // Determine effective end of visible document content (before trailing hidden notes block)
+            let effectiveEndPos = view.state.doc.length;
+            if (notesRange && notesRange.from > 0) {
+              effectiveEndPos = notesRange.from;
+              while (effectiveEndPos > 0 && docText[effectiveEndPos - 1] === '\n') {
+                effectiveEndPos -= 1;
+              }
+            }
+
+            const lastLine = view.state.doc.lineAt(effectiveEndPos);
+            const lastCoords = view.coordsAtPos(lastLine.to);
+            const lastDomChild = view.contentDOM.lastElementChild;
+            const lastDomBottom = lastDomChild
+              ? lastDomChild.getBoundingClientRect().bottom
+              : 0;
+            const contentBottom = Math.max(lastCoords?.bottom ?? 0, lastDomBottom);
+
+            if (contentBottom > 0 && event.clientY > contentBottom + 8) {
+              event.preventDefault();
+              if (lastLine.text.trim().length > 0) {
+                const insertPos = lastLine.to;
+                view.dispatch({
+                  changes: { from: insertPos, to: insertPos, insert: '\n' },
+                  selection: { anchor: insertPos + 1 },
+                  scrollIntoView: true,
+                });
+              } else {
+                view.dispatch({
+                  selection: { anchor: lastLine.to },
+                  scrollIntoView: true,
+                });
+              }
+              view.focus();
+              return true;
+            }
+          }
+
+          return false;
+        },
+        paste(event, view) {
+          const items = event.clipboardData?.items;
+          if (!items) return false;
+          for (const item of Array.from(items)) {
+            if (item.kind === 'file') {
+              const file = item.getAsFile();
+              if (file) {
+                event.preventDefault();
+                void insertUploadedMedia(view, file);
+                return true;
+              }
+            }
+          }
+          return false;
+        },
+        drop(event, view) {
+          dragDepthRef.current = 0;
+          setIsDraggingFiles(false);
+          const files = event.dataTransfer?.files;
+          if (!files || files.length === 0) return false;
+
+          const mediaFiles: File[] = [];
+          const mdFiles: File[] = [];
+          for (const f of Array.from(files)) {
+            if (/\.(md|markdown)$/i.test(f.name) && !f.type.startsWith('image/')) {
+              mdFiles.push(f);
+            } else {
+              mediaFiles.push(f);
+            }
+          }
+
+          if (mediaFiles.length > 0) {
+            event.preventDefault();
+            for (const item of mediaFiles) {
+              void insertUploadedMedia(view, item);
+            }
+            return true;
+          }
+
+          if (mdFiles.length > 0) {
+            event.preventDefault();
+            void Promise.all(
+              mdFiles.map(async (f) => ({
+                title: f.name,
+                content: await f.text(),
+              }))
+            ).then((loaded) => callbacksRef.current.onDropMarkdownFiles(loaded));
+            return true;
+          }
+
+          return false;
+        },
+      });
+
+      let saveCursorTimer: ReturnType<typeof setTimeout> | null = null;
+      const persistCurrentCursorNow = (targetView: EditorView, targetDocId: string) => {
+        if (!targetDocId) return;
+        const sel = targetView.state.selection.main;
+        saveCursorToStorage(targetDocId, {
+          anchor: sel.anchor,
+          head: sel.head,
+          scrollTop: Math.max(0, Math.round(targetView.scrollDOM.scrollTop)),
+          updatedAt: Date.now(),
+        });
+      };
+      const schedulePersistCursor = (targetView: EditorView) => {
+        if (saveCursorTimer !== null) clearTimeout(saveCursorTimer);
+        saveCursorTimer = setTimeout(() => {
+          saveCursorTimer = null;
+          persistCurrentCursorNow(targetView, currentDocIdRef.current);
+        }, 160);
+      };
+
+      const updateListener = EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          const nextText = update.state.doc.toString();
+          lastEmittedContentRef.current = nextText;
+          callbacksRef.current.onChange(nextText);
+          clearSelectionBubbleTimer();
+          setSelectionBubble(null);
+        }
+        if (update.selectionSet || update.docChanged) {
+          const sel = update.state.selection.main;
+          const lineNum = update.state.doc.lineAt(sel.head).number;
+          callbacksRef.current.onActiveLineChange(lineNum);
+          schedulePersistCursor(update.view);
+          if (update.selectionSet && !update.docChanged) {
+            if (sel.from === sel.to) {
+              clearSelectionBubbleTimer();
+              setSelectionBubble(null);
+            } else if (!isSelectingPointerRef.current) {
+              scheduleMeasureSelectionBubble(lastPointerTouchRef.current ? 170 : 95);
+            }
+          }
+        }
+        if (
+          update.docChanged ||
+          update.selectionSet ||
+          update.geometryChanged ||
+          update.viewportChanged
+        ) {
+          scheduleRecomputeMarginLayout();
+        }
+      });
+
+      const savedInitial = loadSavedCursor(docId);
+      const fallbackStart = computeBodyStartOffset(content);
+      const initialAnchor = savedInitial
+        ? Math.max(0, Math.min(savedInitial.anchor, content.length))
+        : fallbackStart;
+      const initialHead = savedInitial
+        ? Math.max(0, Math.min(savedInitial.head, content.length))
+        : fallbackStart;
+
+      const state = EditorState.create({
+        doc: content,
+        selection: { anchor: initialAnchor, head: initialHead },
+        extensions: [
+          history(),
+          drawSelection(),
+          dropCursor(),
+          indentOnInput(),
+          bracketMatching(),
+          highlightActiveLine(),
+          highlightSelectionMatches(),
+          createMarkdownLanguageSupport(),
+          createMarkdownHighlightExtension(),
+          comp.noteDecorations.of(buildNoteDecorationsExtension(settings.sourceMode)),
+          comp.livePreview.of(buildLivePreviewExtension(settings.sourceMode)),
+          comp.sourceGutter.of(settings.sourceMode ? lineNumbers() : []),
+          comp.focusMode.of(settings.focusMode ? createFocusModeExtension() : []),
+          comp.typewriterMode.of(
+            settings.typewriterMode ? createTypewriterExtension() : []
+          ),
+          comp.emacsMode.of(buildEmacsExtension(settings.emacsMode)),
+          comp.typoraKeymap.of(
+            createTyporaKeymapExtension({
+              onAction: (action) => callbacksRef.current.onAction(action),
+              autoPair: settings.autoPairMarkdown,
+              emacsMode: settings.emacsMode,
+            })
+          ),
+          comp.wordWrap.of(settings.wordWrap ? EditorView.lineWrapping : []),
+          EditorView.scrollMargins.of(() => ({ top: 56, bottom: 140 })),
+          keymap.of([
+            ...historyKeymap,
+            ...searchKeymap,
+            indentWithTab,
+            ...defaultKeymap,
+          ]),
+          domHandlers,
+          updateListener,
+        ],
+      });
+
+      const view = new EditorView({
+        state,
+        parent: host,
+      });
+
+      viewRef.current = view;
+      currentDocIdRef.current = docId;
+      lastEmittedContentRef.current = content;
+
+      // Persist scroll position as user scrolls & keep right-margin notes locked at 120fps
+      const onScroll = () => {
+        syncMarginScrollTransform();
+        setOlMarkerPopover(null);
+        setHoverSlideBreak(null);
+        setFlagHovered(false);
+        if (selectionBubbleVisibleRef.current) {
+          measureSelectionBubbleNow();
+        }
+        schedulePersistCursor(view);
+      };
+      const onOlMarkerClick = (event: Event) => {
+        const custom = event as CustomEvent<{ lineNumber: number; rect: DOMRect }>;
+        const detail = custom.detail;
+        if (!detail || typeof detail.lineNumber !== 'number' || !detail.rect) return;
+        const info = getOrderedListRunInfo(view.state.doc, detail.lineNumber);
+        if (!info) return;
+        setOlMarkerPopover({
+          info,
+          anchorRect: {
+            left: detail.rect.left,
+            top: detail.rect.top,
+            bottom: detail.rect.bottom,
+            right: detail.rect.right,
+          },
+        });
+      };
+      const onBeforeUnload = () => persistCurrentCursorNow(view, currentDocIdRef.current);
+      const onFontsLoaded = () => {
+        if (viewRef.current === view) {
+          view.requestMeasure();
+        }
+      };
+      view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+      view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
+      window.addEventListener('beforeunload', onBeforeUnload);
+      window.addEventListener('pagehide', onBeforeUnload);
+      if (typeof document !== 'undefined' && document.fonts) {
+        void document.fonts.ready.then(onFontsLoaded);
+        document.fonts.addEventListener('loadingdone', onFontsLoaded);
+      }
+
+      // Restore exact scroll viewport + active line + auto-focus immediately after layout settles
+      const restoreRaf1 = requestAnimationFrame(() => {
+        const lineNum = view.state.doc.lineAt(view.state.selection.main.head).number;
+        callbacksRef.current.onActiveLineChange(lineNum);
+        if (savedInitial) {
+          view.scrollDOM.scrollTop = savedInitial.scrollTop;
+          // Re-apply once more on next frame in case widgets/fonts expanded height
+          requestAnimationFrame(() => {
+            if (viewRef.current === view) {
+              if (Math.abs(view.scrollDOM.scrollTop - savedInitial.scrollTop) > 4) {
+                view.scrollDOM.scrollTop = savedInitial.scrollTop;
+              }
+              if (shouldAutoFocusEditor()) {
+                view.contentDOM.focus({ preventScroll: true });
+              }
+            }
+          });
+        } else if (shouldAutoFocusEditor()) {
+          view.contentDOM.focus({ preventScroll: true });
+        }
+      });
+
+      return () => {
+        cancelAnimationFrame(restoreRaf1);
+        if (saveCursorTimer !== null) clearTimeout(saveCursorTimer);
+        persistCurrentCursorNow(view, currentDocIdRef.current);
+        view.scrollDOM.removeEventListener('scroll', onScroll);
+        view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
+        window.removeEventListener('beforeunload', onBeforeUnload);
+        window.removeEventListener('pagehide', onBeforeUnload);
+        if (typeof document !== 'undefined' && document.fonts) {
+          document.fonts.removeEventListener('loadingdone', onFontsLoaded);
+        }
+        view.destroy();
+        viewRef.current = null;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Handle active document switch (persist outgoing cursor & restore incoming cursor + focus!)
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      if (currentDocIdRef.current !== docId) {
+        // Save outgoing doc's cursor & scrollTop before switching
+        const prevDocId = currentDocIdRef.current;
+        if (prevDocId) {
+          const prevSel = view.state.selection.main;
+          saveCursorToStorage(prevDocId, {
+            anchor: prevSel.anchor,
+            head: prevSel.head,
+            scrollTop: Math.max(0, Math.round(view.scrollDOM.scrollTop)),
+            updatedAt: Date.now(),
+          });
+        }
+
+        currentDocIdRef.current = docId;
+        lastEmittedContentRef.current = content;
+        const currentText = view.state.doc.toString();
+
+        const saved = loadSavedCursor(docId);
+        const fallbackStart = computeBodyStartOffset(content);
+        const nextAnchor = saved
+          ? Math.max(0, Math.min(saved.anchor, content.length))
+          : fallbackStart;
+        const nextHead = saved
+          ? Math.max(0, Math.min(saved.head, content.length))
+          : fallbackStart;
+
+        if (currentText !== content) {
+          view.dispatch({
+            changes: { from: 0, to: currentText.length, insert: content },
+            selection: { anchor: nextAnchor, head: nextHead },
+          });
+        } else {
+          view.dispatch({
+            selection: { anchor: nextAnchor, head: nextHead },
+          });
+        }
+
+        const targetScrollTop = saved ? saved.scrollTop : 0;
+        const lineNum = view.state.doc.lineAt(nextHead).number;
+        callbacksRef.current.onActiveLineChange(lineNum);
+
+        requestAnimationFrame(() => {
+          if (viewRef.current !== view) return;
+          view.scrollDOM.scrollTop = targetScrollTop;
+          if (shouldAutoFocusEditor()) {
+            view.contentDOM.focus({ preventScroll: true });
+          }
+        });
+      }
+    }, [docId, content]);
+
+    // Sync active Note highlight inside CodeMirror cleanly
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({
+        effects: setActiveNoteIdEffect.of(activeNoteId),
+      });
+    }, [activeNoteId]);
+
+    // Handle real-time remote SSE update, programmatic note/frontmatter update, or revision restore
+    // Uses minimal diff hunks so note edits NEVER rebuild the CodeMirror DOM or jump/flicker scroll!
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      if (content === lastEmittedContentRef.current) return;
+
+      const currentText = view.state.doc.toString();
+      if (currentText === content) {
+        lastEmittedContentRef.current = content;
+        return;
+      }
+
+      const changes = computeMinimalTextChanges(currentText, content);
+      if (changes.length === 0) {
+        lastEmittedContentRef.current = content;
+        return;
+      }
+
+      const prevSel = view.state.selection.main;
+      const prevScrollTop = view.scrollDOM.scrollTop;
+      lastEmittedContentRef.current = content;
+      const needsSelectionClamp =
+        prevSel.anchor > content.length || prevSel.head > content.length;
+
+      view.dispatch({
+        changes,
+        ...(needsSelectionClamp
+          ? {
+              selection: {
+                anchor: Math.max(0, Math.min(prevSel.anchor, content.length)),
+                head: Math.max(0, Math.min(prevSel.head, content.length)),
+              },
+            }
+          : {}),
+      });
+
+      if (Math.abs(view.scrollDOM.scrollTop - prevScrollTop) > 1) {
+        view.scrollDOM.scrollTop = prevScrollTop;
+      }
+      recomputeMarginLayout();
+      requestAnimationFrame(() => {
+        if (viewRef.current === view) {
+          if (Math.abs(view.scrollDOM.scrollTop - prevScrollTop) > 1) {
+            view.scrollDOM.scrollTop = prevScrollTop;
+          }
+          syncMarginScrollTransform();
+        }
+      });
+    }, [remoteUpdateSeq, content, recomputeMarginLayout, syncMarginScrollTransform]);
+
+    // Live reconfigure compartments when settings change (preserves cursor & undo!)
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const comp = compartmentsRef.current;
+      view.dispatch({
+        effects: [
+          comp.livePreview.reconfigure(buildLivePreviewExtension(settings.sourceMode)),
+          comp.sourceGutter.reconfigure(settings.sourceMode ? lineNumbers() : []),
+        ],
+      });
+    }, [settings.sourceMode, settings.theme, settings.showLineNumbersInCode, docTitle]);
+
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({
+        effects: compartmentsRef.current.noteDecorations.reconfigure(
+          buildNoteDecorationsExtension(settings.sourceMode)
+        ),
+      });
+    }, [settings.sourceMode]);
+
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({
+        effects: compartmentsRef.current.focusMode.reconfigure(
+          settings.focusMode ? createFocusModeExtension() : []
+        ),
+      });
+    }, [settings.focusMode]);
+
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({
+        effects: compartmentsRef.current.typewriterMode.reconfigure(
+          settings.typewriterMode ? createTypewriterExtension() : []
+        ),
+      });
+    }, [settings.typewriterMode]);
+
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({
+        effects: compartmentsRef.current.emacsMode.reconfigure(
+          buildEmacsExtension(settings.emacsMode)
+        ),
+      });
+    }, [settings.emacsMode]);
+
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({
+        effects: compartmentsRef.current.typoraKeymap.reconfigure(
+          createTyporaKeymapExtension({
+            onAction: (action) => callbacksRef.current.onAction(action),
+            autoPair: settings.autoPairMarkdown,
+            emacsMode: settings.emacsMode,
+          })
+        ),
+      });
+    }, [settings.autoPairMarkdown, settings.emacsMode]);
+
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.dispatch({
+        effects: compartmentsRef.current.wordWrap.reconfigure(
+          settings.wordWrap ? EditorView.lineWrapping : []
+        ),
+      });
+    }, [settings.wordWrap]);
+
+    // Re-measure CodeMirror's HeightMap whenever typography or paper width changes
+    // (including right after the 180ms max-width/margin-left transition finishes)
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      view.requestMeasure();
+      recomputeMarginLayout();
+      const timer = setTimeout(() => {
+        if (viewRef.current === view) {
+          view.requestMeasure();
+          recomputeMarginLayout();
+        }
+      }, 220);
+      return () => clearTimeout(timer);
+    }, [
+      settings.fontSize,
+      settings.lineHeight,
+      settings.cjkFont,
+      settings.latinFont,
+      settings.monoFont,
+      settings.paragraphFirstLineIndent,
+      settings.maxEditorWidth,
+      outlineOpen,
+      hasInlineMarginNotes,
+      livePptOpen,
+      recomputeMarginLayout,
+    ]);
+
+    // Expose imperative EditorBridge to App.tsx
+    useImperativeHandle(
+      ref,
+      () => ({
+        executeAction(action: EditorActionId, payload?: unknown) {
+          const view = viewRef.current;
+          if (!view) return;
+          executeEditorAction(view, action, payload);
+          view.contentDOM.focus({ preventScroll: true });
+        },
+        jumpToLine(line: number) {
+          const view = viewRef.current;
+          if (!view) return;
+          if (line <= 1) {
+            const bodyStart = computeBodyStartOffset(view.state.doc.toString());
+            view.dispatch({
+              selection: { anchor: bodyStart },
+            });
+            view.scrollDOM.scrollTop = 0;
+            view.focus();
+            return;
+          }
+          const clamped = Math.min(Math.max(1, line), view.state.doc.lines);
+          const lineInfo = view.state.doc.line(clamped);
+          view.dispatch({
+            selection: { anchor: lineInfo.from },
+            effects: EditorView.scrollIntoView(lineInfo.from, { y: 'start', yMargin: 60 }),
+          });
+          view.focus();
+        },
+        focusEditor() {
+          viewRef.current?.focus();
+        },
+        blurEditor() {
+          viewRef.current?.contentDOM.blur();
+        },
+        uploadImageFile(file: File) {
+          const view = viewRef.current;
+          if (!view) return;
+          void insertUploadedMedia(view, file);
+        },
+        insertText(text: string) {
+          const view = viewRef.current;
+          if (!view) return;
+          const { from, to } = view.state.selection.main;
+          view.dispatch({
+            changes: { from, to, insert: text },
+            selection: { anchor: from + text.length },
+          });
+          view.focus();
+        },
+        insertTable(rows: number, cols: number) {
+          const view = viewRef.current;
+          if (!view) return;
+          insertMarkdownTable(view, rows, cols);
+          view.focus();
+        },
+        updateMinibuffer(value: string) {
+          const view = viewRef.current;
+          if (!view) return;
+          emacsMinibufferController.updateQuery(view, value);
+        },
+        submitMinibuffer(value: string) {
+          const view = viewRef.current;
+          if (!view) return;
+          emacsMinibufferController.submit(view, value);
+        },
+        cancelMinibuffer() {
+          const view = viewRef.current;
+          if (!view) return;
+          emacsMinibufferController.cancel(view);
+          view.focus();
+        },
+        isearchNext() {
+          const view = viewRef.current;
+          if (!view) return;
+          emacsMinibufferController.isearchNext(view);
+        },
+        isearchPrev() {
+          const view = viewRef.current;
+          if (!view) return;
+          emacsMinibufferController.isearchPrev(view);
+        },
+        confirmQueryReplace(action: 'yes' | 'no' | 'all' | 'quit') {
+          const view = viewRef.current;
+          if (!view) return;
+          emacsMinibufferController.confirmReplace(view, action);
+        },
+        getSelectedText() {
+          const view = viewRef.current;
+          if (!view) return '';
+          const { from, to } = view.state.selection.main;
+          return view.state.sliceDoc(from, to);
+        },
+        getSelectionRange() {
+          const view = viewRef.current;
+          if (!view) return { from: 0, to: 0, text: '' };
+          const { from, to } = view.state.selection.main;
+          return { from, to, text: view.state.sliceDoc(from, to) };
+        },
+        selectRangeAndScroll(from: number, to: number) {
+          const view = viewRef.current;
+          if (!view) return;
+          const len = view.state.doc.length;
+          const safeFrom = Math.max(0, Math.min(from, len));
+          const safeTo = Math.max(safeFrom, Math.min(to, len));
+          view.dispatch({
+            selection: { anchor: safeFrom, head: safeTo },
+            effects: EditorView.scrollIntoView(safeFrom, { y: 'center' }),
+          });
+          view.focus();
+        },
+        setOrderedListStart(lineNumber: number, newStart: number) {
+          const view = viewRef.current;
+          if (!view) return;
+          setOrderedListStartNumber(view, lineNumber, newStart);
+          view.contentDOM.focus({ preventScroll: true });
+        },
+        async performClipboard(op: 'copy' | 'cut' | 'paste') {
+          const view = viewRef.current;
+          if (!view) return;
+          const { from, to } = view.state.selection.main;
+          if (op === 'copy') {
+            const text = view.state.sliceDoc(from, to);
+            if (text) await navigator.clipboard?.writeText(text).catch(() => {});
+            view.focus();
+            return;
+          }
+          if (op === 'cut') {
+            const text = view.state.sliceDoc(from, to);
+            if (text) {
+              await navigator.clipboard?.writeText(text).catch(() => {});
+              view.dispatch({
+                changes: { from, to, insert: '' },
+                selection: { anchor: from },
+              });
+            }
+            view.focus();
+            return;
+          }
+          if (op === 'paste') {
+            try {
+              const text = await navigator.clipboard?.readText();
+              if (typeof text === 'string' && text.length > 0) {
+                view.dispatch({
+                  changes: { from, to, insert: text },
+                  selection: { anchor: from + text.length },
+                });
+              }
+            } catch {
+              // Clipboard read permission denied in some browsers
+            }
+            view.focus();
+          }
+        },
+      }),
+      []
+    );
+
+    const handleEditorMouseMove = useCallback(
+      (e: React.MouseEvent<HTMLDivElement>) => {
+        if (
+          isMobile ||
+          isTouchPointer ||
+          isSelectingPointerRef.current ||
+          settings.sourceMode ||
+          e.buttons !== 0
+        ) {
+          return;
+        }
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('.typomark-slide-flag-overlay')) {
+          return;
+        }
+        if (
+          target?.closest(
+            '.typomark-selection-bubble, .typomark-margin-note, .typomark-ol-popover, .typomark-outline-rail'
+          )
+        ) {
+          setHoverSlideBreak(null);
+          setFlagHovered(false);
+          return;
+        }
+
+        const view = viewRef.current;
+        const outer = outerHostRef.current;
+        if (!view || !outer) return;
+
+        const contentRect = view.contentDOM.getBoundingClientRect();
+        const outerRect = outer.getBoundingClientRect();
+        if (
+          e.clientY < contentRect.top ||
+          e.clientY > contentRect.bottom ||
+          e.clientX < contentRect.left - 24 ||
+          e.clientX > contentRect.right + 48
+        ) {
+          setHoverSlideBreak(null);
+          return;
+        }
+
+        const probeX = Math.min(
+          contentRect.right - 12,
+          Math.max(contentRect.left + 16, e.clientX)
+        );
+        const pos = view.posAtCoords({ x: probeX, y: e.clientY });
+        if (pos === null) {
+          setHoverSlideBreak(null);
+          return;
+        }
+
+        const clamped = Math.max(0, Math.min(pos, view.state.doc.length));
+        const line = view.state.doc.lineAt(clamped);
+        const cached = view.state.field(documentStructureField, false);
+        const docText = cached ? cached.docText : view.state.doc.toString();
+        const status = getSlideBreakLineStatus(
+          docText,
+          line.number,
+          cached?.structure ?? undefined
+        );
+        if (!status.allowed) {
+          setHoverSlideBreak(null);
+          return;
+        }
+
+        let block;
+        try {
+          block = view.lineBlockAt(line.from);
+        } catch {
+          return;
+        }
+
+        const anchorDocY = status.isExistingBreak
+          ? (block.top + block.bottom) / 2
+          : block.bottom;
+        const top = Math.round(view.documentTop + anchorDocY - outerRect.top);
+        if (top < 8 || top > outerRect.height - 8) {
+          setHoverSlideBreak(null);
+          return;
+        }
+
+        const left = Math.max(12, Math.round(contentRect.left - outerRect.left + 4));
+        const right = Math.min(
+          Math.round(outerRect.width - 12),
+          Math.round(contentRect.right - outerRect.left - 4)
+        );
+        if (right - left < 80) {
+          setHoverSlideBreak(null);
+          return;
+        }
+
+        setHoverSlideBreak((prev) => {
+          if (
+            prev &&
+            prev.lineNumber === line.number &&
+            Math.abs(prev.top - top) <= 1 &&
+            prev.left === left &&
+            prev.right === right &&
+            prev.isExistingBreak === status.isExistingBreak
+          ) {
+            return prev;
+          }
+          return {
+            lineNumber: line.number,
+            top,
+            left,
+            right,
+            isExistingBreak: status.isExistingBreak,
+          };
+        });
+      },
+      [isMobile, isTouchPointer, settings.sourceMode]
+    );
+
+    const handleTriggerHoverSlideBreak = useCallback(() => {
+      const view = viewRef.current;
+      if (!view || !hoverSlideBreak) return;
+      const savedScrollTop = view.scrollDOM.scrollTop;
+      if (hoverSlideBreak.isExistingBreak) {
+        removeSlideBreakAtLine(view, hoverSlideBreak.lineNumber);
+      } else {
+        insertSlideBreakAfterLine(view, hoverSlideBreak.lineNumber);
+      }
+      setHoverSlideBreak(null);
+      setFlagHovered(false);
+      requestAnimationFrame(() => {
+        if (viewRef.current === view) {
+          view.scrollDOM.scrollTop = savedScrollTop;
+          view.contentDOM.focus({ preventScroll: true });
+        }
+      });
+    }, [hoverSlideBreak]);
+
+    return (
+      <div
+        ref={outerHostRef}
+        className={`typora-editor-host flex-1 min-w-0 h-full overflow-clip relative ${
+          hasInlineMarginNotes ? 'has-margin-notes' : ''
+        } ${hasInlineLeftOutline ? 'has-left-outline' : ''} ${
+          settings.paragraphFirstLineIndent && !settings.sourceMode
+            ? 'cm-paragraph-indent'
+            : ''
+        } ${livePptOpen && !settings.sourceMode ? 'cm-ppt-split-active' : ''}`}
+        style={
+          {
+            '--editor-font-size': `${settings.fontSize}px`,
+            '--editor-max-width': `${settings.maxEditorWidth}px`,
+            backgroundColor: 'var(--bg-color)',
+          } as React.CSSProperties
+        }
+        onMouseMove={handleEditorMouseMove}
+        onMouseLeave={() => {
+          setHoverSlideBreak(null);
+          setFlagHovered(false);
+        }}
+        onPointerDown={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (
+            target?.closest(
+              '.typomark-selection-bubble, .typomark-margin-note, .typomark-slide-flag-overlay'
+            )
+          ) {
+            return;
+          }
+          const touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+          lastPointerTouchRef.current = touch;
+          setIsTouchPointer(touch || isMobile);
+          isSelectingPointerRef.current = true;
+          clearSelectionBubbleTimer();
+          setSelectionBubble(null);
+        }}
+        onDragEnter={(e) => {
+          if (!e.dataTransfer?.types?.includes('Files')) return;
+          dragDepthRef.current += 1;
+          setIsDraggingFiles(true);
+        }}
+        onDragOver={(e) => {
+          if (!e.dataTransfer?.types?.includes('Files')) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }}
+        onDragLeave={(e) => {
+          if (!e.dataTransfer?.types?.includes('Files')) return;
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) {
+            setIsDraggingFiles(false);
+          }
+        }}
+        onDrop={() => {
+          dragDepthRef.current = 0;
+          setIsDraggingFiles(false);
+        }}
+        onContextMenu={(e) => {
+          if (e.shiftKey || !onEditorContextMenu) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOlMarkerPopover(null);
+          const view = viewRef.current;
+          if (!view) {
+            onEditorContextMenu(e, { from: 0, to: 0, text: '', orderedListInfo: null });
+            return;
+          }
+          const { from, to } = view.state.selection.main;
+          const clickedPos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+          const inspectPos =
+            clickedPos !== null
+              ? Math.max(0, Math.min(clickedPos, view.state.doc.length))
+              : from;
+          const inspectLine = view.state.doc.lineAt(inspectPos).number;
+          const orderedListInfo = getOrderedListRunInfo(view.state.doc, inspectLine);
+          onEditorContextMenu(e, {
+            from,
+            to,
+            text: view.state.sliceDoc(from, to),
+            orderedListInfo,
+          });
+        }}
+      >
+        <div ref={hostRef} className="w-full h-full" />
+        {onJumpToHeading && onToggleOutline ? (
+          <DocumentOutlineRail
+            open={outlineOpen}
+            outline={outline}
+            activeLine={activeLine}
+            inlineMode={canDockInlineOutline}
+            onJumpToHeading={onJumpToHeading}
+            onClose={onToggleOutline}
+          />
+        ) : null}
+        {hasInlineMarginNotes && onSelectNote && onUpdateNote && onDeleteNote ? (
+          <MarginNotesLayer
+            notes={notes}
+            anchorYMap={marginLayout.anchorYMap}
+            anchorFromMap={marginLayout.anchorFromMap}
+            activeNoteId={activeNoteId}
+            railLeft={marginLayout.railLeft}
+            railWidth={marginLayout.railWidth}
+            getScrollTop={getEditorScrollTop}
+            trackRef={marginTrackRef}
+            onSelectNote={onSelectNote}
+            onUpdateNote={onUpdateNote}
+            onDeleteNote={onDeleteNote}
+            onWheelForward={(deltaY) => {
+              viewRef.current?.scrollDOM.scrollBy({ top: deltaY });
+            }}
+          />
+        ) : null}
+        <SelectionBubbleToolbar
+          visible={Boolean(selectionBubble) && !contextMenuOpen}
+          selection={selectionBubble}
+          isTouchMobile={isMobile || isTouchPointer}
+          isKeyboardOpen={isKeyboardOpen}
+          onAction={(action) => {
+            callbacksRef.current.onAction(action);
+            scheduleMeasureSelectionBubble(80);
+          }}
+          onAddNote={onAddNote}
+          onClipboard={(op) => {
+            const view = viewRef.current;
+            if (!view) return;
+            const { from, to } = view.state.selection.main;
+            const text = view.state.sliceDoc(from, to);
+            if (!text) return;
+            const copyFallback = () => {
+              try {
+                document.execCommand('copy');
+              } catch {
+                // Ignore
+              }
+            };
+            if (navigator.clipboard?.writeText) {
+              void navigator.clipboard.writeText(text).catch(copyFallback);
+            } else {
+              copyFallback();
+            }
+            if (op === 'cut') {
+              view.dispatch({
+                changes: { from, to, insert: '' },
+                selection: { anchor: from },
+              });
+              setSelectionBubble(null);
+            }
+          }}
+          onDismiss={() => setSelectionBubble(null)}
+        />
+        <OrderedListMarkerPopover
+          popover={olMarkerPopover}
+          onClose={() => setOlMarkerPopover(null)}
+          onSetStartNumber={(lineNumber, newStart) => {
+            const view = viewRef.current;
+            if (!view) return;
+            setOrderedListStartNumber(view, lineNumber, newStart);
+            view.contentDOM.focus({ preventScroll: true });
+          }}
+        />
+        {/* Hover Between-Lines Right-Edge PPT Slide-Break Flag Indicator */}
+        {hoverSlideBreak && !settings.sourceMode && !isMobile ? (
+          <div
+            className="typomark-slide-flag-overlay pointer-events-none absolute z-20 flex items-center"
+            style={{
+              top: `${hoverSlideBreak.top}px`,
+              left: `${hoverSlideBreak.left}px`,
+              width: `${hoverSlideBreak.right - hoverSlideBreak.left}px`,
+              transform: 'translateY(-50%)',
+            }}
+          >
+            {/* Subtle dashed split guide across the gap — appears when directly hovering the flag */}
+            <div
+              className="flex-1 transition-opacity duration-150"
+              style={{
+                height: 0,
+                borderTop: `1px dashed ${
+                  hoverSlideBreak.isExistingBreak ? '#ef4444' : '#e11d48'
+                }`,
+                opacity: flagHovered ? 0.62 : 0,
+              }}
+            />
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onMouseEnter={() => setFlagHovered(true)}
+              onMouseLeave={() => setFlagHovered(false)}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleTriggerHoverSlideBreak();
+              }}
+              aria-label={
+                hoverSlideBreak.isExistingBreak
+                  ? locale === 'zh-CN'
+                    ? '移除此处 PPT 分页'
+                    : locale === 'ja'
+                      ? 'この改ページを削除'
+                      : 'Remove slide break'
+                  : locale === 'zh-CN'
+                    ? '从此处插入 PPT 新页 (---)'
+                    : locale === 'ja'
+                      ? 'ここにスライド改ページを挿入 (---)'
+                      : 'Insert PPT slide break here (---)'
+              }
+              title={
+                hoverSlideBreak.isExistingBreak
+                  ? locale === 'zh-CN'
+                    ? '点击移除此处分页'
+                    : 'Remove slide break'
+                  : locale === 'zh-CN'
+                    ? '点击从两行之间插一页 PPT (---)'
+                    : 'Insert PPT slide break here (---)'
+              }
+              className="pointer-events-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10.5px] font-medium transition-all duration-150 cursor-pointer shrink-0"
+              style={{
+                backgroundColor: flagHovered
+                  ? hoverSlideBreak.isExistingBreak
+                    ? '#ef4444'
+                    : '#e11d48'
+                  : 'var(--bg-color)',
+                borderColor: flagHovered
+                  ? hoverSlideBreak.isExistingBreak
+                    ? '#ef4444'
+                    : '#e11d48'
+                  : hoverSlideBreak.isExistingBreak
+                    ? 'rgba(239, 68, 68, 0.55)'
+                    : 'var(--border-color)',
+                color: flagHovered
+                  ? '#ffffff'
+                  : hoverSlideBreak.isExistingBreak
+                    ? '#ef4444'
+                    : '#e11d48',
+                opacity: flagHovered
+                  ? 1
+                  : hoverSlideBreak.isExistingBreak
+                    ? 0.88
+                    : livePptOpen
+                      ? 0.72
+                      : 0.42,
+                boxShadow: flagHovered
+                  ? '0 2px 8px rgba(225, 29, 72, 0.28)'
+                  : '0 1px 3px rgba(0, 0, 0, 0.06)',
+              }}
+            >
+              <Flag
+                className="w-3 h-3 shrink-0"
+                weight={flagHovered || hoverSlideBreak.isExistingBreak ? 'fill' : 'duotone'}
+              />
+              {flagHovered ? (
+                <span className="leading-none pr-0.5">
+                  {hoverSlideBreak.isExistingBreak
+                    ? locale === 'zh-CN'
+                      ? '移除分页'
+                      : locale === 'ja'
+                        ? '改ページ削除'
+                        : 'Remove break'
+                    : locale === 'zh-CN'
+                      ? '在此插一页'
+                      : locale === 'ja'
+                        ? 'ここで改ページ'
+                        : 'New slide'}
+                </span>
+              ) : null}
+            </button>
+          </div>
+        ) : null}
+        {isDraggingFiles ? (
+          <div
+            className="pointer-events-none absolute inset-3 z-30 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 transition-opacity"
+            style={{
+              borderColor: 'var(--accent-color)',
+              backgroundColor: 'color-mix(in srgb, var(--panel-bg-color) 86%, transparent)',
+              backdropFilter: 'blur(3px)',
+            }}
+          >
+            <CloudArrowUp
+              size={36}
+              weight="duotone"
+              style={{ color: 'var(--accent-color)' }}
+            />
+            <div
+              className="text-[14px] font-semibold"
+              style={{ color: 'var(--heading-color)' }}
+            >
+              {dropOverlayCopy.title}
+            </div>
+            <div
+              className="text-[12px]"
+              style={{ color: 'var(--muted-text-color)' }}
+            >
+              {dropOverlayCopy.subtitle}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+);

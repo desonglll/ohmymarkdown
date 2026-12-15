@@ -1,0 +1,110 @@
+/* ==========================================================================
+   TypoMark Theme: GitHub (Authentic Typora Default)
+   Crisp white canvas, #333333 ink, Open Sans / system UI sans, subtle #eee
+   H1/H2 bottom rules, #4183C4 links, #fafafa sidebar.
+   ========================================================================== */
+
+:root,
+[data-theme="github"] {
+  color-scheme: light;
+
+  /* Surface & Chrome */
+  --bg-color: #ffffff;
+  --side-bar-bg-color: #f7f8fa;
+  --menu-bg-color: #ffffff;
+  --status-bg-color: #fafbfc;
+  --panel-bg-color: #ffffff;
+
+  /* Ink & Typography */
+  --text-color: #24292f;
+  --heading-color: #1b1f24;
+  --muted-text-color: #656d76;
+  --syntax-marker-color: #9aa3ad;
+
+  /* Accents & Borders */
+  --accent-color: #0969da;
+  --accent-fg: #ffffff;
+  --danger-color: #dc2626;
+  --success-color: #059669;
+  --highlight-icon-color: #b45309;
+  --link-color: #0969da;
+  --border-color: #e6e9ed;
+  --subtle-border-color: #eef0f3;
+  --caret-color: #24292f;
+
+  /* Code */
+  --code-bg: #f6f8fa;
+  --code-border: #e1e6eb;
+  --inline-code-bg: #eff2f5;
+  --inline-code-color: #24292f;
+
+  /* Blockquote */
+  --blockquote-border: #dfe2e5;
+  --blockquote-color: #777777;
+  --blockquote-bg: transparent;
+
+  /* Tables */
+  --table-border: #dfe2e5;
+  --table-header-bg: #f8f8f8;
+  --table-stripe-bg: #f8f8f8;
+
+  /* Highlights & Interactive States */
+  --highlight-bg: #fff3a3;
+  --highlight-color: #24292e;
+  --selection-bg: rgba(65, 131, 196, 0.22);
+  --active-line-bg: rgba(0, 0, 0, 0.025);
+  --hover-bg: rgba(0, 0, 0, 0.045);
+  --active-item-bg: rgba(65, 131, 196, 0.11);
+
+  /* GFM Callouts */
+  --callout-note-bg: #f0f7ff;
+  --callout-note-border: #0969da;
+  --callout-tip-bg: #f0fdf4;
+  --callout-tip-border: #1a7f37;
+  --callout-important-bg: #f6f0ff;
+  --callout-important-border: #8250df;
+  --callout-warning-bg: #fffbeb;
+  --callout-warning-border: #9a6700;
+  --callout-caution-bg: #fff1f2;
+  --callout-caution-border: #cf222e;
+
+  /* Syntax Highlighting (GitHub Classic Light) */
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-comment: #6e7781;
+  --code-number: #0550ae;
+  --code-func: #8250df;
+  --code-type: #953800;
+  --code-operator: #0550ae;
+  --code-attr: #116329;
+
+  /* Font Stacks (macOS SF Pro + PingFang SC native crispness) */
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Segoe UI", "Helvetica Neue", "Microsoft YaHei",
+    sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Helvetica Neue",
+    "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas,
+    "Liberation Mono", Menlo, Courier, monospace;
+
+  /* Heading Borders */
+  --h1-border: 1px solid #eaecef;
+  --h2-border: 1px solid #eaecef;
+
+  /* Shadows, Keys & Scrollbar */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+  --kbd-bg: #fafbfc;
+  --kbd-border: #d1d5da;
+  --kbd-shadow: #c6cbd1;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
+
+  /* Emacs Cues */
+  --emacs-mark-bg: rgba(65, 131, 196, 0.18);
+  --isearch-bg: rgba(250, 204, 21, 0.36);
+  --isearch-current-bg: #f59e0b;
+  --isearch-current-color: #ffffff;
+}

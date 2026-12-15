@@ -1,0 +1,1838 @@
+/* ==========================================================================
+   TypoMark — Typora-Grade CodeMirror 6 Editor Stylesheet
+   Seamless WYSIWYG live-preview typography, blocks, widgets, modes & Emacs.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. CodeMirror Core Canvas & Paper Column
+   -------------------------------------------------------------------------- */
+.cm-editor {
+  height: 100%;
+  width: 100%;
+  background-color: transparent;
+  color: var(--text-color);
+  font-family: var(--font-body);
+  font-size: var(--editor-font-size, 15.5px);
+  letter-spacing: 0.004em;
+  font-feature-settings: "kern" 1, "liga" 1;
+  outline: none;
+  position: relative;
+}
+
+.cm-editor.cm-focused {
+  outline: none;
+}
+
+.typora-editor-host .cm-editor .cm-scroller {
+  overflow: auto;
+  font-family: var(--font-body) !important;
+  line-height: var(--editor-line-height, 1.65) !important;
+  color: var(--text-color);
+  -webkit-overflow-scrolling: touch;
+}
+
+.typora-editor-host .cm-editor .cm-content {
+  flex: 0 1 var(--editor-max-width, 840px) !important;
+  max-width: var(--editor-max-width, 840px) !important;
+  width: 100% !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  padding: 40px 60px 50vh !important;
+  min-height: 100%;
+  box-sizing: border-box;
+  caret-color: var(--caret-color, var(--text-color));
+  font-family: var(--font-body);
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  transition: margin-left 180ms ease, max-width 180ms ease;
+}
+
+/* Feishu-style inline margin notes: keeps paper centered on wide monitors,
+   gently shifts left only when needed to guarantee clean right blank margin */
+.typora-editor-host.has-margin-notes .cm-editor .cm-content {
+  flex: 0 1 min(var(--editor-max-width, 840px), calc(100% - 268px)) !important;
+  max-width: min(var(--editor-max-width, 840px), calc(100% - 268px)) !important;
+  margin-left: clamp(
+    0px,
+    calc((100% - min(var(--editor-max-width, 840px), calc(100% - 268px))) / 2),
+    calc(100% - min(var(--editor-max-width, 840px), calc(100% - 268px)) - 268px)
+  ) !important;
+  margin-right: auto !important;
+}
+
+/* Feishu-style in-document floating left Outline: keeps paper centered on wide monitors,
+   gently reserves 224px on the left only when needed so Outline never touches text/block handles */
+.typora-editor-host.has-left-outline:not(.has-margin-notes) .cm-editor .cm-content {
+  flex: 0 1 min(var(--editor-max-width, 840px), calc(100% - 224px)) !important;
+  max-width: min(var(--editor-max-width, 840px), calc(100% - 224px)) !important;
+  margin-left: max(
+    224px,
+    calc((100% - min(var(--editor-max-width, 840px), calc(100% - 224px))) / 2)
+  ) !important;
+  margin-right: auto !important;
+}
+
+/* Both floating left Outline (224px) AND right Margin Notes (268px) open simultaneously */
+.typora-editor-host.has-left-outline.has-margin-notes .cm-editor .cm-content {
+  flex: 0 1 min(var(--editor-max-width, 840px), calc(100% - 492px)) !important;
+  max-width: min(var(--editor-max-width, 840px), calc(100% - 492px)) !important;
+  margin-left: clamp(
+    224px,
+    calc((100% - min(var(--editor-max-width, 840px), calc(100% - 492px))) / 2),
+    calc(100% - min(var(--editor-max-width, 840px), calc(100% - 492px)) - 268px)
+  ) !important;
+  margin-right: auto !important;
+}
+
+.cm-editor .cm-line {
+  padding: 0.5px 0;
+  position: relative;
+  --list-gutter: 1.9em;
+  --list-step: 1.65em;
+}
+
+/* Calm editorial vertical rhythm for prose paragraphs (pure padding, 0 margin) */
+.cm-editor:not(.cm-source-mode) .cm-line.cm-md-paragraph {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* CRITICAL CodeMirror 6 HeightMap invariant:
+   `DocView.measureVisibleLineHeights` measures direct children of `.cm-content`
+   using `getBoundingClientRect().height`, which EXCLUDES vertical CSS margins.
+   Enforcing zero vertical margin on every direct child of `.cm-content` prevents
+   cumulative vertical click-to-caret misalignment across the entire document. */
+.cm-editor .cm-content > * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+/* Zero-margin outer shell for bordered block widgets (Math, Mermaid, TOC, HTML)
+   so vertical spacing is measured cleanly as padding inside the widget's bounding box. */
+.cm-md-block-shell {
+  display: block;
+  margin: 0;
+  padding: 12px 0 16px;
+  white-space: normal;
+}
+
+.cm-md-block-shell.cm-md-block-shell-compact {
+  padding: 6px 0 12px;
+}
+
+/* Optional Chinese-style 2-character first-line paragraph indent (Live Preview prose only) */
+.typora-editor-host.cm-paragraph-indent .cm-editor:not(.cm-source-mode) .cm-line.cm-md-paragraph {
+  text-indent: 2em;
+}
+
+/* Steady zero-jump Typora paragraph gap for blank lines in Live Preview.
+   Height never changes on click or focus — zero layout flash or jump,
+   while keeping the blinking caret vertically centered in the line box. */
+.cm-editor:not(.cm-source-mode) .cm-line.cm-md-blank-line {
+  font-size: 0.9em;
+  line-height: 1.18;
+  min-height: 1.18em;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.cm-editor .cm-cursor,
+.cm-editor .cm-dropCursor {
+  border-left: 1.8px solid var(--caret-color, var(--accent-color));
+  margin-left: -0.9px;
+}
+
+.cm-editor .cm-selectionBackground,
+.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+.cm-editor ::selection {
+  background-color: var(--selection-bg) !important;
+}
+
+.cm-editor .cm-activeLine {
+  background-color: transparent;
+}
+
+.cm-editor .cm-gutters {
+  background-color: transparent;
+  border-right: none;
+  color: var(--muted-text-color);
+  user-select: none;
+}
+
+.cm-editor .cm-placeholder {
+  color: var(--muted-text-color);
+  opacity: 0.65;
+  font-style: italic;
+}
+
+/* Search panel (CodeMirror native fallback styled cleanly to match theme) */
+.cm-editor .cm-panels {
+  background-color: var(--panel-bg-color);
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+
+.cm-editor .cm-panels-top {
+  border-bottom: 1px solid var(--border-color);
+}
+
+.cm-editor .cm-panels-bottom {
+  border-top: 1px solid var(--border-color);
+}
+
+.cm-editor .cm-searchMatch {
+  background-color: var(--isearch-bg);
+  border-radius: 2px;
+}
+
+.cm-editor .cm-searchMatch.cm-searchMatch-selected {
+  background-color: var(--isearch-current-bg);
+  color: var(--isearch-current-color);
+  border-radius: 2px;
+}
+
+@media (max-width: 900px) {
+  .typora-editor-host .cm-editor .cm-content {
+    padding: 24px 28px 46vh !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .typora-editor-host .cm-editor .cm-content {
+    padding: 20px 18px 46vh !important;
+  }
+
+  .typora-editor-host .cm-editor.cm-source-mode .cm-content {
+    padding: 16px 14px 46vh !important;
+  }
+
+  .cm-editor .cm-line {
+    --list-gutter: 1.72em;
+    --list-step: 1.35em;
+  }
+
+  .cm-md-codeblock-line {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  .cm-md-table-widget th,
+  .cm-md-table-widget td {
+    padding: 7px 10px;
+    min-width: 56px;
+  }
+
+  .cm-md-math-block,
+  .cm-md-mermaid-widget,
+  .cm-md-table-widget {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Touch devices have no hover state: keep table & mermaid edit toolbars reachable */
+@media (hover: none), (pointer: coarse) {
+  .cm-md-table-widget .cm-md-table-toolbar,
+  .cm-md-table-toolbar {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .cm-md-mermaid-widget .cm-md-mermaid-edit-btn,
+  .cm-md-mermaid-widget button {
+    opacity: 0.9;
+  }
+
+  .cm-md-task-checkbox {
+    width: 17px;
+    height: 17px;
+  }
+
+  .cm-md-table-widget .cm-md-table-btn,
+  .cm-md-table-toolbar button {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. Headings & Active-Line Markdown Markers (Authentic Typora Scale)
+   -------------------------------------------------------------------------- */
+/* Default read-only H1 title auto-derived from Markdown filename */
+.cm-md-doc-title {
+  display: block;
+  margin: 0;
+  padding: 0 0 0.28em 0;
+  cursor: default;
+  user-select: text;
+}
+
+/* Fallback 1-line breathing gap when a plain doc without frontmatter has no leading blank line */
+.cm-md-doc-title.cm-md-doc-title-spaced {
+  padding-bottom: 1.35em;
+}
+
+.cm-md-doc-title-heading {
+  margin: 0;
+  font-family: var(--font-heading);
+  color: var(--heading-color);
+  font-size: 1.95em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.24;
+  padding-top: 0.06em;
+  padding-bottom: 0.34em;
+  border-bottom: var(--h1-border);
+  word-break: break-word;
+}
+
+.cm-editor.cm-focus-mode .cm-md-doc-title {
+  opacity: 0.55;
+  transition: opacity 180ms ease;
+}
+
+.cm-md-h1,
+.cm-md-h2,
+.cm-md-h3,
+.cm-md-h4,
+.cm-md-h5,
+.cm-md-h6 {
+  font-family: var(--font-heading);
+  color: var(--heading-color);
+  font-weight: 700;
+}
+
+.cm-line.cm-md-h1,
+.cm-md-h1 {
+  font-size: 1.92em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.26;
+  padding-top: 0.72em;
+  padding-bottom: 0.32em;
+  margin: 0;
+  border-bottom: var(--h1-border);
+}
+
+.cm-line.cm-md-h1:first-child {
+  padding-top: 0.08em;
+}
+
+.cm-line.cm-md-h2,
+.cm-md-h2 {
+  font-size: 1.46em;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  line-height: 1.32;
+  padding-top: 0.88em;
+  padding-bottom: 0.28em;
+  margin: 0;
+  border-bottom: var(--h2-border);
+}
+
+.cm-line.cm-md-h3,
+.cm-md-h3 {
+  font-size: 1.22em;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  line-height: 1.38;
+  padding-top: 0.72em;
+  padding-bottom: 0.12em;
+}
+
+.cm-line.cm-md-h4,
+.cm-md-h4 {
+  font-size: 1.07em;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+  line-height: 1.44;
+  padding-top: 0.56em;
+  padding-bottom: 0.06em;
+}
+
+.cm-line.cm-md-h5,
+.cm-md-h5 {
+  font-size: 0.98em;
+  font-weight: 600;
+  line-height: 1.5;
+  padding-top: 0.44em;
+}
+
+.cm-line.cm-md-h6,
+.cm-md-h6 {
+  font-size: 0.89em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  padding-top: 0.38em;
+  color: var(--muted-text-color);
+}
+
+/* Crisp technical monospace syntax token cue on active line (consistent size, zero jump) */
+.cm-md-marker {
+  color: var(--syntax-marker-color);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-style: normal;
+  font-size: inherit;
+  letter-spacing: -0.01em;
+  opacity: 0.78;
+  user-select: text;
+}
+
+.cm-md-h1 .cm-md-marker,
+.cm-md-h2 .cm-md-marker,
+.cm-md-h3 .cm-md-marker,
+.cm-md-h4 .cm-md-marker,
+.cm-md-h5 .cm-md-marker,
+.cm-md-h6 .cm-md-marker {
+  font-size: 0.85em;
+  vertical-align: baseline;
+  margin-right: 0.14em;
+  opacity: 0.65;
+}
+
+.cm-md-math-source {
+  font-family: var(--font-mono);
+  font-size: 0.96em;
+  color: var(--accent-color);
+}
+
+/* --------------------------------------------------------------------------
+   3. Inline Formatting
+   -------------------------------------------------------------------------- */
+.cm-md-strong {
+  font-weight: 650;
+  color: var(--heading-color);
+}
+
+.cm-md-em {
+  font-style: italic;
+}
+
+.cm-md-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--muted-text-color);
+  opacity: 0.72;
+}
+
+.cm-md-underline {
+  text-decoration: underline;
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1.4px;
+}
+
+.cm-md-highlight {
+  background-color: var(--highlight-bg);
+  color: var(--highlight-color);
+  padding: 0.05em 0.28em;
+  border-radius: 3.5px;
+  text-indent: 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.cm-md-code {
+  font-family: var(--font-mono);
+  font-size: 0.855em;
+  background-color: var(--inline-code-bg);
+  color: var(--inline-code-color);
+  padding: 0.1em 0.38em;
+  border-radius: 4.5px;
+  border: 1px solid var(--subtle-border-color);
+  text-indent: 0;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.cm-md-sub {
+  font-size: 0.76em;
+  vertical-align: sub;
+  line-height: 0;
+}
+
+.cm-md-sup {
+  font-size: 0.76em;
+  vertical-align: super;
+  line-height: 0;
+}
+
+.cm-md-kbd {
+  display: inline-block;
+  text-indent: 0;
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  line-height: 1.25;
+  padding: 0.14em 0.45em;
+  margin: 0 0.14em;
+  color: var(--text-color);
+  background-color: var(--kbd-bg);
+  border: 1px solid var(--kbd-border);
+  border-bottom-width: 2px;
+  border-bottom-color: var(--kbd-shadow);
+  border-radius: 4px;
+  box-shadow: inset 0 -1px 0 var(--kbd-shadow);
+  vertical-align: 0.04em;
+}
+
+.cm-md-link {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3.5px;
+  text-decoration-color: color-mix(in srgb, var(--link-color) 36%, transparent);
+  cursor: pointer;
+  transition: color 0.14s ease, text-decoration-color 0.14s ease;
+}
+
+.cm-md-link:hover {
+  text-decoration-color: var(--link-color);
+}
+
+.cm-md-footnote-ref {
+  display: inline-block;
+  text-indent: 0;
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: super;
+  padding: 0.16em 0.36em;
+  margin: 0 0.08em;
+  border-radius: 999px;
+  color: var(--accent-color);
+  background-color: var(--active-item-bg);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.cm-md-footnote-ref:hover {
+  filter: brightness(0.92);
+}
+
+.cm-md-footnote-def {
+  font-size: 0.88em;
+  color: var(--muted-text-color);
+  padding-left: 0.5em;
+  border-left: 2px solid var(--subtle-border-color);
+}
+
+.cm-md-emoji {
+  display: inline;
+  text-indent: 0;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-style: normal;
+  font-size: 1.08em;
+  vertical-align: -0.05em;
+}
+
+/* --------------------------------------------------------------------------
+   4. Blockquotes & Nested Levels (Authentic Minimal Typora / GitHub Left Rule)
+   -------------------------------------------------------------------------- */
+.cm-md-blockquote,
+.cm-md-blockquote-1 {
+  border-left: 4px solid var(--blockquote-border);
+  padding-left: 16px !important;
+  padding-right: 12px !important;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  color: var(--blockquote-color);
+  background-color: var(--blockquote-bg);
+}
+
+.cm-md-blockquote-2 {
+  border-left: 4px solid var(--blockquote-border);
+  padding-left: 30px !important;
+  padding-right: 12px !important;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  color: var(--blockquote-color);
+  background-color: var(--blockquote-bg);
+  box-shadow: inset 14px 0 0 0 var(--bg-color),
+    inset 18px 0 0 0 var(--blockquote-border);
+}
+
+.cm-md-blockquote-3 {
+  border-left: 4px solid var(--blockquote-border);
+  padding-left: 44px !important;
+  padding-right: 12px !important;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  color: var(--blockquote-color);
+  background-color: var(--blockquote-bg);
+  box-shadow: inset 14px 0 0 0 var(--bg-color),
+    inset 18px 0 0 0 var(--blockquote-border),
+    inset 28px 0 0 0 var(--bg-color),
+    inset 32px 0 0 0 var(--blockquote-border);
+}
+
+.cm-line.cm-md-bq-first {
+  padding-top: 4px !important;
+}
+
+.cm-line.cm-md-bq-last {
+  padding-bottom: 4px !important;
+}
+
+/* --------------------------------------------------------------------------
+   5. GFM Callouts / Alerts ([!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION])
+   -------------------------------------------------------------------------- */
+.cm-md-callout {
+  border-left: 3.5px solid var(--callout-note-border);
+  background-color: var(--callout-note-bg);
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+  color: var(--text-color);
+}
+
+.cm-md-callout-first {
+  border-top-right-radius: 6px;
+  padding-top: 10px !important;
+  padding-bottom: 4px !important;
+}
+
+.cm-md-callout-last {
+  border-bottom-right-radius: 6px;
+  padding-bottom: 10px !important;
+}
+
+.cm-md-callout-note {
+  border-left-color: var(--callout-note-border);
+  background-color: var(--callout-note-bg);
+}
+
+.cm-md-callout-tip {
+  border-left-color: var(--callout-tip-border);
+  background-color: var(--callout-tip-bg);
+}
+
+.cm-md-callout-important {
+  border-left-color: var(--callout-important-border);
+  background-color: var(--callout-important-bg);
+}
+
+.cm-md-callout-warning {
+  border-left-color: var(--callout-warning-border);
+  background-color: var(--callout-warning-bg);
+}
+
+.cm-md-callout-caution {
+  border-left-color: var(--callout-caution-border);
+  background-color: var(--callout-caution-bg);
+}
+
+.cm-md-callout-header,
+.cm-md-callout-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 0.92em;
+  letter-spacing: 0.01em;
+}
+
+.cm-md-callout-icon {
+  display: inline-flex;
+  align-items: center;
+  width: 15px;
+  height: 15px;
+}
+
+.cm-md-callout-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.cm-md-callout-note .cm-md-callout-header,
+.cm-md-callout-title-note {
+  color: var(--callout-note-border);
+}
+
+.cm-md-callout-tip .cm-md-callout-header,
+.cm-md-callout-title-tip {
+  color: var(--callout-tip-border);
+}
+
+.cm-md-callout-title-important {
+  color: var(--callout-important-border);
+}
+
+.cm-md-callout-title-warning {
+  color: var(--callout-warning-border);
+}
+
+.cm-md-callout-title-caution {
+  color: var(--callout-caution-border);
+}
+
+.cm-md-callout-important .cm-md-callout-header {
+  color: var(--callout-important-border);
+}
+
+.cm-md-callout-warning .cm-md-callout-header {
+  color: var(--callout-warning-border);
+}
+
+.cm-md-callout-caution .cm-md-callout-header {
+  color: var(--callout-caution-border);
+}
+
+/* --------------------------------------------------------------------------
+   6. Fenced Code Blocks & Syntax Highlighting (Typora Soft Code Box)
+   -------------------------------------------------------------------------- */
+.cm-md-codeblock-line {
+  font-family: var(--font-mono);
+  font-size: 0.89em;
+  line-height: 1.58;
+  background-color: var(--code-bg);
+  border-left: 1px solid var(--code-border);
+  border-right: 1px solid var(--code-border);
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+  tab-size: 2;
+}
+
+.cm-md-codeblock-start {
+  border-top: 1px solid var(--code-border);
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+  padding-top: 10px !important;
+  padding-bottom: 4px !important;
+  margin-top: 0;
+}
+
+.cm-md-codeblock-end {
+  border-bottom: 1px solid var(--code-border);
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+  padding-bottom: 10px !important;
+  margin-bottom: 0;
+}
+
+.cm-md-code-toolbar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 100%;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  line-height: 1;
+  user-select: none;
+  margin-top: 1px;
+}
+
+.cm-md-code-toolbar-inline {
+  width: auto;
+  margin-left: 12px;
+}
+
+.cm-md-code-lang,
+.cm-md-code-lang-input {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  color: var(--muted-text-color);
+  background-color: var(--hover-bg);
+  border: 1px solid var(--subtle-border-color);
+}
+
+.cm-md-code-lang-input {
+  width: auto;
+  min-width: 56px;
+  max-width: 140px;
+  outline: none;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.cm-md-code-lang-input:focus {
+  color: var(--text-color);
+  background-color: var(--bg-color);
+  border-color: var(--accent-color);
+}
+
+.cm-md-code-copy,
+.cm-md-code-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-text-color);
+  background-color: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.cm-md-code-copy:hover,
+.cm-md-code-copy-btn:hover {
+  color: var(--text-color);
+  background-color: var(--hover-bg);
+  border-color: var(--border-color);
+}
+
+.cm-md-code-copy[data-copied="true"],
+.cm-md-code-copy.is-copied,
+.cm-md-code-copy-btn[data-copied="true"],
+.cm-md-code-copy-btn.is-copied {
+  color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+/* Lezer / CodeMirror classHighlighter semantic token colors */
+.tok-keyword,
+.tok-modifier,
+.tok-controlKeyword,
+.tok-definitionKeyword,
+.tok-moduleKeyword {
+  color: var(--code-keyword);
+}
+
+.tok-string,
+.tok-string2,
+.tok-special,
+.tok-regexp {
+  color: var(--code-string);
+}
+
+.tok-comment,
+.tok-lineComment,
+.tok-blockComment,
+.tok-docComment {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.tok-number,
+.tok-integer,
+.tok-float,
+.tok-bool,
+.tok-atom,
+.tok-null {
+  color: var(--code-number);
+}
+
+.tok-function,
+.tok-variableName2,
+.tok-propertyName,
+.tok-definition {
+  color: var(--code-func);
+}
+
+.tok-typeName,
+.tok-className,
+.tok-namespace,
+.tok-macroName {
+  color: var(--code-type);
+}
+
+.tok-operator,
+.tok-operatorKeyword,
+.tok-punctuation {
+  color: var(--code-operator);
+}
+
+.tok-attributeName,
+.tok-tagName,
+.tok-meta {
+  color: var(--code-attr);
+}
+
+/* --------------------------------------------------------------------------
+   7. GFM Tables Widget (Typora Editable Table with Hover Bar)
+   -------------------------------------------------------------------------- */
+.cm-md-table-widget {
+  position: relative;
+  display: block;
+  white-space: normal;
+  margin: 0;
+  padding: 32px 0 16px;
+  overflow-x: auto;
+  font-family: var(--font-body);
+}
+
+.cm-md-table-widget .cm-md-table-toolbar,
+.cm-md-table-toolbar {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+  user-select: none;
+}
+
+.cm-md-table-widget:hover .cm-md-table-toolbar,
+.cm-md-table-widget:focus-within .cm-md-table-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cm-md-table-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background-color: var(--panel-bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  padding: 1px 3px;
+  box-shadow: var(--shadow-sm);
+}
+
+.cm-md-table-widget .cm-md-table-btn,
+.cm-md-table-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-text-color);
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cm-md-table-widget .cm-md-table-btn:hover,
+.cm-md-table-toolbar button:hover {
+  background-color: var(--hover-bg);
+  color: var(--text-color);
+}
+
+.cm-md-table-widget .cm-md-table-btn.is-active,
+.cm-md-table-toolbar button.is-active {
+  background-color: var(--active-item-bg);
+  color: var(--accent-color);
+}
+
+.cm-md-table-widget table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.92em;
+  line-height: 1.56;
+  background-color: var(--bg-color);
+  border: 1px solid var(--table-border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.cm-md-table-widget th,
+.cm-md-table-widget td {
+  border-right: 1px solid var(--table-border);
+  border-bottom: 1px solid var(--table-border);
+  padding: 8px 14px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 64px;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.cm-md-table-widget th:last-child,
+.cm-md-table-widget td:last-child {
+  border-right: none;
+}
+
+.cm-md-table-widget tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cm-md-table-widget th {
+  font-weight: 600;
+  font-size: 0.94em;
+  color: var(--heading-color);
+  background-color: var(--table-header-bg);
+}
+
+.cm-md-table-widget tbody tr:nth-child(even) {
+  background-color: var(--table-stripe-bg);
+}
+
+.cm-md-table-widget tbody tr:hover td {
+  background-color: var(--active-line-bg);
+}
+
+.cm-md-table-widget td[contenteditable="true"]:focus,
+.cm-md-table-widget th[contenteditable="true"]:focus,
+.cm-md-table-widget input:focus,
+.cm-md-table-widget .cm-md-table-cell-editing {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-color);
+  background-color: var(--bg-color);
+}
+
+.cm-md-table-widget input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+}
+
+/* --------------------------------------------------------------------------
+   8. KaTeX Math (Block, Inline & Typora Dashed Live-Edit Preview)
+   -------------------------------------------------------------------------- */
+.cm-md-math-block {
+  display: block;
+  margin: 0;
+  padding: 16px 20px;
+  text-align: center;
+  overflow-x: auto;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.cm-md-math-block:hover {
+  background-color: var(--active-line-bg);
+  border-color: var(--subtle-border-color);
+}
+
+.cm-md-math-block .katex-display {
+  margin: 0;
+}
+
+.cm-md-math-block .katex {
+  font-size: 1.09em;
+}
+
+/* Harmonize KaTeX inline scale (default 1.21em balloons out of CJK/Latin prose) */
+.cm-md-math-inline {
+  display: inline-block;
+  text-indent: 0;
+  padding: 0.02em 0.15em;
+  border-radius: 4px;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: background-color 0.14s ease;
+}
+
+.cm-md-math-inline .katex {
+  font-size: 1.04em;
+  line-height: 1.1;
+}
+
+.cm-md-math-inline:hover {
+  background-color: var(--hover-bg);
+}
+
+/* Crisp monospace Typora edit frame when cursor is inside a $$ ... $$ math block */
+.cm-line.cm-md-math-source-line {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  line-height: 1.62;
+  background-color: var(--code-bg);
+  border-left: 3px solid var(--accent-color);
+  border-right: 1px solid var(--subtle-border-color);
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+}
+
+.cm-line.cm-md-math-source-first {
+  border-top: 1px solid var(--subtle-border-color);
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  padding-top: 6px !important;
+}
+
+.cm-line.cm-md-math-source-last {
+  border-bottom: 1px solid var(--subtle-border-color);
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+  padding-bottom: 6px !important;
+}
+
+.cm-line.cm-md-math-source-delim {
+  color: var(--syntax-marker-color);
+  font-weight: 600;
+}
+
+/* Clean monospace alignment when explicitly editing raw Markdown table pipes via </> */
+.cm-line.cm-md-table-source-line {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  line-height: 1.6;
+  background-color: var(--code-bg);
+  padding-left: 10px !important;
+  padding-right: 10px !important;
+}
+
+.cm-md-math-live-preview {
+  display: block;
+  white-space: normal;
+  margin: 0;
+  padding: 12px 16px;
+  text-align: center;
+  background-color: var(--panel-bg-color);
+  border: 1px dashed var(--border-color);
+  border-radius: 6px;
+  box-shadow: var(--shadow-sm);
+  overflow-x: auto;
+}
+
+.cm-md-math-live-label {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-text-color);
+  margin-bottom: 6px;
+}
+
+.cm-md-math-live-preview .cm-md-math-error,
+.cm-md-math-block .cm-md-math-error,
+.cm-md-math-inline .cm-md-math-error {
+  color: var(--callout-caution-border);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+/* --------------------------------------------------------------------------
+   9. Mermaid Diagrams Widget
+   -------------------------------------------------------------------------- */
+.cm-md-mermaid-widget {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  white-space: normal;
+  margin: 0;
+  padding: 20px 18px;
+  background-color: var(--bg-color);
+  border: 1px solid var(--subtle-border-color);
+  border-radius: 8px;
+  overflow-x: auto;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cm-md-mermaid-widget:hover {
+  border-color: var(--border-color);
+  box-shadow: var(--shadow-sm);
+}
+
+.cm-md-mermaid-widget svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.cm-md-mermaid-widget .cm-md-mermaid-edit-btn,
+.cm-md-mermaid-widget button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 9px;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted-text-color);
+  background-color: var(--panel-bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.cm-md-mermaid-widget:hover .cm-md-mermaid-edit-btn,
+.cm-md-mermaid-widget:hover button {
+  opacity: 1;
+}
+
+.cm-md-mermaid-widget .cm-md-mermaid-edit-btn:hover,
+.cm-md-mermaid-widget button:hover {
+  color: var(--text-color);
+  background-color: var(--hover-bg);
+}
+
+.cm-md-mermaid-widget .cm-md-mermaid-error,
+.cm-md-mermaid-widget[data-error="true"] {
+  border-color: var(--callout-caution-border);
+  background-color: var(--callout-caution-bg);
+  color: var(--callout-caution-border);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  text-align: left;
+  align-items: flex-start;
+  white-space: pre-wrap;
+}
+
+/* --------------------------------------------------------------------------
+   10. YAML Frontmatter Card
+   -------------------------------------------------------------------------- */
+.cm-md-frontmatter {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  line-height: 1.52;
+  color: var(--muted-text-color);
+  background-color: var(--code-bg);
+  border-left: 3px solid var(--border-color);
+  border-right: 1px solid var(--subtle-border-color);
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+}
+
+/* --------------------------------------------------------------------------
+   11. Table of Contents ([TOC]) Widget
+   -------------------------------------------------------------------------- */
+.cm-md-toc-widget {
+  display: block;
+  white-space: normal;
+  margin: 0;
+  padding: 14px 18px;
+  background-color: var(--side-bar-bg-color);
+  border: 1px solid var(--subtle-border-color);
+  border-radius: 8px;
+  font-family: var(--font-body);
+  font-size: 0.91em;
+  line-height: 1.55;
+  user-select: none;
+}
+
+.cm-md-toc-widget .cm-md-toc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--subtle-border-color);
+}
+
+.cm-md-toc-widget .cm-md-toc-title {
+  font-size: 0.76em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-text-color);
+}
+
+.cm-md-toc-widget ul,
+.cm-md-toc-widget .cm-md-toc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cm-md-toc-widget li,
+.cm-md-toc-widget .cm-md-toc-item {
+  display: block;
+  margin: 0;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  line-height: 1.5;
+}
+
+.cm-md-toc-widget a,
+.cm-md-toc-widget .cm-md-toc-link {
+  display: inline-block;
+  color: var(--link-color);
+  text-decoration: none;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cm-md-toc-widget a:hover,
+.cm-md-toc-widget .cm-md-toc-link:hover {
+  background-color: var(--hover-bg);
+  text-decoration: underline;
+}
+
+/* --------------------------------------------------------------------------
+   12. Horizontal Rule / PPT Slide Break, Lists, Task Checkboxes & Definition Lists
+   -------------------------------------------------------------------------- */
+.cm-md-hr-wrap {
+  display: block;
+  white-space: normal;
+  padding: 16px 0;
+  cursor: pointer;
+}
+
+/* GitHub-spec 3px solid rounded divider bar — unmistakably distinct from H2's 1px hairline */
+.cm-md-hr {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--border-color) 78%, transparent);
+  cursor: pointer;
+}
+
+.cm-md-slide-break-line,
+.cm-md-slide-break-badge {
+  display: none;
+}
+
+/* When Split PPT Preview is open, `---` renders as a crisp dashed architectural Page Break */
+.typora-editor-host.cm-ppt-split-active .cm-md-hr-wrap.cm-md-hr-slide-break {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+}
+
+.typora-editor-host.cm-ppt-split-active .cm-md-hr-wrap.cm-md-hr-slide-break .cm-md-hr {
+  display: none;
+}
+
+.typora-editor-host.cm-ppt-split-active .cm-md-slide-break-line {
+  display: block;
+  flex: 1;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--accent-color) 38%, var(--border-color));
+}
+
+.typora-editor-host.cm-ppt-split-active .cm-md-slide-break-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent-color) 28%, var(--border-color));
+  background-color: var(--side-bar-bg-color);
+  color: var(--muted-text-color);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+  user-select: none;
+}
+
+/* Unified Architectural Hanging-Indent Grid for Unordered, Ordered & Task Lists
+   All 3 list kinds share the exact same `--list-gutter` & `--list-step` geometry,
+   yielding 0px hanging-indent drift across single-digit, multi-digit, and nested items. */
+.cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-item {
+  padding-left: calc(var(--list-gutter) + var(--list-depth, 0) * var(--list-step)) !important;
+  text-indent: calc(-1 * var(--list-gutter));
+  padding-top: 2.5px;
+  padding-bottom: 2.5px;
+  line-height: 1.68;
+}
+
+.cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-first {
+  padding-top: 6px;
+}
+
+.cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-last {
+  padding-bottom: 6px;
+}
+
+.cm-md-task-checkbox-wrap {
+  display: inline-block;
+  position: relative;
+  width: var(--list-gutter);
+  height: 0.76em;
+  box-sizing: border-box;
+  text-indent: 0;
+  vertical-align: baseline;
+}
+
+.cm-md-task-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  right: 0.48em;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-content: center;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: 1.5px solid color-mix(in srgb, var(--muted-text-color) 75%, var(--border-color));
+  border-radius: 4px;
+  background-color: var(--bg-color);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.cm-md-task-checkbox:hover {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent-color) 16%, transparent);
+}
+
+.cm-md-task-checkbox:checked {
+  background-color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+.cm-md-task-checkbox:checked::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid var(--accent-fg, #ffffff);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-0.5px, -0.5px);
+}
+
+.cm-md-task-done {
+  color: var(--muted-text-color);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted-text-color) 65%, transparent);
+  opacity: 0.78;
+}
+
+/* Crisp Geometric CSS Bullets aligned to the exact same optical gutter axis as Ordered Lists */
+.cm-md-bullet {
+  display: inline-block;
+  position: relative;
+  width: var(--list-gutter);
+  height: 0.72em;
+  box-sizing: border-box;
+  text-indent: 0;
+  vertical-align: baseline;
+  user-select: none;
+  pointer-events: none;
+}
+
+.cm-md-bullet::before {
+  content: "";
+  position: absolute;
+  right: 0.62em;
+  top: 50%;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+}
+
+.cm-md-bullet-d0::before {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--text-color) 74%, var(--muted-text-color));
+}
+
+.cm-md-bullet-d1::before {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 999px;
+  border: 1.45px solid color-mix(in srgb, var(--text-color) 50%, var(--muted-text-color));
+  background-color: transparent;
+}
+
+.cm-md-bullet-d2::before {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 1px;
+  background-color: color-mix(in srgb, var(--text-color) 48%, var(--muted-text-color));
+}
+
+.cm-md-ol-marker {
+  display: inline-block;
+  width: var(--list-gutter);
+  box-sizing: border-box;
+  padding-right: 0.45em;
+  text-align: right;
+  text-indent: 0;
+  color: var(--text-color);
+  opacity: 0.82;
+  font-size: 1em;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.cm-md-ol-marker:hover {
+  background-color: var(--hover-bg);
+  color: var(--accent-color);
+  opacity: 1;
+}
+
+/* Mubu-style minimal hover disclosure chevron & folded count pill
+   Zero inline layout width (position: absolute), completely invisible until hovered or folded */
+.cm-md-fold-toggle {
+  position: absolute;
+  left: calc(var(--list-depth, 0) * var(--list-step) - 0.55em);
+  top: 0.52em;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-text-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: rotate(0deg);
+  transition: opacity 120ms ease, transform 140ms ease, background-color 120ms ease, color 120ms ease;
+  user-select: none;
+}
+
+.cm-line:hover > .cm-md-fold-toggle,
+.cm-md-fold-toggle:focus-visible,
+.cm-md-fold-toggle.is-folded {
+  opacity: 0.72;
+}
+
+.cm-md-fold-toggle:hover {
+  opacity: 1 !important;
+  color: var(--text-color);
+  background-color: var(--hover-bg);
+}
+
+.cm-md-fold-toggle.is-folded {
+  transform: rotate(-90deg);
+}
+
+.cm-md-fold-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.5em;
+  padding: 0.04em 0.42em;
+  border: 1px solid var(--subtle-border-color);
+  border-radius: 999px;
+  background-color: var(--side-bar-bg-color);
+  color: var(--muted-text-color);
+  font-family: var(--font-mono);
+  font-size: 0.74em;
+  line-height: 1.4;
+  vertical-align: 0.08em;
+  text-indent: 0;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.cm-md-fold-pill:hover {
+  background-color: var(--hover-bg);
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+
+.cm-md-folded-block-hidden {
+  display: block;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cm-md-deflist-term {
+  font-weight: 700;
+  color: var(--heading-color);
+  padding-top: 6px !important;
+}
+
+.cm-md-deflist-def {
+  padding-left: 22px !important;
+  color: var(--text-color);
+  border-left: 2px solid var(--subtle-border-color);
+}
+
+/* --------------------------------------------------------------------------
+   13. Images & Raw HTML Widgets
+   -------------------------------------------------------------------------- */
+.cm-md-image-widget {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 12px 0 16px;
+  text-align: center;
+  user-select: none;
+}
+
+.cm-md-image-widget.cm-md-image-inline {
+  display: inline-flex;
+  padding: 0 2px;
+  vertical-align: middle;
+}
+
+.cm-md-image-widget img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--subtle-border-color);
+  cursor: pointer;
+  transition: box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.cm-md-image-widget img:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.cm-md-image-widget figcaption,
+.cm-md-image-widget .cm-md-image-caption {
+  margin-top: 6px;
+  font-size: 0.85em;
+  color: var(--muted-text-color);
+  font-style: italic;
+}
+
+.cm-md-image-widget .cm-md-image-broken {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: 6px;
+  border: 1px dashed var(--border-color);
+  background-color: var(--code-bg);
+  color: var(--muted-text-color);
+  font-size: 0.88em;
+}
+
+.cm-md-html-widget {
+  display: block;
+  white-space: normal;
+  margin: 0;
+  color: var(--text-color);
+  font-family: var(--font-body);
+  line-height: 1.65;
+}
+
+.cm-md-html-widget details {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 11px 16px;
+  background-color: var(--side-bar-bg-color);
+}
+
+.cm-md-html-widget summary {
+  font-weight: 600;
+  color: var(--heading-color);
+  cursor: pointer;
+  user-select: none;
+  list-style-position: outside;
+}
+
+.cm-md-html-widget details[open] summary {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--subtle-border-color);
+}
+
+.cm-md-html-widget .cm-md-details-body > :first-child {
+  margin-top: 0;
+}
+
+.cm-md-html-widget .cm-md-details-body > :last-child {
+  margin-bottom: 0;
+}
+
+.cm-md-html-widget ol,
+.cm-md-html-widget ul {
+  margin: 6px 0;
+  padding-left: 1.45em;
+}
+
+.cm-md-html-widget ol {
+  list-style: decimal;
+}
+
+.cm-md-html-widget ul {
+  list-style: disc;
+}
+
+.cm-md-html-widget li {
+  margin: 3px 0;
+}
+
+.cm-md-html-widget p {
+  margin: 6px 0;
+}
+
+.cm-md-html-widget code {
+  font-family: var(--font-mono);
+  font-size: 0.87em;
+  background-color: var(--inline-code-bg);
+  color: var(--inline-code-color);
+  padding: 0.08em 0.34em;
+  border-radius: 4px;
+  border: 1px solid var(--subtle-border-color);
+}
+
+.cm-md-html-widget strong {
+  font-weight: 600;
+  color: var(--heading-color);
+}
+
+.cm-md-html-widget table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.cm-md-html-widget th,
+.cm-md-html-widget td {
+  border: 1px solid var(--table-border);
+  padding: 6px 12px;
+}
+
+.cm-md-html-widget th {
+  background-color: var(--table-header-bg);
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   14. Typora Modes: Focus Mode, Typewriter Mode & Source Code Mode
+   -------------------------------------------------------------------------- */
+
+/* Focus Mode: dim everything except the active paragraph/block */
+.cm-focus-mode .cm-line {
+  opacity: 0.28;
+  transition: opacity 0.18s ease;
+}
+
+.cm-focus-mode .cm-line.cm-focus-active,
+.cm-focus-mode .cm-focus-active {
+  opacity: 1 !important;
+}
+
+/* Typewriter Mode: keep active line dead-center vertically (50% viewport)
+   even at the very top or very bottom of the document */
+.typora-editor-host .cm-editor.cm-typewriter-mode .cm-content,
+.typora-editor-host .cm-editor.cm-source-mode.cm-typewriter-mode .cm-content {
+  padding-top: 46vh !important;
+  padding-bottom: 50vh !important;
+}
+
+/* Source Code Mode (Classic Typora clean monospace editor) */
+.typora-editor-host .cm-editor.cm-source-mode .cm-content {
+  font-family: var(--font-mono);
+  font-size: calc(var(--editor-font-size, 16px) * 0.91);
+  line-height: 1.68;
+  flex: 1 1 auto !important;
+  max-width: min(var(--editor-max-width, 860px) + 80px, 960px) !important;
+  margin-left: 0 !important;
+  margin-right: auto !important;
+  padding: 28px 44px 50vh !important;
+}
+
+.cm-source-mode .cm-line {
+  padding: 1px 4px;
+}
+
+.cm-source-mode .cm-activeLine {
+  background-color: var(--active-line-bg);
+  border-radius: 3px;
+}
+
+.cm-source-mode .cm-gutters {
+  background-color: var(--bg-color);
+  border-right: 1px solid var(--subtle-border-color);
+  padding-right: 6px;
+  margin-right: 12px;
+}
+
+.cm-source-mode .cm-lineNumbers .cm-gutterElement {
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  color: var(--syntax-marker-color);
+  padding: 0 8px 0 10px;
+  min-width: 34px;
+}
+
+/* --------------------------------------------------------------------------
+   15. Emacs Visual Cues (Mark Region & Incremental Search)
+   -------------------------------------------------------------------------- */
+.cm-emacs-mark {
+  background-color: var(--emacs-mark-bg);
+  border-bottom: 1px dashed var(--accent-color);
+  border-radius: 2px;
+}
+
+.cm-isearch-match {
+  background-color: var(--isearch-bg);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+}
+
+.cm-isearch-current {
+  background-color: var(--isearch-current-bg) !important;
+  color: var(--isearch-current-color) !important;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1.5px var(--isearch-current-bg);
+}
+
+/* Collapsed YAML Frontmatter in Live Preview (edited visually via FrontmatterPanel) */
+.cm-md-frontmatter-hidden {
+  display: block;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Inline Note Anchor Highlights (Right-Side Notes Panel) */
+.cm-md-note-anchor {
+  border-radius: 3px;
+  padding: 0.5px 1px;
+  cursor: pointer;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cm-md-note-amber {
+  background-color: rgba(245, 158, 11, 0.16);
+  border-bottom: 2px solid rgba(245, 158, 11, 0.72);
+}
+
+.cm-md-note-blue {
+  background-color: rgba(59, 130, 246, 0.14);
+  border-bottom: 2px solid rgba(59, 130, 246, 0.72);
+}
+
+.cm-md-note-emerald {
+  background-color: rgba(16, 185, 129, 0.14);
+  border-bottom: 2px solid rgba(16, 185, 129, 0.72);
+}
+
+.cm-md-note-rose {
+  background-color: rgba(244, 63, 94, 0.14);
+  border-bottom: 2px solid rgba(244, 63, 94, 0.72);
+}
+
+.cm-md-note-purple {
+  background-color: rgba(139, 92, 246, 0.14);
+  border-bottom: 2px solid rgba(139, 92, 246, 0.72);
+}
+
+.cm-md-note-active {
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.32);
+  background-color: rgba(245, 158, 11, 0.28);
+}
+
+.cm-md-note-resolved {
+  opacity: 0.55;
+  border-bottom-style: dashed;
+}

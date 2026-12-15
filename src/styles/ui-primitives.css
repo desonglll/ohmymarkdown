@@ -1,0 +1,274 @@
+/* ==========================================================================
+   TypoMark — Radix UI / shadcn/ui / cmdk / vaul / sonner Primitive Styles
+   All visuals inherit the active Typora theme CSS tokens (--bg-color,
+   --panel-bg-color, --text-color, --accent-color, --accent-fg, --border-color).
+   ========================================================================== */
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Dialog zoom animation:
+   IMPORTANT (Tailwind CSS v4): `-translate-x-1/2 -translate-y-1/2` compiles to the
+   independent CSS `translate: -50% -50%` property (NOT `transform`).
+   Therefore `@keyframes ui-zoom-in/out` MUST NOT include `translate(-50%, -50%)`
+   inside `transform`, otherwise both apply simultaneously (-100%, -100%) and fling
+   the dialog from the top-left corner! */
+@keyframes ui-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ui-zoom-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.965) translateY(6px);
+  }
+}
+
+@keyframes ui-popover-in-bottom {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ui-popover-in-top {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes ui-popover-in-left {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateX(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateX(0);
+  }
+}
+
+@keyframes ui-popover-in-right {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateX(0);
+  }
+}
+
+@keyframes ui-popover-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* Guarantee Floating UI / Radix Popper positioning snaps instantaneously on frame 0
+   and never animates from (0, 0) */
+[data-radix-popper-content-wrapper] {
+  transition: none !important;
+}
+
+.ui-overlay[data-state="open"] {
+  animation: ui-fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ui-overlay[data-state="closed"] {
+  animation: ui-fade-out 120ms ease-in;
+}
+
+.ui-dialog-content {
+  transform-origin: center center;
+}
+
+.ui-dialog-content[data-state="open"] {
+  animation: ui-zoom-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ui-dialog-content[data-state="closed"] {
+  animation: ui-zoom-out 110ms ease-in;
+}
+
+.ui-menu-content {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-popper-transform-origin, top left));
+}
+
+.ui-popover-content {
+  transform-origin: var(--radix-popover-content-transform-origin, var(--radix-popper-transform-origin, center top));
+}
+
+.ui-select-content {
+  transform-origin: var(--radix-select-content-transform-origin, var(--radix-popper-transform-origin, center top));
+}
+
+.ui-tooltip-content {
+  transform-origin: var(--radix-tooltip-content-transform-origin, var(--radix-popper-transform-origin, center top));
+}
+
+.ui-popover-content[data-state="open"],
+.ui-menu-content[data-state="open"],
+.ui-select-content[data-state="open"],
+.ui-tooltip-content[data-state="open"] {
+  animation: ui-popover-in-bottom 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-popover-content[data-state="open"][data-side="top"],
+.ui-menu-content[data-state="open"][data-side="top"],
+.ui-select-content[data-state="open"][data-side="top"],
+.ui-tooltip-content[data-state="open"][data-side="top"] {
+  animation: ui-popover-in-top 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-popover-content[data-state="open"][data-side="left"],
+.ui-menu-content[data-state="open"][data-side="left"],
+.ui-select-content[data-state="open"][data-side="left"],
+.ui-tooltip-content[data-state="open"][data-side="left"] {
+  animation: ui-popover-in-left 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-popover-content[data-state="open"][data-side="right"],
+.ui-menu-content[data-state="open"][data-side="right"],
+.ui-select-content[data-state="open"][data-side="right"],
+.ui-tooltip-content[data-state="open"][data-side="right"] {
+  animation: ui-popover-in-right 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ui-popover-content[data-state="closed"],
+.ui-menu-content[data-state="closed"],
+.ui-select-content[data-state="closed"],
+.ui-tooltip-content[data-state="closed"] {
+  animation: ui-popover-out 90ms ease-in;
+}
+
+/* Radix menu & select focus/highlight states */
+.ui-menu-item[data-highlighted],
+.ui-select-item[data-highlighted] {
+  background-color: var(--hover-bg);
+  color: var(--text-color);
+  outline: none;
+}
+
+.ui-menu-item[data-disabled],
+.ui-select-item[data-disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Radix Switch state styling */
+.ui-switch {
+  background-color: var(--border-color);
+  transition: background-color 160ms ease;
+}
+
+.ui-switch[data-state="checked"] {
+  background-color: var(--accent-color);
+}
+
+.ui-switch-thumb {
+  background-color: #ffffff;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translateX(2px);
+}
+
+.ui-switch-thumb[data-state="checked"] {
+  transform: translateX(18px);
+}
+
+/* Radix Tabs active trigger */
+.ui-tabs-trigger[data-state="active"] {
+  background-color: var(--panel-bg-color);
+  color: var(--text-color);
+  box-shadow: var(--shadow-sm);
+}
+
+/* cmdk Command Palette items */
+[cmdk-group-heading] {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted-text-color);
+  user-select: none;
+}
+
+[cmdk-item][data-selected="true"] {
+  background-color: var(--active-item-bg);
+  color: var(--text-color);
+}
+
+[cmdk-item][data-disabled="true"] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Vaul mobile drawer handle */
+.ui-drawer-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 9999px;
+  background-color: var(--border-color);
+  margin: 10px auto 6px;
+  flex-shrink: 0;
+}
+
+/* Sonner toast surface matched to Typora theme */
+[data-sonner-toaster] [data-sonner-toast] {
+  font-family: var(--font-body) !important;
+  background: var(--panel-bg-color) !important;
+  color: var(--text-color) !important;
+  border: 1px solid var(--border-color) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .ui-overlay,
+  .ui-dialog-content,
+  .ui-popover-content,
+  .ui-menu-content,
+  .ui-select-content,
+  .ui-tooltip-content {
+    animation: none !important;
+  }
+}

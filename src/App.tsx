@@ -1,0 +1,1546 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Warning } from '@phosphor-icons/react';
+import type {
+  CommandDescriptor,
+  EditorActionId,
+  EditorBridge,
+  EmacsStatusState,
+  OutlineItem,
+  TyporaTheme,
+} from './types';
+import {
+  AuthScreen,
+  CommandPalette,
+  ContextMenu,
+  ExportModal,
+  FrontmatterPanel,
+  MenuBar,
+  MobileToolbar,
+  NotesPanel,
+  PreferencesModal,
+  ShortcutsModal,
+  Sidebar,
+  StatusBar,
+  TableInsertModal,
+  UserManagementModal,
+  VersionHistoryModal,
+  type ContextMenuState,
+  type ContextMenuTarget,
+} from './components';
+import { AppToaster, TooltipProvider, toast } from '@/components/ui';
+import { TyporaEditor } from './components/TyporaEditor';
+import { PresentationView } from './components/PresentationView';
+import { LivePptSidebar } from './components/LivePptSidebar';
+import { useMobileViewport } from './hooks/useMobileViewport';
+import {
+  authApi,
+  openLocalFolder,
+  openLocalMarkdownFile,
+  saveLocalMarkdownFile,
+  useWorkspaceStore,
+  type AuthUser,
+} from './store';
+import {
+  computeDocumentStats,
+  extractOutline,
+  formatDocumentDisplayTitle,
+  slugifyHeading,
+} from './editor/livePreview';
+import {
+  exportHtmlFile,
+  exportMarkdownFile,
+  printDocument,
+  renderMarkdownToHtml,
+} from './editor/export';
+import {
+  exportDeckToPptx,
+  exportDeckToStandaloneHtml,
+  printDeckToPdf,
+  type SlideSplitMode,
+} from './editor/slides';
+import { COMMAND_REGISTRY, isMacPlatform, matchTyporaDomShortcut } from './editor/keymaps';
+import { formatFileSize, uploadMediaDirectToOss } from './utils/mediaUpload';
+import {
+  upsertFrontmatter,
+  type FrontmatterData,
+} from './editor/frontmatter/frontmatterManager';
+import {
+  createDocumentNote,
+  deleteDocumentNote,
+  findNoteAnchorInDoc,
+  parseDocumentNotes,
+  updateDocumentNote,
+  type DocumentNote,
+} from './editor/notes/noteStore';
+import { useI18n } from './i18n';
+
+const DEFAULT_EMACS_STATUS: EmacsStatusState = {
+  enabled: true,
+  prefix: '',
+  message: '',
+  messageSeq: 0,
+  markActive: false,
+  minibufferMode: 'none',
+  minibufferQuery: '',
+  minibufferInfo: '',
+};
+
+export function App() {
+  const { t } = useI18n();
+  const {
+    documents,
+    folders,
+    exportJobs,
+    activeDocId,
+    initialized,
+    settings,
+    isDirty,
+    lastSavedAt,
+    syncStatus,
+    trashedDocs,
+    remoteUpdateSeq,
+    initWorkspace,
+    resetWorkspace,
+    setActiveDoc,
+    updateActiveDocContent,
+    applyProgrammaticContent,
+    flushSave,
+    flushBeforeUnload,
+    createDocument,
+    renameDocument,
+    moveDocumentToFolder,
+    moveDocumentsToFolder,
+    setDocumentTags,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    deleteDocument,
+    deleteDocuments,
+    duplicateDocument,
+    importDocuments,
+    enqueueWorkspaceExport,
+    refreshExportJobs,
+    importWorkspaceZip,
+    updateSettings,
+    setTheme,
+    toggleSourceMode,
+    toggleFocusMode,
+    toggleTypewriterMode,
+    toggleEmacsMode,
+    toggleSidebar,
+    toggleOutline,
+    refreshTrashedDocs,
+    restoreRevision,
+    restoreGitCommit,
+    restoreTrashedDoc,
+    resolveConflict,
+    uploadImageAsset,
+    flushOfflineOutbox,
+  } = useWorkspaceStore();
+
+  // Authentication Gate state
+  const [authChecked, setAuthChecked] = useState(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [allowRegistration, setAllowRegistration] = useState(true);
+
+  const editorRef = useRef<EditorBridge>(null);
+  const localFileHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
+
+  const { isMobile, isKeyboardOpen } = useMobileViewport();
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [clearSelectionSeq, setClearSelectionSeq] = useState(0);
+  const edgeSwipeRef = useRef<{ x: number; y: number } | null>(null);
+
+  const [activeLine, setActiveLine] = useState(1);
+  const [emacsStatus, setEmacsStatus] = useState<EmacsStatusState>({
+    ...DEFAULT_EMACS_STATUS,
+    enabled: settings.emacsMode,
+  });
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [tableModalOpen, setTableModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [preferencesTab, setPreferencesTab] = useState<'typography' | 'fonts'>('typography');
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [showMarginNotes, setShowMarginNotes] = useState(true);
+  const [inlineMarginMode, setInlineMarginMode] = useState(true);
+  const [mobileNotesOpen, setMobileNotesOpen] = useState(false);
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [presentationLaunch, setPresentationLaunch] = useState<{
+    slideIndex: number;
+    splitMode: SlideSplitMode;
+  }>({ slideIndex: 0, splitMode: 'auto' });
+  const [livePptOpen, setLivePptOpen] = useState(false);
+  const [livePptWidth, setLivePptWidth] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('typomark-live-ppt-width'));
+      if (Number.isFinite(saved) && saved >= 300 && saved <= 760) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 440;
+  });
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const [externalRenameDocId, setExternalRenameDocId] = useState<string | null>(null);
+  const [externalRenameFolder, setExternalRenameFolder] = useState<string | null>(null);
+
+  // Check authentication status first on mount (with seamless Offline PWA fallback!)
+  useEffect(() => {
+    let active = true;
+    const OFFLINE_USER_KEY = 'typomark-offline-user';
+    void authApi
+      .getStatus()
+      .then((res) => {
+        if (!active) return;
+        setNeedsSetup(res.needsSetup);
+        setAllowRegistration(res.allowRegistration);
+        if (res.authenticated && res.user) {
+          setCurrentUser(res.user);
+          try {
+            window.localStorage.setItem(OFFLINE_USER_KEY, JSON.stringify(res.user));
+          } catch {
+            // Ignore storage errors
+          }
+        } else {
+          setCurrentUser(null);
+          try {
+            window.localStorage.removeItem(OFFLINE_USER_KEY);
+          } catch {
+            // Ignore
+          }
+        }
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        // Network unreachable / airplane mode: restore cached authenticated user so offline editing works immediately!
+        let cachedUser: AuthUser | null = null;
+        try {
+          const raw = window.localStorage.getItem(OFFLINE_USER_KEY);
+          if (raw) cachedUser = JSON.parse(raw) as AuthUser;
+        } catch {
+          cachedUser = null;
+        }
+        setCurrentUser(cachedUser);
+        setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Automatically flush offline outbox & reconnect when network returns
+  useEffect(() => {
+    if (!currentUser) return;
+    const onOnline = () => {
+      void flushOfflineOutbox();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [currentUser, flushOfflineOutbox]);
+
+  // Initialize isolated user workspace + OSS real-time sync ONLY after authentication
+  useEffect(() => {
+    if (authChecked && currentUser) {
+      void initWorkspace(currentUser.id);
+    }
+  }, [authChecked, currentUser, initWorkspace]);
+
+  // Keepalive flush to OSS on tab close / hide so zero keystrokes are ever lost
+  useEffect(() => {
+    if (!currentUser) return;
+    const handleBeforeUnload = () => {
+      flushBeforeUnload();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushBeforeUnload();
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [currentUser, flushBeforeUnload]);
+
+  // Sync emacs enabled state into status bar indicator
+  useEffect(() => {
+    setEmacsStatus((prev) => ({
+      ...prev,
+      enabled: settings.emacsMode,
+      prefix: settings.emacsMode ? prev.prefix : '',
+      markActive: settings.emacsMode ? prev.markActive : false,
+      minibufferMode: settings.emacsMode ? prev.minibufferMode : 'none',
+    }));
+  }, [settings.emacsMode]);
+
+  const activeDoc = useMemo(
+    () => documents.find((d) => d.id === activeDocId) ?? documents[0] ?? null,
+    [documents, activeDocId]
+  );
+
+  const docNotes = useMemo<DocumentNote[]>(
+    () => (activeDoc ? parseDocumentNotes(activeDoc.content) : []),
+    [activeDoc?.content]
+  );
+
+  // Reset active note selection when switching documents
+  useEffect(() => {
+    setActiveNoteId(null);
+  }, [activeDocId]);
+
+  // Global custom right-click context menu takeover across the entire page
+  // (Hold Shift + Right-Click anytime if you need native browser inspect menu)
+  useEffect(() => {
+    if (!currentUser) return;
+    const onGlobalContextMenu = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.shiftKey) return;
+      event.preventDefault();
+      setContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        target: { kind: 'global' },
+      });
+    };
+    window.addEventListener('contextmenu', onGlobalContextMenu);
+    return () => window.removeEventListener('contextmenu', onGlobalContextMenu);
+  }, [currentUser]);
+
+  const allFolders = useMemo(() => {
+    const set = new Set<string>(folders);
+    for (const d of documents) {
+      if (d.folder) set.add(d.folder);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [folders, documents]);
+
+  const allTags = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of documents) {
+      for (const tg of d.tags ?? []) {
+        const key = tg.toLowerCase();
+        if (!map.has(key)) map.set(key, tg);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [documents]);
+
+  // Update browser document title
+  useEffect(() => {
+    if (currentUser && activeDoc) {
+      document.title = `${activeDoc.title.replace(/\.md$/i, '')} — TypoMark`;
+    } else {
+      document.title = 'TypoMark — Seamless Online Markdown Editor';
+    }
+  }, [currentUser, activeDoc]);
+
+  const outline = useMemo<OutlineItem[]>(() => {
+    if (!activeDoc) return [];
+    const bodyOutline = extractOutline(activeDoc.content);
+    const displayTitle = formatDocumentDisplayTitle(activeDoc.title);
+    if (!displayTitle) return bodyOutline;
+
+    const first = bodyOutline[0];
+    if (
+      first &&
+      first.level === 1 &&
+      first.text.trim().toLowerCase() === displayTitle.toLowerCase()
+    ) {
+      return bodyOutline;
+    }
+
+    return [
+      {
+        id: `__doc_title__-${slugifyHeading(displayTitle)}`,
+        level: 1,
+        text: displayTitle,
+        line: 1,
+        from: 0,
+      },
+      ...bodyOutline,
+    ];
+  }, [activeDoc?.content, activeDoc?.title]);
+
+  const stats = useMemo(
+    () =>
+      activeDoc
+        ? computeDocumentStats(activeDoc.content)
+        : {
+            words: 0,
+            cjkChars: 0,
+            characters: 0,
+            charactersNoSpaces: 0,
+            lines: 0,
+            paragraphs: 0,
+            readingTimeMinutes: 0,
+          },
+    [activeDoc?.content]
+  );
+
+  const echoMessage = useCallback((message: string) => {
+    setEmacsStatus((prev) => ({
+      ...prev,
+      message,
+      messageSeq: prev.messageSeq + 1,
+    }));
+    toast(message);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await flushSave(false);
+    } catch {
+      // Proceed with logout even if flush fails
+    }
+    try {
+      await authApi.logout();
+    } catch {
+      // Ignore network error on logout
+    }
+    await resetWorkspace();
+    try {
+      window.localStorage.removeItem('typomark-offline-user');
+    } catch {
+      // Ignore
+    }
+    setAccountModalOpen(false);
+    setCurrentUser(null);
+    // Refresh auth flags (e.g. allowRegistration)
+    try {
+      const status = await authApi.getStatus();
+      setNeedsSetup(status.needsSetup);
+      setAllowRegistration(status.allowRegistration);
+    } catch {
+      // Ignore
+    }
+  }, [flushSave, resetWorkspace]);
+
+  const handleOpenLocalFile = useCallback(async () => {
+    const opened = await openLocalMarkdownFile();
+    if (!opened) return;
+    const [created] = importDocuments([
+      {
+        title: opened.title,
+        folder: 'Local Files',
+        content: opened.content,
+        localFileName: opened.title,
+      },
+    ]);
+    if (created && opened.handle) {
+      localFileHandlesRef.current.set(created.id, opened.handle);
+    }
+    echoMessage(`Opened ${opened.title}`);
+  }, [importDocuments, echoMessage]);
+
+  const handleOpenLocalFolder = useCallback(async () => {
+    const files = await openLocalFolder();
+    if (files.length === 0) return;
+    importDocuments(files);
+    echoMessage(`Imported ${files.length} Markdown file(s)`);
+  }, [importDocuments, echoMessage]);
+
+  const handleSave = useCallback(async () => {
+    await flushSave(true);
+    if (activeDoc) {
+      const existingHandle = localFileHandlesRef.current.get(activeDoc.id);
+      if (existingHandle) {
+        await saveLocalMarkdownFile(activeDoc.content, activeDoc.title, existingHandle);
+      }
+    }
+    echoMessage(t('echo.savedSnapshot'));
+  }, [flushSave, activeDoc, echoMessage, t]);
+
+  const handleSwitchBuffer = useCallback(() => {
+    if (documents.length <= 1) {
+      echoMessage('Only one document open');
+      return;
+    }
+    const idx = documents.findIndex((d) => d.id === activeDocId);
+    const next = documents[(idx + 1) % documents.length];
+    if (next) {
+      setActiveDoc(next.id);
+      echoMessage(t('echo.switchedTo', { name: next.title }));
+    }
+  }, [documents, activeDocId, setActiveDoc, echoMessage, t]);
+
+  const triggerBlobDownload = useCallback((blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, []);
+
+  const handleExportPptx = useCallback(
+    async (theme: TyporaTheme = settings.theme, splitMode: SlideSplitMode = 'auto') => {
+      if (!activeDoc) return;
+      echoMessage('正在生成 PowerPoint (.pptx)…');
+      try {
+        const { blob, filename } = await exportDeckToPptx(activeDoc.content, {
+          title: activeDoc.title,
+          theme,
+          splitMode,
+        });
+        triggerBlobDownload(blob, filename);
+        echoMessage(`已导出 ${filename}`);
+      } catch (err) {
+        echoMessage(err instanceof Error ? `导出 PPTX 失败: ${err.message}` : '导出 PPTX 失败');
+      }
+    },
+    [activeDoc, echoMessage, settings.theme, triggerBlobDownload]
+  );
+
+  const handleExportSlidesHtml = useCallback(
+    async (theme: TyporaTheme = settings.theme, splitMode: SlideSplitMode = 'auto') => {
+      if (!activeDoc) return;
+      try {
+        const { html, filename } = await exportDeckToStandaloneHtml(activeDoc.content, {
+          title: activeDoc.title,
+          theme,
+          splitMode,
+        });
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        triggerBlobDownload(blob, filename);
+        echoMessage(`已导出 ${filename}`);
+      } catch (err) {
+        echoMessage(err instanceof Error ? `导出 HTML 幻灯片失败: ${err.message}` : '导出失败');
+      }
+    },
+    [activeDoc, echoMessage, settings.theme, triggerBlobDownload]
+  );
+
+  const handleExportSlidesPdf = useCallback(
+    async (theme: TyporaTheme = settings.theme, splitMode: SlideSplitMode = 'auto') => {
+      if (!activeDoc) return;
+      try {
+        await printDeckToPdf(activeDoc.content, {
+          title: activeDoc.title,
+          theme,
+          splitMode,
+        });
+      } catch (err) {
+        echoMessage(err instanceof Error ? `导出 PPT PDF 失败: ${err.message}` : '导出失败');
+      }
+    },
+    [activeDoc, echoMessage, settings.theme]
+  );
+
+  const handleAction = useCallback(
+    async (action: EditorActionId) => {
+      switch (action) {
+        // File
+        case 'file.new':
+          createDocument();
+          editorRef.current?.focusEditor();
+          return;
+        case 'file.open':
+          await handleOpenLocalFile();
+          return;
+        case 'file.openFolder':
+          await handleOpenLocalFolder();
+          return;
+        case 'file.save':
+          await handleSave();
+          return;
+        case 'file.exportMarkdown':
+          if (activeDoc) {
+            exportMarkdownFile(activeDoc.title, activeDoc.content);
+            echoMessage(`Exported ${activeDoc.title}`);
+          }
+          return;
+        case 'file.exportHtml':
+          setExportModalOpen(true);
+          return;
+        case 'file.exportPptx':
+          await handleExportPptx(settings.theme);
+          return;
+        case 'file.exportSlidesHtml':
+          await handleExportSlidesHtml(settings.theme);
+          return;
+        case 'file.exportSlidesPdf':
+          await handleExportSlidesPdf(settings.theme);
+          return;
+        case 'file.printPdf':
+          if (activeDoc) {
+            await printDocument(activeDoc.title, activeDoc.content, settings.theme);
+          }
+          return;
+
+        // Edit clipboard helpers
+        case 'edit.copyMarkdown':
+          if (activeDoc) {
+            const text = editorRef.current?.getSelectedText() || activeDoc.content;
+            await navigator.clipboard?.writeText(text).catch(() => {});
+            echoMessage(t('echo.copiedMd'));
+          }
+          return;
+        case 'edit.copyHtml':
+          if (activeDoc) {
+            const text = editorRef.current?.getSelectedText() || activeDoc.content;
+            const html = await renderMarkdownToHtml(text, { standalone: false });
+            await navigator.clipboard?.writeText(html).catch(() => {});
+            echoMessage(t('echo.copiedHtml'));
+          }
+          return;
+
+        // Markdown Formatter
+        case 'format.document':
+          editorRef.current?.executeAction('format.document');
+          echoMessage(t('echo.formattedDoc'));
+          return;
+        case 'format.cjkSpacing':
+          editorRef.current?.executeAction('format.cjkSpacing');
+          echoMessage(t('echo.formattedCjk'));
+          return;
+
+        // Table modal
+        case 'block.table':
+          setTableModalOpen(true);
+          return;
+
+        // View & Modes
+        case 'view.toggleSidebar':
+          if (isMobile) {
+            setMobileSidebarOpen((v) => !v);
+          } else {
+            toggleSidebar();
+          }
+          return;
+        case 'view.outline':
+          toggleOutline();
+          return;
+        case 'view.files':
+          updateSettings({ sidebarOpen: true, sidebarTab: 'files' });
+          if (isMobile) setMobileSidebarOpen(true);
+          return;
+        case 'view.toggleSourceMode':
+          setPresentationMode(false);
+          toggleSourceMode();
+          echoMessage(settings.sourceMode ? t('status.livePreview') : t('status.sourceMode'));
+          return;
+        case 'view.toggleLivePptSidebar':
+          setPresentationMode(false);
+          setLivePptOpen((v) => !v);
+          return;
+        case 'view.togglePresentationMode':
+          setPresentationLaunch({ slideIndex: 0, splitMode: 'auto' });
+          setPresentationMode((v) => !v);
+          return;
+        case 'view.toggleFocusMode':
+          toggleFocusMode();
+          return;
+        case 'view.toggleTypewriterMode':
+          toggleTypewriterMode();
+          return;
+        case 'view.toggleEmacsMode':
+          toggleEmacsMode();
+          return;
+        case 'view.toggleWordWrap':
+          updateSettings({ wordWrap: !settings.wordWrap });
+          return;
+        case 'view.commandPalette':
+          setPaletteOpen(true);
+          return;
+        case 'view.shortcuts':
+          setShortcutsOpen(true);
+          return;
+
+        // Themes
+        case 'theme.github':
+        case 'theme.newsprint':
+        case 'theme.night':
+        case 'theme.vue':
+        case 'theme.gothic': {
+          const theme = action.replace('theme.', '') as TyporaTheme;
+          setTheme(theme);
+          echoMessage(`${t('menu.themes')}: ${theme}`);
+          return;
+        }
+
+        // Everything else delegates directly to CodeMirror Markdown commands
+        default:
+          editorRef.current?.executeAction(action);
+      }
+    },
+    [
+      activeDoc,
+      createDocument,
+      echoMessage,
+      handleOpenLocalFile,
+      handleOpenLocalFolder,
+      handleSave,
+      handleExportPptx,
+      handleExportSlidesHtml,
+      handleExportSlidesPdf,
+      isMobile,
+      setTheme,
+      settings.sourceMode,
+      settings.theme,
+      settings.wordWrap,
+      t,
+      toggleEmacsMode,
+      toggleFocusMode,
+      toggleSidebar,
+      toggleOutline,
+      toggleSourceMode,
+      toggleTypewriterMode,
+      updateSettings,
+    ]
+  );
+
+  // Global window keyboard shortcuts (OS-aware macOS ⌘ vs Windows Ctrl, browser-safe & IME-safe)
+  useEffect(() => {
+    if (!currentUser) return;
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ',') {
+        e.preventDefault();
+        setPreferencesTab('typography');
+        setPreferencesOpen((v) => !v);
+        return;
+      }
+      const action = matchTyporaDomShortcut(e, {
+        emacsMode: settings.emacsMode,
+        globalOnly: true,
+      });
+      if (!action) return;
+      e.preventDefault();
+      if (action === 'view.commandPalette') {
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      void handleAction(action);
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [currentUser, handleAction, settings.emacsMode]);
+
+  const handlePaletteExecute = useCallback(
+    (command: CommandDescriptor) => {
+      setPaletteOpen(false);
+      if (command.id === 'view.history' || command.emacsName === 'version-history') {
+        void refreshTrashedDocs();
+        setHistoryModalOpen(true);
+        return;
+      }
+      if (command.id === 'view.account' || command.emacsName === 'account-settings') {
+        setAccountModalOpen(true);
+        return;
+      }
+      if (command.id === 'view.preferences' || command.emacsName === 'preferences') {
+        setPreferencesTab('typography');
+        setPreferencesOpen(true);
+        return;
+      }
+      if (command.id === 'view.fonts' || command.emacsName === 'font-settings') {
+        setPreferencesTab('fonts');
+        setPreferencesOpen(true);
+        return;
+      }
+      if (command.id.startsWith('emacs.')) {
+        echoMessage(`Use ${command.emacsShortcut ?? command.emacsName} in editor`);
+        editorRef.current?.focusEditor();
+        return;
+      }
+      void handleAction(command.id as EditorActionId);
+    },
+    [handleAction, echoMessage, refreshTrashedDocs]
+  );
+
+  const allCommands = useMemo<CommandDescriptor[]>(
+    () => [
+      ...COMMAND_REGISTRY,
+      {
+        id: 'view.history',
+        title: t('menu.versionHistory'),
+        emacsName: 'version-history',
+        category: 'File',
+        description: 'Browse and restore immutable OSS document snapshots and deleted files',
+      },
+      {
+        id: 'view.account',
+        title: t('menu.account'),
+        emacsName: 'account-settings',
+        category: 'View',
+        description: 'Manage profile, password, and (admin) workspace users',
+      },
+      {
+        id: 'view.preferences',
+        title: 'Preferences & Typography',
+        emacsName: 'preferences',
+        category: 'View',
+        shortcut: isMacPlatform() ? '⌘,' : 'Ctrl+,',
+        description: 'Configure paragraph indent (2em), font size, line height, and editor preferences',
+      },
+      {
+        id: 'view.fonts',
+        title: 'Font Settings (Chinese / English / Mono CDN)',
+        emacsName: 'font-settings',
+        category: 'View',
+        description: 'Configure CJK, Latin, and Monospace fonts loaded directly from external CDNs',
+      },
+    ],
+    [t]
+  );
+
+  const handleOpenHistory = useCallback(() => {
+    void refreshTrashedDocs();
+    setHistoryModalOpen(true);
+  }, [refreshTrashedDocs]);
+
+  const handleOpenContextMenuTarget = useCallback(
+    (event: React.MouseEvent, target: ContextMenuTarget) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        target,
+      });
+    },
+    []
+  );
+
+  const handleAddNote = useCallback(
+    (from: number, to: number) => {
+      if (!activeDoc || to <= from) {
+        echoMessage('Select text first to add a Note');
+        return;
+      }
+      const { note, nextMarkdown } = createDocumentNote(activeDoc.content, from, to, '', 'amber');
+      applyProgrammaticContent(activeDoc.id, nextMarkdown);
+      setActiveNoteId(note.id);
+      if (inlineMarginMode) {
+        setShowMarginNotes(true);
+      } else {
+        setMobileNotesOpen(true);
+      }
+    },
+    [activeDoc, applyProgrammaticContent, echoMessage, inlineMarginMode]
+  );
+
+  const handleUpdateNote = useCallback(
+    (noteId: string, patch: Partial<Pick<DocumentNote, 'comment' | 'color' | 'resolved'>>) => {
+      if (!activeDoc) return;
+      const nextMarkdown = updateDocumentNote(activeDoc.content, noteId, patch);
+      if (nextMarkdown !== activeDoc.content) {
+        applyProgrammaticContent(activeDoc.id, nextMarkdown);
+      }
+    },
+    [activeDoc, applyProgrammaticContent]
+  );
+
+  const handleDeleteNote = useCallback(
+    (noteId: string) => {
+      if (!activeDoc) return;
+      const nextMarkdown = deleteDocumentNote(activeDoc.content, noteId);
+      if (nextMarkdown !== activeDoc.content) {
+        applyProgrammaticContent(activeDoc.id, nextMarkdown);
+      }
+      setActiveNoteId((prev) => (prev === noteId ? null : prev));
+    },
+    [activeDoc, applyProgrammaticContent]
+  );
+
+  const handleSelectNote = useCallback(
+    (noteId: string, jumpToEditor = true) => {
+      setActiveNoteId(noteId);
+      if (inlineMarginMode) {
+        setShowMarginNotes(true);
+      } else if (!jumpToEditor) {
+        setMobileNotesOpen(true);
+      }
+      if (!jumpToEditor || !activeDoc) return;
+      const note = docNotes.find((n) => n.id === noteId);
+      if (!note) return;
+      const range = findNoteAnchorInDoc(activeDoc.content, note);
+      if (range) {
+        editorRef.current?.selectRangeAndScroll(range.from, range.to);
+      }
+    },
+    [activeDoc, docNotes, inlineMarginMode]
+  );
+
+  const handleChangeFrontmatter = useCallback(
+    (nextData: FrontmatterData) => {
+      if (!activeDoc) return;
+      const nextContent = upsertFrontmatter(activeDoc.content, nextData);
+      const cleanTitle = nextData.title.trim();
+      const nextFileTitle = cleanTitle
+        ? cleanTitle.endsWith('.md')
+          ? cleanTitle
+          : `${cleanTitle}.md`
+        : activeDoc.title;
+      applyProgrammaticContent(activeDoc.id, nextContent, {
+        title: nextFileTitle,
+        tags: nextData.tags,
+      });
+    },
+    [activeDoc, applyProgrammaticContent]
+  );
+
+  const handleJumpToHeading = useCallback((item: OutlineItem) => {
+    editorRef.current?.jumpToLine(item.line);
+  }, []);
+
+  const effectiveSidebarOpen = isMobile ? mobileSidebarOpen : settings.sidebarOpen;
+
+  let body: React.ReactNode;
+
+  // 1. Checking session cookie
+  if (!authChecked) {
+    body = (
+      <div
+        className="w-screen flex items-center justify-center text-sm"
+        style={{
+          height: 'var(--app-height, 100dvh)',
+          backgroundColor: 'var(--bg-color)',
+          color: 'var(--muted-text-color)',
+        }}
+      >
+        Loading TypoMark…
+      </div>
+    );
+  } else if (!currentUser) {
+    // 2. Unauthenticated -> Standard Auth Gate (Login / First-Run Admin Setup)
+    body = (
+      <AuthScreen
+        needsSetup={needsSetup}
+        allowRegistration={allowRegistration}
+        onAuthenticated={(user) => {
+          setNeedsSetup(false);
+          setCurrentUser(user);
+          try {
+            window.localStorage.setItem('typomark-offline-user', JSON.stringify(user));
+          } catch {
+            // Ignore
+          }
+        }}
+      />
+    );
+  } else if (!initialized) {
+    // 3. Hydrating authenticated user's isolated OSS workspace
+    body = (
+      <div
+        className="w-screen flex items-center justify-center text-sm"
+        style={{
+          height: 'var(--app-height, 100dvh)',
+          backgroundColor: 'var(--bg-color)',
+          color: 'var(--muted-text-color)',
+        }}
+      >
+        Syncing workspace…
+      </div>
+    );
+  } else {
+    body = (
+    <div
+      className="w-screen flex flex-col overflow-clip select-none relative"
+      style={{
+        height: 'var(--app-height, 100dvh)',
+        backgroundColor: 'var(--bg-color)',
+        color: 'var(--text-color)',
+      }}
+    >
+      {/* Minimal Typora Top Menu Bar (Desktop) + Native Touch Header & Sheet (Mobile) */}
+      <MenuBar
+        activeDoc={activeDoc}
+        settings={{ ...settings, sidebarOpen: effectiveSidebarOpen }}
+        isDirty={isDirty}
+        lastSavedAt={lastSavedAt}
+        syncStatus={syncStatus}
+        currentUser={currentUser}
+        onAction={(action) => void handleAction(action)}
+        onRenameDoc={renameDocument}
+        onSetTheme={setTheme}
+        onChangeFontSize={(fontSize) => updateSettings({ fontSize })}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenHistory={handleOpenHistory}
+        onOpenAccount={() => setAccountModalOpen(true)}
+        onOpenPreferences={(tab = 'typography') => {
+          setPreferencesTab(tab);
+          setPreferencesOpen(true);
+        }}
+        presentationMode={presentationMode}
+        livePptOpen={livePptOpen}
+        onSelectViewMode={(mode) => {
+          if (mode === 'ppt') {
+            setPresentationMode(true);
+          } else if (mode === 'source') {
+            setPresentationMode(false);
+            if (!settings.sourceMode) toggleSourceMode();
+          } else {
+            setPresentationMode(false);
+            if (settings.sourceMode) toggleSourceMode();
+          }
+        }}
+      />
+
+      {/* Non-intrusive Sync Conflict Safety Banner */}
+      {syncStatus.state === 'conflict' && syncStatus.conflictDoc ? (
+        <div
+          className="px-3 md:px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 md:gap-3 border-b"
+          style={{
+            backgroundColor: 'rgba(245, 158, 11, 0.12)',
+            borderColor: 'rgba(245, 158, 11, 0.35)',
+            color: 'var(--text-color)',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Warning size={16} weight="duotone" className="shrink-0 text-amber-500" />
+            <span className="truncate">
+              <strong>{t('modals.conflictTitle')}:</strong> {t('modals.conflictDesc')}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void resolveConflict('load-server')}
+              className="px-2.5 py-1.5 md:py-1 rounded border text-xs font-medium cursor-pointer hover:opacity-90"
+              style={{
+                borderColor: 'var(--border-color)',
+                backgroundColor: 'var(--panel-bg-color)',
+              }}
+            >
+              {t('modals.loadLatest')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void resolveConflict('keep-mine')}
+              className="px-2.5 py-1.5 md:py-1 rounded text-xs font-medium cursor-pointer hover:opacity-90"
+              style={{
+                backgroundColor: 'var(--accent-color)',
+                color: 'var(--accent-fg, #ffffff)',
+              }}
+            >
+              {t('modals.keepMine')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Main Split Workspace: Collapsible Left Sidebar (Drawer on Mobile) + Seamless Typora Canvas */}
+      <div className="flex-1 min-h-0 flex overflow-clip">
+        <Sidebar
+          open={effectiveSidebarOpen}
+          isMobile={isMobile}
+          width={settings.sidebarWidth}
+          documents={documents}
+          folders={allFolders}
+          activeDocId={activeDoc?.id ?? ''}
+          onClose={() => setMobileSidebarOpen(false)}
+          onResizeWidth={(width) => updateSettings({ sidebarWidth: width })}
+          onSelectDoc={setActiveDoc}
+          onCreateDoc={(folder?: string) => {
+            createDocument(undefined, folder);
+            if (isMobile) setMobileSidebarOpen(false);
+          }}
+          onCreateFolder={(name) => {
+            void createFolder(name);
+            echoMessage(`Folder "${name}" created`);
+          }}
+          onRenameFolder={(from, to) => {
+            void renameFolder(from, to);
+            echoMessage(`Renamed folder "${from}" → "${to}"`);
+          }}
+          onDeleteFolder={(name) => {
+            void deleteFolder(name);
+            echoMessage(`Deleted folder "${name}"`);
+          }}
+          onImportDocs={() => setExportModalOpen(true)}
+          onRenameDoc={renameDocument}
+          onDuplicateDoc={duplicateDocument}
+          onDeleteDoc={deleteDocument}
+          onDeleteDocs={(docIds) => {
+            const count = deleteDocuments(docIds);
+            if (count > 0) {
+              echoMessage(`Deleted ${count} document(s)`);
+            }
+          }}
+          onMoveDocToFolder={(docId, folder) => {
+            moveDocumentToFolder(docId, folder);
+            echoMessage(`Moved to ${folder}`);
+          }}
+          onMoveDocsToFolder={(docIds, folder) => {
+            const count = moveDocumentsToFolder(docIds, folder);
+            if (count > 0) {
+              echoMessage(`Moved ${count} document(s) to ${folder}`);
+            }
+          }}
+          clearSelectionSeq={clearSelectionSeq}
+          onContextMenuTarget={handleOpenContextMenuTarget}
+          externalRenameDocId={externalRenameDocId}
+          onExternalRenameHandled={() => setExternalRenameDocId(null)}
+          externalRenameFolder={externalRenameFolder}
+          onExternalRenameFolderHandled={() => setExternalRenameFolder(null)}
+        />
+
+        <main
+          className="flex-1 min-w-0 h-full flex flex-col overflow-clip select-text relative"
+          style={
+            {
+              '--editor-max-width': `${settings.maxEditorWidth}px`,
+            } as React.CSSProperties
+          }
+          onTouchStart={(e) => {
+            if (!isMobile || mobileSidebarOpen || e.touches.length !== 1) return;
+            const touch = e.touches[0];
+            if (touch.clientX <= 28) {
+              edgeSwipeRef.current = { x: touch.clientX, y: touch.clientY };
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (!edgeSwipeRef.current || e.changedTouches.length === 0) return;
+            const touch = e.changedTouches[0];
+            const dx = touch.clientX - edgeSwipeRef.current.x;
+            const dy = Math.abs(touch.clientY - edgeSwipeRef.current.y);
+            edgeSwipeRef.current = null;
+            if (dx > 50 && dy < 70) {
+              setMobileSidebarOpen(true);
+            }
+          }}
+        >
+          {activeDoc && presentationMode ? (
+            <PresentationView
+              markdown={activeDoc.content}
+              documentTitle={activeDoc.title}
+              theme={settings.theme}
+              isMobile={isMobile}
+              initialSlideIndex={presentationLaunch.slideIndex}
+              initialSplitMode={presentationLaunch.splitMode}
+              onExit={() => setPresentationMode(false)}
+              onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
+              onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
+              onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
+            />
+          ) : activeDoc ? (
+            <>
+              {!settings.focusMode && !isKeyboardOpen ? (
+                <FrontmatterPanel
+                  doc={activeDoc}
+                  allFolders={allFolders}
+                  allTags={allTags}
+                  authorDefault={currentUser?.displayName || currentUser?.username}
+                  notesCount={docNotes.filter((n) => !n.resolved).length}
+                  notesOpen={
+                    inlineMarginMode
+                      ? showMarginNotes && docNotes.length > 0
+                      : mobileNotesOpen
+                  }
+                  onToggleNotes={() => {
+                    if (inlineMarginMode) {
+                      setShowMarginNotes((v) => !v);
+                    } else {
+                      setMobileNotesOpen((v) => !v);
+                    }
+                  }}
+                  outlineOpen={settings.outlineOpen}
+                  outlineCount={outline.length}
+                  onToggleOutline={toggleOutline}
+                  onMoveFolder={(folder) => {
+                    moveDocumentToFolder(activeDoc.id, folder);
+                    echoMessage(`Moved to ${folder}`);
+                  }}
+                  onChangeFrontmatter={handleChangeFrontmatter}
+                  onRenameTitle={(nextTitle) => renameDocument(activeDoc.id, nextTitle)}
+                  onChangeTags={(tags) => setDocumentTags(activeDoc.id, tags)}
+                />
+              ) : null}
+              <TyporaEditor
+                ref={editorRef}
+                docId={activeDoc.id}
+                docTitle={activeDoc.title}
+                content={activeDoc.content}
+                remoteUpdateSeq={remoteUpdateSeq}
+                settings={settings}
+                activeNoteId={activeNoteId}
+                notes={docNotes}
+                showMarginNotes={showMarginNotes}
+                outline={outline}
+                activeLine={activeLine}
+                outlineOpen={settings.outlineOpen}
+                onToggleOutline={toggleOutline}
+                onJumpToHeading={handleJumpToHeading}
+                isMobile={isMobile}
+                isKeyboardOpen={isKeyboardOpen}
+                livePptOpen={livePptOpen}
+                contextMenuOpen={Boolean(contextMenu)}
+                onAddNote={handleAddNote}
+                onClickNote={(noteId) => {
+                  setActiveNoteId(noteId);
+                  if (inlineMarginMode) {
+                    setShowMarginNotes(true);
+                  } else {
+                    setMobileNotesOpen(true);
+                  }
+                }}
+                onSelectNote={handleSelectNote}
+                onUpdateNote={handleUpdateNote}
+                onDeleteNote={handleDeleteNote}
+                onClearActiveNote={() => setActiveNoteId(null)}
+                onMarginModeChange={setInlineMarginMode}
+                onEditorContextMenu={(event, selection) => {
+                  setContextMenu({
+                    x: event.clientX,
+                    y: event.clientY,
+                    target: {
+                      kind: 'editor',
+                      hasSelection: selection.to > selection.from,
+                      selectedText: selection.text,
+                      selectionFrom: selection.from,
+                      selectionTo: selection.to,
+                      orderedListInfo: selection.orderedListInfo ?? null,
+                    },
+                  });
+                }}
+                onChange={updateActiveDocContent}
+                onActiveLineChange={setActiveLine}
+                onEmacsStatusChange={setEmacsStatus}
+                onAction={(action) => void handleAction(action)}
+                onOpenCommandPalette={() => setPaletteOpen(true)}
+                onOpenShortcuts={() => setShortcutsOpen(true)}
+                onSwitchBuffer={handleSwitchBuffer}
+                onUploadImage={async (file, filename) => {
+                  try {
+                    const result = await uploadMediaDirectToOss(
+                      file,
+                      filename,
+                      uploadImageAsset
+                    );
+                    if (result.isImage && result.wasCompressed) {
+                      echoMessage(
+                        `已压缩 ${formatFileSize(result.originalBytes)} → ${formatFileSize(
+                          result.uploadedBytes
+                        )}，直传 OSS 成功`
+                      );
+                    } else if (result.isImage) {
+                      echoMessage(
+                        `图片已直传 OSS (${formatFileSize(result.uploadedBytes)})`
+                      );
+                    } else {
+                      echoMessage(
+                        `附件 ${result.filename} (${formatFileSize(
+                          result.uploadedBytes
+                        )}) 已直传 OSS`
+                      );
+                    }
+                    return result;
+                  } catch (err) {
+                    echoMessage(
+                      err instanceof Error ? `上传失败: ${err.message}` : '上传失败'
+                    );
+                    throw err;
+                  }
+                }}
+                onDropMarkdownFiles={(files) => {
+                  importDocuments(files.map((f) => ({ ...f, folder: 'Dropped' })));
+                  echoMessage(`Imported ${files.length} file(s)`);
+                }}
+              />
+            </>
+          ) : null}
+        </main>
+
+        {/* Right-Side Real-Time Split PPT Preview Sidebar */}
+        {activeDoc && !presentationMode ? (
+          <LivePptSidebar
+            open={livePptOpen}
+            markdown={activeDoc.content}
+            documentTitle={activeDoc.title}
+            theme={settings.theme}
+            activeLine={activeLine}
+            width={livePptWidth}
+            isMobile={isMobile}
+            onResizeWidth={(nextWidth) => {
+              setLivePptWidth(nextWidth);
+              try {
+                window.localStorage.setItem('typomark-live-ppt-width', String(nextWidth));
+              } catch {
+                // Ignore
+              }
+            }}
+            onClose={() => setLivePptOpen(false)}
+            onJumpToLine={(line) => {
+              editorRef.current?.jumpToLine(line);
+            }}
+            onInsertSlideBreak={() => {
+              editorRef.current?.insertText('\n\n---\n\n');
+              echoMessage('已插入 --- PPT 分页符');
+            }}
+            onEnterFullPresentation={(slideIndex, splitMode) => {
+              setPresentationLaunch({ slideIndex, splitMode });
+              setPresentationMode(true);
+            }}
+            onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
+            onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
+            onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
+          />
+        ) : null}
+
+        {/* Mobile / Narrow-Viewport Fallback Notes Sheet (Desktop renders inline in right margin) */}
+        {activeDoc && !inlineMarginMode ? (
+          <NotesPanel
+            open={mobileNotesOpen}
+            notes={docNotes}
+            activeNoteId={activeNoteId}
+            isMobile={true}
+            onClose={() => setMobileNotesOpen(false)}
+            onSelectNote={(noteId) => {
+              handleSelectNote(noteId, true);
+              setMobileNotesOpen(false);
+            }}
+            onUpdateNote={handleUpdateNote}
+            onDeleteNote={handleDeleteNote}
+          />
+        ) : null}
+      </div>
+
+      {/* Mobile Markdown Quick-Formatting Toolbar (docks cleanly above iOS/Android keyboard) */}
+      <MobileToolbar
+        visible={isMobile && !presentationMode && emacsStatus.minibufferMode === 'none'}
+        isKeyboardOpen={isKeyboardOpen}
+        onAction={(action) => void handleAction(action)}
+        onUploadImageFile={(file) => editorRef.current?.uploadImageFile(file)}
+        onDismissKeyboard={() => editorRef.current?.blurEditor()}
+      />
+
+      {/* Bottom Typora Status Bar (Desktop always, Mobile only if Emacs minibuffer active) */}
+      {!isMobile || emacsStatus.minibufferMode !== 'none' ? (
+        <StatusBar
+          settings={settings}
+          stats={stats}
+          emacsStatus={emacsStatus}
+          onToggleSidebar={() => {
+            if (isMobile) setMobileSidebarOpen((v) => !v);
+            else toggleSidebar();
+          }}
+          onToggleSourceMode={toggleSourceMode}
+          onToggleFocusMode={toggleFocusMode}
+          onToggleTypewriterMode={toggleTypewriterMode}
+          onToggleEmacsMode={toggleEmacsMode}
+          onMinibufferChange={(value) => editorRef.current?.updateMinibuffer(value)}
+          onMinibufferSubmit={(value) => editorRef.current?.submitMinibuffer(value)}
+          onMinibufferCancel={() => editorRef.current?.cancelMinibuffer()}
+          onIsearchNext={() => editorRef.current?.isearchNext()}
+          onIsearchPrev={() => editorRef.current?.isearchPrev()}
+          onQueryReplaceConfirm={(action) =>
+            editorRef.current?.confirmQueryReplace(action)
+          }
+        />
+      ) : null}
+
+      {/* Modals & Palettes */}
+      <CommandPalette
+        open={paletteOpen}
+        commands={allCommands}
+        onClose={() => {
+          setPaletteOpen(false);
+          editorRef.current?.focusEditor();
+        }}
+        onExecute={handlePaletteExecute}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => {
+          setShortcutsOpen(false);
+          editorRef.current?.focusEditor();
+        }}
+      />
+
+      <TableInsertModal
+        open={tableModalOpen}
+        onClose={() => {
+          setTableModalOpen(false);
+          editorRef.current?.focusEditor();
+        }}
+        onInsert={(rows, cols) => editorRef.current?.insertTable(rows, cols)}
+      />
+
+      <ExportModal
+        open={exportModalOpen}
+        document={activeDoc}
+        activeTheme={settings.theme}
+        folders={allFolders}
+        allTags={allTags}
+        exportJobs={exportJobs}
+        onClose={() => {
+          setExportModalOpen(false);
+          editorRef.current?.focusEditor();
+        }}
+        onExportMarkdown={() => {
+          if (activeDoc) exportMarkdownFile(activeDoc.title, activeDoc.content);
+        }}
+        onExportHtml={(theme) => {
+          if (activeDoc) void exportHtmlFile(activeDoc.title, activeDoc.content, theme);
+        }}
+        onExportPptx={(theme) => handleExportPptx(theme)}
+        onExportSlidesHtml={(theme) => handleExportSlidesHtml(theme)}
+        onExportSlidesPdf={(theme) => handleExportSlidesPdf(theme)}
+        onPrintPdf={() => {
+          if (activeDoc) {
+            void printDocument(activeDoc.title, activeDoc.content, settings.theme);
+          }
+        }}
+        onCopyHtml={async (theme) => {
+          if (!activeDoc) return;
+          const html = await renderMarkdownToHtml(activeDoc.content, {
+            standalone: false,
+            theme,
+          });
+          await navigator.clipboard?.writeText(html);
+        }}
+        onEnqueueZipExport={enqueueWorkspaceExport}
+        onRefreshExportJobs={refreshExportJobs}
+        onImportZip={async (file) => {
+          const res = await importWorkspaceZip(file);
+          echoMessage(`Imported ${res.importedDocs} doc(s) from ZIP`);
+          return res;
+        }}
+      />
+
+      {activeDoc ? (
+        <VersionHistoryModal
+          isOpen={historyModalOpen}
+          onClose={() => {
+            setHistoryModalOpen(false);
+            editorRef.current?.focusEditor();
+          }}
+          docId={activeDoc.id}
+          docTitle={activeDoc.title}
+          currentContent={activeDoc.content}
+          onRestoreRevision={async (revKey) => {
+            await restoreRevision(activeDoc.id, revKey);
+            echoMessage('Restored revision from OSS');
+          }}
+          onRestoreGitCommit={async (sha) => {
+            await restoreGitCommit(activeDoc.id, sha);
+            echoMessage(`Restored Git commit ${sha.slice(0, 7)}`);
+          }}
+          trashedDocs={trashedDocs}
+          onRestoreTrashedDoc={async (id) => {
+            await restoreTrashedDoc(id);
+            echoMessage('Restored document from Trash');
+          }}
+          onCreateSnapshot={async () => {
+            await flushSave(true);
+            echoMessage(t('echo.savedSnapshot'));
+          }}
+        />
+      ) : null}
+
+      <UserManagementModal
+        open={accountModalOpen}
+        currentUser={currentUser}
+        onClose={() => {
+          setAccountModalOpen(false);
+          editorRef.current?.focusEditor();
+        }}
+        onUserUpdated={(updated) => setCurrentUser(updated)}
+        onLogout={handleLogout}
+      />
+
+      <PreferencesModal
+        open={preferencesOpen}
+        settings={settings}
+        initialTab={preferencesTab}
+        onClose={() => {
+          setPreferencesOpen(false);
+          editorRef.current?.focusEditor();
+        }}
+        onUpdateSettings={updateSettings}
+      />
+
+      {/* Global Custom Right-Click Context Menu */}
+      <ContextMenu
+        menu={contextMenu}
+        folders={allFolders}
+        sourceMode={settings.sourceMode}
+        presentationMode={presentationMode}
+        livePptOpen={livePptOpen}
+        focusMode={settings.focusMode}
+        typewriterMode={settings.typewriterMode}
+        onClose={() => setContextMenu(null)}
+        onAction={(action) => void handleAction(action)}
+        onAddNote={handleAddNote}
+        onSetOrderedListStart={(lineNumber, newStart) => {
+          editorRef.current?.setOrderedListStart(lineNumber, newStart);
+        }}
+        onClipboardAction={(op) => void editorRef.current?.performClipboard(op)}
+        onCreateDocInFolder={(folder) => {
+          createDocument(undefined, folder);
+          editorRef.current?.focusEditor();
+        }}
+        onRenameDoc={(docId) => {
+          if (!effectiveSidebarOpen) {
+            if (isMobile) setMobileSidebarOpen(true);
+            else toggleSidebar();
+          }
+          updateSettings({ sidebarTab: 'files' });
+          setExternalRenameDocId(docId);
+        }}
+        onDuplicateDoc={(docId) => duplicateDocument(docId)}
+        onDeleteDoc={(docId) => deleteDocument(docId)}
+        onDeleteDocs={(docIds) => {
+          const count = deleteDocuments(docIds);
+          setClearSelectionSeq((n) => n + 1);
+          if (count > 0) {
+            echoMessage(`Deleted ${count} document(s)`);
+          }
+        }}
+        onMoveDocToFolder={(docId, folder) => {
+          moveDocumentToFolder(docId, folder);
+          echoMessage(`Moved to ${folder}`);
+        }}
+        onMoveDocsToFolder={(docIds, folder) => {
+          const count = moveDocumentsToFolder(docIds, folder);
+          setClearSelectionSeq((n) => n + 1);
+          if (count > 0) {
+            echoMessage(`Moved ${count} document(s) to ${folder}`);
+          }
+        }}
+        onClearSelection={() => setClearSelectionSeq((n) => n + 1)}
+        onExportDocMarkdown={(docId) => {
+          const target = documents.find((d) => d.id === docId);
+          if (target) {
+            exportMarkdownFile(target.title, target.content);
+            echoMessage(`Exported ${target.title}`);
+          }
+        }}
+        onRenameFolder={(folder) => {
+          if (!effectiveSidebarOpen) {
+            if (isMobile) setMobileSidebarOpen(true);
+            else toggleSidebar();
+          }
+          updateSettings({ sidebarTab: 'files' });
+          setExternalRenameFolder(folder);
+        }}
+        onDeleteFolder={(folder) => {
+          void deleteFolder(folder);
+          echoMessage(`Deleted folder "${folder}"`);
+        }}
+        onOpenHistory={handleOpenHistory}
+      />
+    </div>
+    );
+  }
+
+  return (
+    <TooltipProvider delayDuration={350}>
+      {body}
+      <AppToaster theme={settings.theme} />
+    </TooltipProvider>
+  );
+}
+
+export default App;

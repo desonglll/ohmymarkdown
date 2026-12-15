@@ -1,0 +1,169 @@
+import { Facet, type EditorState } from '@codemirror/state';
+import type { TyporaTheme } from '@/types';
+
+export interface LivePreviewOptions {
+  /** Active Typora theme (used e.g. for Mermaid light/dark rendering) */
+  theme?: TyporaTheme;
+  /** Optional resolver for custom image URLs such as idb://... */
+  getImageUrl?: (src: string) => string | Promise<string | null> | null;
+  /** Optional handler when user Ctrl/Cmd+Clicks a link */
+  onOpenLink?: (url: string) => void;
+  /** Optional callback when clicking a TOC item or footnote */
+  onJumpToLine?: (line: number) => void;
+  /** Whether to show line numbers in code blocks */
+  showLineNumbersInCode?: boolean;
+  /** Filename / document title rendered as default read-only H1 at top of document */
+  documentTitle?: string;
+}
+
+export interface ResolvedLivePreviewOptions {
+  theme: TyporaTheme;
+  getImageUrl?: (src: string) => string | Promise<string | null> | null;
+  onOpenLink?: (url: string) => void;
+  onJumpToLine?: (line: number) => void;
+  showLineNumbersInCode: boolean;
+  documentTitle: string;
+}
+
+export const livePreviewOptionsFacet = Facet.define<
+  LivePreviewOptions,
+  ResolvedLivePreviewOptions
+>({
+  combine(values) {
+    let theme: TyporaTheme = 'github';
+    let getImageUrl: LivePreviewOptions['getImageUrl'];
+    let onOpenLink: LivePreviewOptions['onOpenLink'];
+    let onJumpToLine: LivePreviewOptions['onJumpToLine'];
+    let showLineNumbersInCode = false;
+    let documentTitle = '';
+
+    for (const v of values) {
+      if (v.theme !== undefined) theme = v.theme;
+      if (v.getImageUrl !== undefined) getImageUrl = v.getImageUrl;
+      if (v.onOpenLink !== undefined) onOpenLink = v.onOpenLink;
+      if (v.onJumpToLine !== undefined) onJumpToLine = v.onJumpToLine;
+      if (v.showLineNumbersInCode !== undefined) {
+        showLineNumbersInCode = v.showLineNumbersInCode;
+      }
+      if (v.documentTitle !== undefined) {
+        documentTitle = v.documentTitle;
+      }
+    }
+
+    return {
+      theme,
+      getImageUrl,
+      onOpenLink,
+      onJumpToLine,
+      showLineNumbersInCode,
+      documentTitle,
+    };
+  },
+});
+
+/**
+ * Returns true if any cursor or selection range intersects [from, to] (inclusive).
+ */
+export function selectionIntersectsRange(
+  state: EditorState,
+  from: number,
+  to: number
+): boolean {
+  for (const range of state.selection.ranges) {
+    if (range.from <= to && range.to >= from) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if any cursor or selection range touches any line in [startLine, endLine] (1-based).
+ */
+export function selectionIntersectsLines(
+  state: EditorState,
+  startLine: number,
+  endLine: number
+): boolean {
+  const doc = state.doc;
+  for (const range of state.selection.ranges) {
+    const selStart = doc.lineAt(range.from).number;
+    const selEnd = doc.lineAt(range.to).number;
+    if (selStart <= endLine && selEnd >= startLine) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true ONLY when a collapsed editing caret (`range.empty`) sits inside [from, to].
+ * Non-empty text selections (dragging to highlight, double/triple-click, Cmd+A) intentionally
+ * return false so selecting text never explodes Markdown/Math/List syntax or shifts font sizes.
+ */
+export function caretIntersectsRange(
+  state: EditorState,
+  from: number,
+  to: number
+): boolean {
+  for (const range of state.selection.ranges) {
+    if (range.empty && range.from >= from && range.from <= to) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if a collapsed caret touches [startLine, endLine], OR if a non-empty
+ * selection is strictly contained within [blockFrom, blockTo] (editing inside an already-open block).
+ * Dragging across a document or pressing Cmd+A returns false so block widgets stay cleanly rendered.
+ */
+export function caretOrInnerSelectionIntersectsBlock(
+  state: EditorState,
+  startLine: number,
+  endLine: number,
+  blockFrom: number,
+  blockTo: number
+): boolean {
+  const doc = state.doc;
+  for (const range of state.selection.ranges) {
+    if (range.empty) {
+      const ln = doc.lineAt(range.from).number;
+      if (ln >= startLine && ln <= endLine) return true;
+    } else if (range.from >= blockFrom && range.to <= blockTo) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns the set of 1-based line numbers containing a collapsed editing caret (`range.empty`).
+ */
+export function getCaretLineNumbers(state: EditorState): Set<number> {
+  const lines = new Set<number>();
+  const doc = state.doc;
+  for (const range of state.selection.ranges) {
+    if (range.empty) {
+      lines.add(doc.lineAt(range.from).number);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Returns the set of 1-based line numbers currently touched by any selection range.
+ */
+export function getActiveLineNumbers(state: EditorState): Set<number> {
+  const active = new Set<number>();
+  const doc = state.doc;
+  for (const range of state.selection.ranges) {
+    const startLine = doc.lineAt(range.from).number;
+    const endLine = doc.lineAt(range.to).number;
+    for (let ln = startLine; ln <= endLine; ln++) {
+      active.add(ln);
+    }
+  }
+  return active;
+}

@@ -1,0 +1,652 @@
+/* ==========================================================================
+   TypoMark — Application Chrome, Scrollbars, Sidebar, Menus, Minibuffer
+   & Standalone HTML Export Prose Stylesheet
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Base Reset (Layered to play cleanly with Tailwind CSS v4 utilities)
+   -------------------------------------------------------------------------- */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: var(--app-height, 100dvh);
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  ::selection {
+    background-color: var(--selection-bg);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. Theme-Matched Minimal Scrollbars
+   -------------------------------------------------------------------------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   3. Top Menu Bar (Typora Minimal 34px Chrome) & Dropdown Menus
+   -------------------------------------------------------------------------- */
+.typomark-menubar {
+  height: 38px;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  background-color: var(--menu-bg-color);
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-color);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Inter", sans-serif;
+  font-size: 12.5px;
+  user-select: none;
+  z-index: 40;
+}
+
+.typomark-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  color: var(--text-color);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 12.5px;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.typomark-menu-trigger:hover,
+.typomark-menu-trigger[aria-expanded="true"],
+.typomark-menu-trigger.is-open {
+  background-color: var(--hover-bg);
+}
+
+.typomark-menu-dropdown {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  min-width: 236px;
+  padding: 5px;
+  background-color: var(--panel-bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  z-index: 60;
+  animation: typomark-pop-in 0.11s ease-out;
+}
+
+.typomark-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.typomark-menu-item:hover:not(:disabled) {
+  background-color: var(--active-item-bg);
+  color: var(--heading-color);
+}
+
+.typomark-menu-item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.typomark-menu-shortcut {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-text-color);
+  white-space: nowrap;
+}
+
+.typomark-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--subtle-border-color);
+}
+
+/* --------------------------------------------------------------------------
+   4. Left Sidebar (Files & Outline) + Resize Handle
+   -------------------------------------------------------------------------- */
+.typomark-sidebar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: var(--side-bar-bg-color);
+  border-right: 1px solid var(--border-color);
+  color: var(--text-color);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  font-size: 13px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.typomark-sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 30;
+  transition: background-color 0.15s ease;
+}
+
+.typomark-sidebar-resize-handle:hover,
+.typomark-sidebar-resize-handle.is-resizing {
+  background-color: var(--accent-color);
+  opacity: 0.45;
+}
+
+.typomark-outline-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 5px 10px;
+  border: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.typomark-outline-item:hover {
+  background-color: var(--hover-bg);
+}
+
+.typomark-outline-item.is-active {
+  background-color: var(--active-item-bg);
+  border-left-color: var(--accent-color);
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+.typomark-file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 1px 6px;
+  border-radius: 5px;
+  color: var(--text-color);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.typomark-file-item:hover {
+  background-color: var(--hover-bg);
+}
+
+.typomark-file-item.is-active {
+  background-color: var(--active-item-bg);
+  color: var(--heading-color);
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   5. Bottom Status Bar (28px Unobtrusive Chrome) & Emacs Minibuffer
+   -------------------------------------------------------------------------- */
+.typomark-statusbar {
+  height: 28px;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+  background-color: var(--status-bg-color);
+  border-top: 1px solid var(--border-color);
+  color: var(--muted-text-color);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  font-size: 11.5px;
+  user-select: none;
+  z-index: 35;
+}
+
+.typomark-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-text-color);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.typomark-status-btn:hover {
+  background-color: var(--hover-bg);
+  color: var(--text-color);
+}
+
+.typomark-status-btn.is-active {
+  background-color: var(--active-item-bg);
+  color: var(--accent-color);
+  font-weight: 600;
+}
+
+/* Emacs Minibuffer & Echo Area */
+.typomark-minibuffer {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background-color: var(--panel-bg-color);
+  border-top: 1px solid var(--accent-color);
+  color: var(--text-color);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
+  animation: typomark-slide-up 0.12s ease-out;
+}
+
+.typomark-minibuffer-prompt {
+  color: var(--accent-color);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.typomark-minibuffer-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-color);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.typomark-minibuffer-info {
+  font-size: 11.5px;
+  color: var(--muted-text-color);
+  white-space: nowrap;
+}
+
+.typomark-emacs-chord {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--active-item-bg);
+  color: var(--accent-color);
+}
+
+/* --------------------------------------------------------------------------
+   6. Modals & M-x Command Palette Glass / Elevated Animations
+   -------------------------------------------------------------------------- */
+.typomark-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: min(14vh, 110px);
+  z-index: 100;
+  animation: typomark-fade-in 0.14s ease-out;
+}
+
+.typomark-modal-panel,
+.typomark-palette-panel {
+  width: min(600px, calc(100vw - 28px));
+  max-height: 76vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--panel-bg-color);
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: typomark-scale-in 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes typomark-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes typomark-scale-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes typomark-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes typomark-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   7. Standalone Export Prose Styling (.typomark-export-body)
+   -------------------------------------------------------------------------- */
+.typomark-export-body {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 40px 56px 96px;
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.72;
+  word-wrap: break-word;
+}
+
+.typomark-export-body h1,
+.typomark-export-body h2,
+.typomark-export-body h3,
+.typomark-export-body h4,
+.typomark-export-body h5,
+.typomark-export-body h6 {
+  font-family: var(--font-heading);
+  color: var(--heading-color);
+  font-weight: 700;
+  margin-top: 1.4em;
+  margin-bottom: 0.6em;
+  line-height: 1.35;
+}
+
+.typomark-export-body h1 {
+  font-size: 2.1em;
+  padding-bottom: 0.28em;
+  border-bottom: var(--h1-border);
+}
+
+.typomark-export-body h2 {
+  font-size: 1.65em;
+  padding-bottom: 0.24em;
+  border-bottom: var(--h2-border);
+}
+
+.typomark-export-body h3 {
+  font-size: 1.35em;
+  font-weight: 600;
+}
+
+.typomark-export-body h4 {
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.typomark-export-body h5 {
+  font-size: 1.02em;
+  font-weight: 600;
+}
+
+.typomark-export-body h6 {
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--muted-text-color);
+}
+
+.typomark-export-body p {
+  margin: 0.8em 0;
+}
+
+.typomark-export-body a {
+  color: var(--link-color);
+  text-decoration: none;
+}
+
+.typomark-export-body a:hover {
+  text-decoration: underline;
+}
+
+.typomark-export-body blockquote {
+  margin: 1em 0;
+  padding: 0.35em 1em;
+  border-left: 4px solid var(--blockquote-border);
+  color: var(--blockquote-color);
+  background-color: var(--blockquote-bg);
+}
+
+.typomark-export-body :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background-color: var(--inline-code-bg);
+  color: var(--inline-code-color);
+  padding: 0.12em 0.36em;
+  border-radius: 4px;
+  border: 1px solid var(--subtle-border-color);
+}
+
+.typomark-export-body pre {
+  margin: 1.1em 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.89em;
+  line-height: 1.58;
+}
+
+.typomark-export-body pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+}
+
+.typomark-export-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.2em 0;
+  font-size: 0.94em;
+}
+
+.typomark-export-body th,
+.typomark-export-body td {
+  border: 1px solid var(--table-border);
+  padding: 7px 13px;
+  text-align: left;
+}
+
+.typomark-export-body th {
+  background-color: var(--table-header-bg);
+  color: var(--heading-color);
+  font-weight: 600;
+}
+
+.typomark-export-body tbody tr:nth-child(even) {
+  background-color: var(--table-stripe-bg);
+}
+
+.typomark-export-body ul,
+.typomark-export-body ol {
+  margin: 0.75em 0;
+  padding-left: 1.8em;
+}
+
+.typomark-export-body li {
+  margin: 0.25em 0;
+}
+
+.typomark-export-body hr {
+  border: none;
+  border-top: 1px solid var(--border-color);
+  margin: 1.8em 0;
+}
+
+.typomark-export-body img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 1em auto;
+  border-radius: 6px;
+}
+
+.typomark-export-body mark {
+  background-color: var(--highlight-bg);
+  color: var(--highlight-color);
+  padding: 0.06em 0.25em;
+  border-radius: 3px;
+}
+
+.typomark-export-body kbd {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  padding: 0.15em 0.45em;
+  background-color: var(--kbd-bg);
+  border: 1px solid var(--kbd-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+/* --------------------------------------------------------------------------
+   10. Mobile & Touch UI Helpers, Animations & Safe-Area Ergonomics
+   -------------------------------------------------------------------------- */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes typomark-drawer-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes typomark-sheet-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.typomark-drawer-in {
+  animation: typomark-drawer-slide 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.typomark-sheet-up {
+  animation: typomark-sheet-slide-up 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.typomark-mobile-toolbar {
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  /* Prevent iOS Safari zoom-on-focus for modal/form inputs without disturbing inline CM6 widgets */
+  input[type="text"]:not(.cm-md-table-cell-input):not(.cm-md-code-lang-input),
+  input[type="password"],
+  input[type="search"],
+  input[type="number"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

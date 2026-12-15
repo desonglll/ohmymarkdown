@@ -1,0 +1,1696 @@
+import { create } from 'zustand';
+import type {
+  EditorSettings,
+  ExportJobInfo,
+  MarkdownDocument,
+  TyporaTheme,
+} from '../types';
+import { createStarterDocuments, STARTER_WELCOME_ID } from '../data';
+import {
+  clearAllDocumentsFromDb,
+  deleteDocumentFromDb,
+  loadAllBaseSnapshots,
+  loadAllDocuments,
+  loadBaseSnapshot,
+  loadOutboxEntries,
+  putOutboxEntry,
+  removeOutboxEntry,
+  saveBaseSnapshot,
+  saveDocumentToDb,
+  saveImageBlob,
+} from './db';
+import {
+  cloudSync,
+  type CloudSyncStatus,
+  type RemoteDocPayload,
+} from './cloudSync';
+import { applyTypographyToDocument } from '../utils/fontManager';
+import {
+  ensureStandardFrontmatter,
+  extractFrontmatter,
+  formatYamlDate,
+  syncFrontmatterUpdatedTime,
+  upsertFrontmatter,
+} from '../editor/frontmatter/frontmatterManager';
+
+const SETTINGS_STORAGE_KEY = 'typomark-settings';
+const ACTIVE_DOC_STORAGE_KEY = 'typomark-active-doc-id';
+const AUTOSAVE_DEBOUNCE_MS = 350;
+const CLOUD_SYNC_DEBOUNCE_MS = 650;
+
+export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  theme: 'github',
+  sourceMode: false,
+  focusMode: false,
+  typewriterMode: false,
+  emacsMode: true,
+  sidebarOpen: true,
+  sidebarTab: 'files',
+  sidebarWidth: 260,
+  outlineOpen: true,
+  fontSize: 16,
+  lineHeight: 1.65,
+  maxEditorWidth: 860,
+  showLineNumbersInCode: false,
+  autoPairMarkdown: true,
+  wordWrap: true,
+  paragraphFirstLineIndent: false,
+  formatResetOrderedLists: false,
+  fontCdnSource: 'mirror',
+  cjkFont: 'system',
+  latinFont: 'system',
+  monoFont: 'system',
+  customFontCssUrl: '',
+  customFontFamily: '',
+};
+
+export interface TrashedDocInfo {
+  id: string;
+  title: string;
+  folder: string;
+  deletedAt?: number | null;
+}
+
+function applyThemeToDocument(theme: TyporaTheme): void {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.dataset.theme = theme;
+  }
+}
+
+function loadPersistedSettings(): EditorSettings {
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_EDITOR_SETTINGS };
+  }
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) {
+      applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
+      return { ...DEFAULT_EDITOR_SETTINGS };
+    }
+    const parsed = JSON.parse(raw) as Partial<EditorSettings>;
+    const merged: EditorSettings = {
+      ...DEFAULT_EDITOR_SETTINGS,
+      ...parsed,
+      sidebarWidth: Math.min(
+        460,
+        Math.max(180, Number(parsed.sidebarWidth ?? DEFAULT_EDITOR_SETTINGS.sidebarWidth))
+      ),
+    };
+    applyThemeToDocument(merged.theme);
+    applyTypographyToDocument(merged);
+    return merged;
+  } catch {
+    applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
+    applyTypographyToDocument(DEFAULT_EDITOR_SETTINGS);
+    return { ...DEFAULT_EDITOR_SETTINGS };
+  }
+}
+
+function persistSettings(settings: EditorSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore quota or privacy errors
+  }
+}
+
+function loadPersistedActiveDocId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(ACTIVE_DOC_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function persistActiveDocId(id: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ACTIVE_DOC_STORAGE_KEY, id);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function generateDocumentId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `doc-${crypto.randomUUID()}`;
+  }
+  return `doc-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function normalizeTagsClient(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().replace(/^#+/, '').trim().slice(0, 32);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+function remoteToLocal(remote: RemoteDocPayload): MarkdownDocument {
+  return {
+    id: remote.id,
+    title: remote.title,
+    folder: remote.folder || 'Notes',
+    tags: normalizeTagsClient(remote.tags),
+    content: remote.content,
+    createdAt: remote.createdAt,
+    updatedAt: remote.updatedAt,
+  };
+}
+
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSaveDoc: MarkdownDocument | null = null;
+let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingCloudDoc: MarkdownDocument | null = null;
+let disconnectEvents: (() => void) | null = null;
+const dirtyCloudIds = new Set<string>();
+
+export interface ImportedDocumentInput {
+  title: string;
+  folder?: string;
+  content: string;
+  localFileName?: string;
+}
+
+export interface WorkspaceState {
+  documents: MarkdownDocument[];
+  folders: string[];
+  exportJobs: ExportJobInfo[];
+  activeDocId: string;
+  initialized: boolean;
+  settings: EditorSettings;
+  isDirty: boolean;
+  lastSavedAt: number | null;
+  syncStatus: CloudSyncStatus;
+  docVersions: Record<string, number>;
+  trashedDocs: TrashedDocInfo[];
+  /** Incremented when a remote SSE update or version restore modifies active doc */
+  remoteUpdateSeq: number;
+
+  initWorkspace: (ownerUserId?: string) => Promise<void>;
+  resetWorkspace: () => Promise<void>;
+  setActiveDoc: (id: string) => void;
+  updateActiveDocContent: (content: string) => void;
+  applyProgrammaticContent: (
+    id: string,
+    content: string,
+    patch?: { title?: string; tags?: string[] }
+  ) => void;
+  flushSave: (forceRevision?: boolean) => Promise<void>;
+  flushBeforeUnload: () => void;
+  createDocument: (title?: string, folder?: string, content?: string, tags?: string[]) => MarkdownDocument;
+  renameDocument: (id: string, newTitle: string) => void;
+  moveDocumentToFolder: (id: string, folder: string) => void;
+  moveDocumentsToFolder: (ids: string[], folder: string) => number;
+  setDocumentTags: (id: string, tags: string[]) => void;
+  createFolder: (name: string) => Promise<void>;
+  renameFolder: (from: string, to: string) => Promise<void>;
+  deleteFolder: (name: string) => Promise<void>;
+  deleteDocument: (id: string) => void;
+  deleteDocuments: (ids: string[]) => number;
+  duplicateDocument: (id: string) => MarkdownDocument | null;
+  importDocuments: (docs: ImportedDocumentInput[]) => MarkdownDocument[];
+  enqueueWorkspaceExport: (opts?: {
+    format?: 'markdown' | 'git';
+    scope?: 'all' | 'folder' | 'tag';
+    folder?: string;
+    tag?: string;
+    includeAssets?: boolean;
+  }) => Promise<ExportJobInfo>;
+  refreshExportJobs: () => Promise<void>;
+  importWorkspaceZip: (file: File) => Promise<{
+    importedDocs: number;
+    importedFolders: number;
+    importedAssets: number;
+  }>;
+  updateSettings: (partial: Partial<EditorSettings>) => void;
+  setTheme: (theme: TyporaTheme) => void;
+  toggleSourceMode: () => void;
+  toggleFocusMode: () => void;
+  toggleTypewriterMode: () => void;
+  toggleEmacsMode: () => void;
+  toggleSidebar: () => void;
+  toggleOutline: () => void;
+  resetStarterDocs: () => Promise<void>;
+  refreshTrashedDocs: () => Promise<void>;
+  restoreRevision: (docId: string, revKey: string) => Promise<void>;
+  restoreGitCommit: (docId: string, sha: string) => Promise<void>;
+  restoreTrashedDoc: (id: string) => Promise<void>;
+  resolveConflict: (choice: 'keep-mine' | 'load-server') => Promise<void>;
+  uploadImageAsset: (file: File | Blob, filename?: string) => Promise<string>;
+  flushOfflineOutbox: () => Promise<void>;
+  pendingOfflineCount: number;
+}
+
+const initialSettings = loadPersistedSettings();
+
+const INITIAL_SYNC_STATUS: CloudSyncStatus = {
+  state: 'idle',
+  onlinePeers: 1,
+  lastSyncedAt: null,
+  storageBackend: 'offline',
+  conflictDoc: null,
+};
+
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
+  const markDocOfflineDirty = async (
+    doc: MarkdownDocument,
+    op: 'upsert' | 'delete' = 'upsert'
+  ): Promise<void> => {
+    dirtyCloudIds.add(doc.id);
+    const snap = await loadBaseSnapshot(doc.id);
+    await putOutboxEntry({
+      docId: doc.id,
+      op,
+      baseVersion: get().docVersions[doc.id] ?? snap?.version,
+      baseContent: snap?.content,
+      queuedAt: Date.now(),
+    });
+    const entries = await loadOutboxEntries();
+    set({ pendingOfflineCount: entries.length });
+  };
+
+  const pushDocToCloud = async (
+    doc: MarkdownDocument,
+    forceRevision = false
+  ): Promise<void> => {
+    const { docVersions, syncStatus } = get();
+    if (
+      (typeof navigator !== 'undefined' && !navigator.onLine) ||
+      (syncStatus.storageBackend === 'offline' && typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
+      await markDocOfflineDirty(doc, 'upsert');
+      set((s) => ({
+        syncStatus: { ...s.syncStatus, state: 'offline' },
+      }));
+      return;
+    }
+
+    set((s) => ({
+      syncStatus: { ...s.syncStatus, state: 'syncing', error: undefined },
+    }));
+
+    const outboxEntries = await loadOutboxEntries();
+    const outboxForDoc = outboxEntries.find((e) => e.docId === doc.id);
+    const baseSnap = await loadBaseSnapshot(doc.id);
+    const baseVersion = outboxForDoc?.baseVersion ?? docVersions[doc.id] ?? baseSnap?.version;
+    const baseContent = outboxForDoc?.baseContent ?? baseSnap?.content;
+
+    const result = await cloudSync.saveDoc(
+      {
+        id: doc.id,
+        title: doc.title,
+        folder: doc.folder,
+        tags: doc.tags ?? [],
+        content: doc.content,
+      },
+      baseVersion,
+      forceRevision,
+      baseContent
+    );
+
+    if (result.ok) {
+      dirtyCloudIds.delete(doc.id);
+      await removeOutboxEntry(doc.id);
+      const remainingOutbox = await loadOutboxEntries();
+
+      const syncedDoc = remoteToLocal(result.doc);
+      await saveBaseSnapshot({
+        docId: syncedDoc.id,
+        version: result.doc.version,
+        content: syncedDoc.content,
+        syncedAt: Date.now(),
+      });
+
+      if (result.autoMerged) {
+        await saveDocumentToDb(syncedDoc);
+      }
+
+      const nextVersions = { ...get().docVersions, [doc.id]: result.doc.version };
+      set((s) => ({
+        documents: result.autoMerged
+          ? s.documents.map((d) => (d.id === syncedDoc.id ? syncedDoc : d))
+          : s.documents,
+        remoteUpdateSeq:
+          result.autoMerged && s.activeDocId === syncedDoc.id
+            ? s.remoteUpdateSeq + 1
+            : s.remoteUpdateSeq,
+        docVersions: nextVersions,
+        pendingOfflineCount: remainingOutbox.length,
+        isDirty: pendingCloudDoc !== null || pendingSaveDoc !== null,
+        lastSavedAt: Date.now(),
+        syncStatus: {
+          ...s.syncStatus,
+          state: 'synced',
+          lastSyncedAt: Date.now(),
+          conflictDoc:
+            s.syncStatus.conflictDoc?.id === doc.id ? null : s.syncStatus.conflictDoc,
+          error: undefined,
+        },
+      }));
+      return;
+    }
+
+    if (result.conflict) {
+      set((s) => ({
+        syncStatus: {
+          ...s.syncStatus,
+          state: 'conflict',
+          conflictDoc: {
+            id: result.serverDoc.id,
+            serverContent: result.serverDoc.content,
+            serverVersion: result.serverDoc.version,
+            serverTitle: result.serverDoc.title,
+          },
+          error: 'Document was edited on another device',
+        },
+      }));
+      return;
+    }
+
+    await markDocOfflineDirty(doc, 'upsert');
+    set((s) => ({
+      syncStatus: {
+        ...s.syncStatus,
+        state: result.offline ? 'offline' : 'error',
+        error: result.error,
+      },
+    }));
+  };
+
+  const flushDirtyOfflineDocs = async (): Promise<void> => {
+    const outbox = await loadOutboxEntries();
+    for (const entry of outbox) {
+      dirtyCloudIds.add(entry.docId);
+    }
+    if (dirtyCloudIds.size === 0) {
+      set({ pendingOfflineCount: 0 });
+      return;
+    }
+    const ids = Array.from(dirtyCloudIds);
+    for (const id of ids) {
+      const entry = outbox.find((e) => e.docId === id);
+      if (entry?.op === 'delete') {
+        try {
+          await cloudSync.deleteDoc(id);
+          dirtyCloudIds.delete(id);
+          await removeOutboxEntry(id);
+        } catch {
+          // Retry on next reconnect
+        }
+        continue;
+      }
+      const doc = get().documents.find((d) => d.id === id);
+      if (doc) {
+        await pushDocToCloud(doc, false);
+      } else {
+        dirtyCloudIds.delete(id);
+        await removeOutboxEntry(id);
+      }
+    }
+    const remaining = await loadOutboxEntries();
+    set({ pendingOfflineCount: remaining.length });
+  };
+
+  const scheduleSaves = (doc: MarkdownDocument): void => {
+    // 1. Local IndexedDB offline safety net (fast 350ms)
+    pendingSaveDoc = doc;
+    if (autoSaveTimer !== null) clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      const target = pendingSaveDoc;
+      autoSaveTimer = null;
+      pendingSaveDoc = null;
+      if (!target) return;
+      void saveDocumentToDb(target).then(() => {
+        if (!pendingSaveDoc && !pendingCloudDoc) {
+          set({ lastSavedAt: Date.now() });
+        }
+      });
+    }, AUTOSAVE_DEBOUNCE_MS);
+
+    // 2. Cloud OSS sync (debounced 650ms)
+    pendingCloudDoc = doc;
+    if (cloudSyncTimer !== null) clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => {
+      const target = pendingCloudDoc;
+      cloudSyncTimer = null;
+      pendingCloudDoc = null;
+      if (!target) return;
+      void pushDocToCloud(target, false);
+    }, CLOUD_SYNC_DEBOUNCE_MS);
+  };
+
+  const connectRealtimeEvents = (): void => {
+    if (disconnectEvents) {
+      disconnectEvents();
+      disconnectEvents = null;
+    }
+
+    disconnectEvents = cloudSync.connectEvents({
+      onConnectionChange: (connected) => {
+        set((s) => ({
+          syncStatus: {
+            ...s.syncStatus,
+            state: connected
+              ? s.syncStatus.state === 'conflict'
+                ? 'conflict'
+                : 'synced'
+              : 'offline',
+          },
+        }));
+        if (connected) {
+          void flushDirtyOfflineDocs();
+        }
+      },
+      onPresence: (payload) => {
+        set((s) => ({
+          syncStatus: {
+            ...s.syncStatus,
+            onlinePeers: Math.max(1, payload.onlineCount),
+          },
+        }));
+      },
+      onDocCreated: (remote) => {
+        const localDoc = remoteToLocal(remote);
+        void saveDocumentToDb(localDoc);
+        set((s) => {
+          const exists = s.documents.some((d) => d.id === localDoc.id);
+          const nextDocs = exists
+            ? s.documents.map((d) => (d.id === localDoc.id ? localDoc : d))
+            : [localDoc, ...s.documents];
+          return {
+            documents: nextDocs,
+            docVersions: { ...s.docVersions, [remote.id]: remote.version },
+          };
+        });
+      },
+      onDocUpdated: (remote) => {
+        const { activeDocId, documents, docVersions } = get();
+        const existing = documents.find((d) => d.id === remote.id);
+        const localDoc = remoteToLocal(remote);
+
+        // If user currently has unsaved local edits on this exact doc, preserve safety!
+        const hasPendingLocal =
+          (pendingCloudDoc?.id === remote.id || dirtyCloudIds.has(remote.id)) &&
+          existing &&
+          existing.content !== remote.content;
+
+        if (hasPendingLocal) {
+          set((s) => ({
+            syncStatus: {
+              ...s.syncStatus,
+              state: 'conflict',
+              conflictDoc: {
+                id: remote.id,
+                serverContent: remote.content,
+                serverVersion: remote.version,
+                serverTitle: remote.title,
+              },
+            },
+          }));
+          return;
+        }
+
+        void saveDocumentToDb(localDoc);
+        const nextDocs = existing
+          ? documents.map((d) => (d.id === localDoc.id ? localDoc : d))
+          : [localDoc, ...documents];
+
+        set((s) => ({
+          documents: nextDocs,
+          docVersions: { ...docVersions, [remote.id]: remote.version },
+          remoteUpdateSeq:
+            activeDocId === remote.id ? s.remoteUpdateSeq + 1 : s.remoteUpdateSeq,
+          syncStatus: {
+            ...s.syncStatus,
+            lastSyncedAt: Date.now(),
+          },
+        }));
+      },
+      onDocDeleted: ({ id, deletedAt }) => {
+        const { documents, activeDocId } = get();
+        const removed = documents.find((d) => d.id === id);
+        if (!removed) return;
+
+        void deleteDocumentFromDb(id);
+        const remaining = documents.filter((d) => d.id !== id);
+        const nextActiveId =
+          activeDocId === id ? remaining[0]?.id ?? '' : activeDocId;
+        if (nextActiveId) persistActiveDocId(nextActiveId);
+
+        set((s) => ({
+          documents: remaining,
+          activeDocId: nextActiveId,
+          trashedDocs: [
+            { id: removed.id, title: removed.title, folder: removed.folder, deletedAt },
+            ...s.trashedDocs.filter((t) => t.id !== id),
+          ],
+        }));
+      },
+      onDocRestored: (remote) => {
+        const localDoc = remoteToLocal(remote);
+        void saveDocumentToDb(localDoc);
+        set((s) => ({
+          documents: [localDoc, ...s.documents.filter((d) => d.id !== localDoc.id)],
+          docVersions: { ...s.docVersions, [remote.id]: remote.version },
+          trashedDocs: s.trashedDocs.filter((t) => t.id !== remote.id),
+        }));
+      },
+      onFoldersUpdated: (folders) => {
+        set({ folders });
+      },
+      onExportUpdated: (job) => {
+        set((s) => {
+          const exists = s.exportJobs.some((j) => j.id === job.id);
+          const next = exists
+            ? s.exportJobs.map((j) => (j.id === job.id ? job : j))
+            : [job, ...s.exportJobs];
+          return { exportJobs: next.slice(0, 20) };
+        });
+      },
+    });
+  };
+
+  return {
+    documents: [],
+    folders: [],
+    exportJobs: [],
+    activeDocId: '',
+    initialized: false,
+    settings: initialSettings,
+    isDirty: false,
+    lastSavedAt: null,
+    syncStatus: INITIAL_SYNC_STATUS,
+    docVersions: {},
+    trashedDocs: [],
+    remoteUpdateSeq: 0,
+    pendingOfflineCount: 0,
+
+    initWorkspace: async (ownerUserId?: string) => {
+      if (get().initialized) return;
+
+      applyThemeToDocument(get().settings.theme);
+
+      // Ensure different users on the same browser never see another user's cached local docs
+      const OWNER_KEY = 'typomark-cache-owner';
+      if (ownerUserId && typeof window !== 'undefined') {
+        try {
+          const prevOwner = window.localStorage.getItem(OWNER_KEY);
+          if (prevOwner && prevOwner !== ownerUserId) {
+            await clearAllDocumentsFromDb();
+          }
+          window.localStorage.setItem(OWNER_KEY, ownerUserId);
+        } catch {
+          // Ignore storage issues
+        }
+      }
+
+      // Step 1: Instant local hydration from IndexedDB (works 100% offline!)
+      const [rawLocalDocs, persistedOutbox, baseSnapshotsMap] = await Promise.all([
+        loadAllDocuments(),
+        loadOutboxEntries(),
+        loadAllBaseSnapshots(),
+      ]);
+      const outboxById = new Map(persistedOutbox.map((e) => [e.docId, e]));
+      for (const entry of persistedOutbox) {
+        dirtyCloudIds.add(entry.docId);
+      }
+
+      let localDocs = rawLocalDocs.map((d) => ({
+        ...d,
+        tags: normalizeTagsClient(d.tags),
+      }));
+      if (localDocs.length === 0) {
+        localDocs = createStarterDocuments();
+        await Promise.all(localDocs.map((d) => saveDocumentToDb(d)));
+      }
+
+      const initialVersions: Record<string, number> = {};
+      for (const [docId, snap] of Object.entries(baseSnapshotsMap)) {
+        initialVersions[docId] = snap.version;
+      }
+
+      const savedActiveId = loadPersistedActiveDocId();
+      const initialActiveId =
+        (savedActiveId && localDocs.some((d) => d.id === savedActiveId) && savedActiveId) ||
+        (localDocs.some((d) => d.id === STARTER_WELCOME_ID)
+          ? STARTER_WELCOME_ID
+          : localDocs[0]?.id ?? '');
+
+      if (initialActiveId) {
+        persistActiveDocId(initialActiveId);
+      }
+
+      set({
+        documents: localDocs,
+        docVersions: initialVersions,
+        pendingOfflineCount: persistedOutbox.length,
+        activeDocId: initialActiveId,
+        initialized: true,
+        isDirty: false,
+        lastSavedAt: Date.now(),
+      });
+
+      // Step 2: Connect to Server + Aliyun OSS backend
+      try {
+        const health = await cloudSync.checkHealth();
+        if (!health.ok) {
+          set((s) => ({
+            syncStatus: {
+              ...s.syncStatus,
+              state: 'offline',
+              storageBackend: 'offline',
+            },
+          }));
+          return;
+        }
+
+        set((s) => ({
+          syncStatus: {
+            ...s.syncStatus,
+            state: 'syncing',
+            storageBackend: health.storage,
+          },
+        }));
+
+        const { docs: remoteMetaList, folders: remoteFolders } = await cloudSync.listDocs(true);
+        if (Array.isArray(remoteFolders)) {
+          set({ folders: remoteFolders });
+        }
+        const activeMetas = remoteMetaList.filter((m) => !m.deletedAt);
+        const trashMetas: TrashedDocInfo[] = remoteMetaList
+          .filter((m) => Boolean(m.deletedAt))
+          .map((m) => ({
+            id: m.id,
+            title: m.title,
+            folder: m.folder || 'Notes',
+            deletedAt: m.deletedAt,
+          }));
+
+        if (activeMetas.length === 0) {
+          // Fresh cloud workspace: seed current starter/local docs into OSS!
+          const versions: Record<string, number> = {};
+          for (const doc of get().documents) {
+            try {
+              const created = await cloudSync.createDoc({
+                id: doc.id,
+                title: doc.title,
+                folder: doc.folder,
+                tags: doc.tags ?? [],
+                content: doc.content,
+              });
+              versions[created.id] = created.version;
+            } catch {
+              dirtyCloudIds.add(doc.id);
+            }
+          }
+          set((s) => ({
+            docVersions: versions,
+            trashedDocs: trashMetas,
+            syncStatus: {
+              ...s.syncStatus,
+              state: 'synced',
+              lastSyncedAt: Date.now(),
+              storageBackend: health.storage,
+            },
+          }));
+        } else {
+          // Hydrate all active docs from OSS
+          const fetched = await Promise.all(
+            activeMetas.map(async (m) => {
+              try {
+                return await cloudSync.getDoc(m.id);
+              } catch {
+                return null;
+              }
+            })
+          );
+
+          const remoteDocs: MarkdownDocument[] = [];
+          const versions: Record<string, number> = {};
+          const localById = new Map(localDocs.map((d) => [d.id, d]));
+
+          for (const item of fetched) {
+            if (!item) continue;
+            const outboxEntry = outboxById.get(item.id);
+            if (outboxEntry?.op === 'delete') {
+              continue;
+            }
+            if (outboxEntry?.op === 'upsert' && localById.has(item.id)) {
+              remoteDocs.push(localById.get(item.id)!);
+              versions[item.id] = outboxEntry.baseVersion ?? item.version;
+              continue;
+            }
+            const local = remoteToLocal(item);
+            remoteDocs.push(local);
+            versions[item.id] = item.version;
+            void saveDocumentToDb(local);
+            void saveBaseSnapshot({
+              docId: item.id,
+              version: item.version,
+              content: item.content,
+              syncedAt: Date.now(),
+            });
+          }
+
+          for (const [docId, entry] of outboxById.entries()) {
+            if (entry.op === 'upsert' && !remoteDocs.some((d) => d.id === docId)) {
+              const localNew = localById.get(docId);
+              if (localNew) {
+                remoteDocs.unshift(localNew);
+              }
+            }
+          }
+
+          if (remoteDocs.length > 0) {
+            remoteDocs.sort((a, b) => b.updatedAt - a.updatedAt);
+            const currentActive = get().activeDocId;
+            const resolvedActive =
+              (remoteDocs.some((d) => d.id === currentActive) && currentActive) ||
+              (remoteDocs.some((d) => d.id === STARTER_WELCOME_ID)
+                ? STARTER_WELCOME_ID
+                : remoteDocs[0].id);
+
+            persistActiveDocId(resolvedActive);
+            set((s) => ({
+              documents: remoteDocs,
+              activeDocId: resolvedActive,
+              docVersions: versions,
+              trashedDocs: trashMetas,
+              remoteUpdateSeq: s.remoteUpdateSeq + 1,
+              syncStatus: {
+                ...s.syncStatus,
+                state: 'synced',
+                lastSyncedAt: Date.now(),
+                storageBackend: health.storage,
+              },
+            }));
+          }
+        }
+
+        // Step 3: Subscribe to real-time SSE events (Notion-like live sync) & replay offline outbox
+        connectRealtimeEvents();
+        if (dirtyCloudIds.size > 0) {
+          void flushDirtyOfflineDocs();
+        }
+      } catch {
+        set((s) => ({
+          syncStatus: {
+            ...s.syncStatus,
+            state: 'offline',
+            storageBackend: 'offline',
+          },
+        }));
+      }
+    },
+
+    setActiveDoc: (id: string) => {
+      const { documents, activeDocId } = get();
+      if (id === activeDocId) return;
+      if (!documents.some((d) => d.id === id)) return;
+
+      // Flush pending local & cloud saves before switching
+      if (pendingSaveDoc) {
+        const toFlush = pendingSaveDoc;
+        if (autoSaveTimer !== null) {
+          clearTimeout(autoSaveTimer);
+          autoSaveTimer = null;
+        }
+        pendingSaveDoc = null;
+        void saveDocumentToDb(toFlush);
+      }
+      if (pendingCloudDoc) {
+        const toCloud = pendingCloudDoc;
+        if (cloudSyncTimer !== null) {
+          clearTimeout(cloudSyncTimer);
+          cloudSyncTimer = null;
+        }
+        pendingCloudDoc = null;
+        void pushDocToCloud(toCloud, false);
+      }
+
+      persistActiveDocId(id);
+      set({ activeDocId: id, isDirty: false });
+    },
+
+    updateActiveDocContent: (content: string) => {
+      const { activeDocId, documents } = get();
+      const idx = documents.findIndex((d) => d.id === activeDocId);
+      if (idx === -1) return;
+
+      const current = documents[idx];
+      if (current.content === content) return;
+
+      const updatedDoc: MarkdownDocument = {
+        ...current,
+        content,
+        updatedAt: Date.now(),
+      };
+
+      const nextDocuments = [...documents];
+      nextDocuments[idx] = updatedDoc;
+
+      set({
+        documents: nextDocuments,
+        isDirty: true,
+      });
+
+      scheduleSaves(updatedDoc);
+    },
+
+    applyProgrammaticContent: (
+      id: string,
+      content: string,
+      patch?: { title?: string; tags?: string[] }
+    ) => {
+      const { documents, activeDocId } = get();
+      const idx = documents.findIndex((d) => d.id === id);
+      if (idx === -1) return;
+
+      const current = documents[idx];
+      const now = Date.now();
+      const nextTitle = patch?.title !== undefined ? patch.title.trim() || current.title : current.title;
+      const nextTags = patch?.tags !== undefined ? normalizeTagsClient(patch.tags) : current.tags;
+
+      const updatedDoc: MarkdownDocument = {
+        ...current,
+        title: nextTitle,
+        tags: nextTags,
+        content,
+        updatedAt: now,
+      };
+
+      const nextDocuments = [...documents];
+      nextDocuments[idx] = updatedDoc;
+
+      set((s) => ({
+        documents: nextDocuments,
+        lastSavedAt: now,
+        isDirty: false,
+        remoteUpdateSeq: activeDocId === id ? s.remoteUpdateSeq + 1 : s.remoteUpdateSeq,
+      }));
+
+      void saveDocumentToDb(updatedDoc);
+      void pushDocToCloud(updatedDoc, false);
+    },
+
+    flushSave: async (forceRevision = false) => {
+      const { activeDocId, documents, isDirty } = get();
+      if (autoSaveTimer !== null) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = null;
+      }
+      if (cloudSyncTimer !== null) {
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = null;
+      }
+      const hadPending = pendingCloudDoc !== null || pendingSaveDoc !== null;
+      const docToSave =
+        pendingCloudDoc ??
+        pendingSaveDoc ??
+        documents.find((d) => d.id === activeDocId) ??
+        null;
+      pendingSaveDoc = null;
+      pendingCloudDoc = null;
+      if (!docToSave) return;
+
+      // Smart no-op guard: if nothing changed since last synced snapshot,
+      // skip mutating `updated:` and skip sending redundant OSS/Git writes!
+      const baseSnap = await loadBaseSnapshot(docToSave.id);
+      const hasContentChange =
+        !baseSnap || baseSnap.content !== docToSave.content;
+      const needsSync =
+        hadPending || isDirty || dirtyCloudIds.has(docToSave.id) || hasContentChange;
+
+      if (!needsSync) {
+        set({ isDirty: false });
+        return;
+      }
+
+      // Only refresh YAML `updated:` timestamp when the user actually changed content
+      let finalDoc = docToSave;
+      if (forceRevision && hasContentChange) {
+        const syncedContent = syncFrontmatterUpdatedTime(docToSave.content, Date.now());
+        if (syncedContent !== docToSave.content) {
+          finalDoc = { ...docToSave, content: syncedContent, updatedAt: Date.now() };
+          set((s) => ({
+            documents: s.documents.map((d) => (d.id === finalDoc.id ? finalDoc : d)),
+            remoteUpdateSeq:
+              s.activeDocId === finalDoc.id ? s.remoteUpdateSeq + 1 : s.remoteUpdateSeq,
+          }));
+        }
+      }
+
+      await saveDocumentToDb(finalDoc);
+      await pushDocToCloud(finalDoc, forceRevision && hasContentChange);
+      set({ isDirty: false, lastSavedAt: Date.now() });
+    },
+
+    flushBeforeUnload: () => {
+      const target = pendingCloudDoc ?? pendingSaveDoc;
+      if (!target) return;
+      const baseVersion = get().docVersions[target.id];
+      cloudSync.saveDocKeepalive(
+        {
+          id: target.id,
+          title: target.title,
+          folder: target.folder,
+          tags: target.tags ?? [],
+          content: target.content,
+        },
+        baseVersion
+      );
+    },
+
+    createDocument: (title?: string, folder = 'Notes', content?: string, tags?: string[]) => {
+      const { documents, folders } = get();
+      const now = Date.now();
+      const baseTitle = title?.trim() || `Untitled ${documents.length + 1}.md`;
+      const normalizedTitle = baseTitle.endsWith('.md') ? baseTitle : `${baseTitle}.md`;
+      const displayName = normalizedTitle.replace(/\.md$/i, '');
+      const normalizedFolder = folder.trim() || 'Notes';
+      const normalizedTags = normalizeTagsClient(tags);
+
+      const rawBody = content ?? '';
+      const { markdown: initialContent, data: fmData } = ensureStandardFrontmatter(rawBody, {
+        title: displayName,
+        createdAt: now,
+        updatedAt: now,
+        tags: normalizedTags,
+      });
+
+      const newDoc: MarkdownDocument = {
+        id: generateDocumentId(),
+        title: normalizedTitle,
+        folder: normalizedFolder,
+        tags: fmData.tags.length > 0 ? normalizeTagsClient(fmData.tags) : normalizedTags,
+        content: initialContent,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const nextDocuments = [newDoc, ...documents];
+      const nextFolders = folders.includes(normalizedFolder)
+        ? folders
+        : [...folders, normalizedFolder].sort((a, b) => a.localeCompare(b));
+      persistActiveDocId(newDoc.id);
+
+      set({
+        documents: nextDocuments,
+        folders: nextFolders,
+        activeDocId: newDoc.id,
+        isDirty: false,
+        lastSavedAt: now,
+      });
+
+      void saveDocumentToDb(newDoc);
+      void cloudSync
+        .createDoc({
+          id: newDoc.id,
+          title: newDoc.title,
+          folder: newDoc.folder,
+          tags: newDoc.tags,
+          content: newDoc.content,
+        })
+        .then((created) => {
+          void saveBaseSnapshot({
+            docId: created.id,
+            version: created.version,
+            content: created.content,
+            syncedAt: Date.now(),
+          });
+          set((s) => ({
+            docVersions: { ...s.docVersions, [created.id]: created.version },
+            syncStatus: { ...s.syncStatus, state: 'synced', lastSyncedAt: Date.now() },
+          }));
+        })
+        .catch(() => {
+          void markDocOfflineDirty(newDoc, 'upsert');
+          set((s) => ({
+            syncStatus: { ...s.syncStatus, state: 'offline' },
+          }));
+        });
+
+      return newDoc;
+    },
+
+    renameDocument: (id: string, newTitle: string) => {
+      const trimmed = newTitle.trim();
+      if (!trimmed) return;
+
+      const { documents, activeDocId } = get();
+      const idx = documents.findIndex((d) => d.id === id);
+      if (idx === -1) return;
+
+      const current = documents[idx];
+      const now = Date.now();
+      const cleanDisplay = trimmed.replace(/\.md$/i, '');
+      const extracted = extractFrontmatter(current.content);
+      let nextContent = current.content;
+      if (extracted.hasFrontmatter) {
+        nextContent = upsertFrontmatter(current.content, {
+          title: cleanDisplay,
+          date: extracted.data.date || formatYamlDate(current.createdAt),
+          updated: formatYamlDate(now),
+          tags: extracted.data.tags ?? current.tags ?? [],
+          description: extracted.data.description,
+          author: extracted.data.author,
+          categories: extracted.data.categories,
+          draft: extracted.data.draft,
+          custom: extracted.data.custom ?? {},
+        });
+      }
+
+      const updatedDoc: MarkdownDocument = {
+        ...current,
+        title: trimmed,
+        content: nextContent,
+        updatedAt: now,
+      };
+
+      const nextDocuments = [...documents];
+      nextDocuments[idx] = updatedDoc;
+
+      set((s) => ({
+        documents: nextDocuments,
+        lastSavedAt: now,
+        remoteUpdateSeq:
+          nextContent !== current.content && activeDocId === id
+            ? s.remoteUpdateSeq + 1
+            : s.remoteUpdateSeq,
+      }));
+      void saveDocumentToDb(updatedDoc);
+      void pushDocToCloud(updatedDoc, false);
+    },
+
+    moveDocumentToFolder: (id: string, folder: string) => {
+      get().moveDocumentsToFolder([id], folder);
+    },
+
+    moveDocumentsToFolder: (ids: string[], folder: string) => {
+      const targetFolder = folder.trim() || 'Notes';
+      const idSet = new Set(ids);
+      if (idSet.size === 0) return 0;
+
+      const { documents, folders } = get();
+      const now = Date.now();
+      const movedDocs: MarkdownDocument[] = [];
+      const nextDocuments = documents.map((doc) => {
+        if (!idSet.has(doc.id) || doc.folder === targetFolder) return doc;
+        const updated: MarkdownDocument = { ...doc, folder: targetFolder, updatedAt: now };
+        movedDocs.push(updated);
+        return updated;
+      });
+
+      if (movedDocs.length === 0) return 0;
+
+      const nextFolders = folders.includes(targetFolder)
+        ? folders
+        : [...folders, targetFolder].sort((a, b) => a.localeCompare(b));
+
+      set({ documents: nextDocuments, folders: nextFolders, lastSavedAt: now });
+      for (const updatedDoc of movedDocs) {
+        void saveDocumentToDb(updatedDoc);
+        void pushDocToCloud(updatedDoc, false);
+      }
+      return movedDocs.length;
+    },
+
+    setDocumentTags: (id: string, tags: string[]) => {
+      const normalized = normalizeTagsClient(tags);
+      const { documents, activeDocId } = get();
+      const idx = documents.findIndex((d) => d.id === id);
+      if (idx === -1) return;
+
+      const current = documents[idx];
+      const now = Date.now();
+      const extracted = extractFrontmatter(current.content);
+      const nextContent = upsertFrontmatter(current.content, {
+        title: extracted.data.title || current.title.replace(/\.md$/i, ''),
+        date: extracted.data.date || formatYamlDate(current.createdAt),
+        updated: formatYamlDate(now),
+        tags: normalized,
+        description: extracted.data.description,
+        author: extracted.data.author,
+        categories: extracted.data.categories,
+        draft: extracted.data.draft,
+        custom: extracted.data.custom ?? {},
+      });
+
+      const updatedDoc: MarkdownDocument = {
+        ...current,
+        tags: normalized,
+        content: nextContent,
+        updatedAt: now,
+      };
+      const nextDocuments = [...documents];
+      nextDocuments[idx] = updatedDoc;
+
+      set((s) => ({
+        documents: nextDocuments,
+        lastSavedAt: now,
+        remoteUpdateSeq:
+          nextContent !== current.content && activeDocId === id
+            ? s.remoteUpdateSeq + 1
+            : s.remoteUpdateSeq,
+      }));
+      void saveDocumentToDb(updatedDoc);
+      void pushDocToCloud(updatedDoc, false);
+    },
+
+    createFolder: async (name: string) => {
+      const cleaned = name
+        .replace(/\\/g, '/')
+        .split('/')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0 && s !== '.' && s !== '..')
+        .join('/');
+      if (!cleaned) return;
+
+      set((s) => ({
+        folders: s.folders.includes(cleaned)
+          ? s.folders
+          : [...s.folders, cleaned].sort((a, b) => a.localeCompare(b)),
+      }));
+
+      try {
+        const folders = await cloudSync.createFolder(cleaned);
+        set({ folders });
+      } catch {
+        // Optimistic local folder remains
+      }
+    },
+
+    renameFolder: async (from: string, to: string) => {
+      const cleanFrom = from.trim();
+      const cleanTo = to.trim();
+      if (!cleanFrom || !cleanTo || cleanFrom === cleanTo) return;
+
+      set((s) => {
+        const nextDocs = s.documents.map((d) => {
+          if (d.folder === cleanFrom) return { ...d, folder: cleanTo, updatedAt: Date.now() };
+          if (d.folder.startsWith(`${cleanFrom}/`)) {
+            return { ...d, folder: `${cleanTo}${d.folder.slice(cleanFrom.length)}`, updatedAt: Date.now() };
+          }
+          return d;
+        });
+        const nextFolders = Array.from(
+          new Set(
+            s.folders.map((f) => {
+              if (f === cleanFrom) return cleanTo;
+              if (f.startsWith(`${cleanFrom}/`)) return `${cleanTo}${f.slice(cleanFrom.length)}`;
+              return f;
+            })
+          )
+        ).sort((a, b) => a.localeCompare(b));
+        for (const doc of nextDocs) {
+          void saveDocumentToDb(doc);
+        }
+        return { documents: nextDocs, folders: nextFolders };
+      });
+
+      try {
+        const folders = await cloudSync.renameFolder(cleanFrom, cleanTo);
+        set({ folders });
+      } catch {
+        // Ignore offline error
+      }
+    },
+
+    deleteFolder: async (name: string) => {
+      const target = name.trim();
+      if (!target) return;
+      const fallback = target === 'Notes' ? '' : 'Notes';
+
+      set((s) => {
+        const nextDocs = s.documents.map((d) => {
+          if (d.folder === target || d.folder.startsWith(`${target}/`)) {
+            return { ...d, folder: fallback || 'Notes', updatedAt: Date.now() };
+          }
+          return d;
+        });
+        const nextFolders = s.folders.filter(
+          (f) => f !== target && !f.startsWith(`${target}/`)
+        );
+        for (const doc of nextDocs) {
+          void saveDocumentToDb(doc);
+        }
+        return { documents: nextDocs, folders: nextFolders };
+      });
+
+      try {
+        const folders = await cloudSync.deleteFolder(target, fallback || 'Notes');
+        set({ folders });
+      } catch {
+        // Ignore offline error
+      }
+    },
+
+    deleteDocument: (id: string) => {
+      get().deleteDocuments([id]);
+    },
+
+    deleteDocuments: (ids: string[]) => {
+      const idSet = new Set(ids);
+      if (idSet.size === 0) return 0;
+
+      const { documents, activeDocId } = get();
+      const targets = documents.filter((d) => idSet.has(d.id));
+      if (targets.length === 0) return 0;
+
+      let remaining = documents.filter((d) => !idSet.has(d.id));
+
+      for (const target of targets) {
+        void deleteDocumentFromDb(target.id);
+        void cloudSync
+          .deleteDoc(target.id)
+          .then(({ deletedAt }) => {
+            set((s) => ({
+              trashedDocs: [
+                { id: target.id, title: target.title, folder: target.folder, deletedAt },
+                ...s.trashedDocs.filter((t) => t.id !== target.id),
+              ],
+            }));
+          })
+          .catch(() => {
+            void markDocOfflineDirty(target, 'delete');
+            set((s) => ({
+              syncStatus: { ...s.syncStatus, state: 'offline' },
+            }));
+          });
+      }
+
+      if (remaining.length === 0) {
+        const now = Date.now();
+        const { markdown: initialContent } = ensureStandardFrontmatter('', {
+          title: 'Untitled',
+          createdAt: now,
+          updatedAt: now,
+          tags: [],
+        });
+        const fallbackDoc: MarkdownDocument = {
+          id: generateDocumentId(),
+          title: 'Untitled.md',
+          folder: 'Notes',
+          tags: [],
+          content: initialContent,
+          createdAt: now,
+          updatedAt: now,
+        };
+        remaining = [fallbackDoc];
+        void saveDocumentToDb(fallbackDoc);
+        void cloudSync
+          .createDoc({
+            id: fallbackDoc.id,
+            title: fallbackDoc.title,
+            folder: fallbackDoc.folder,
+            content: fallbackDoc.content,
+          })
+          .then((created) => {
+            void saveBaseSnapshot({
+              docId: created.id,
+              version: created.version,
+              content: created.content,
+              syncedAt: Date.now(),
+            });
+            set((s) => ({
+              docVersions: { ...s.docVersions, [created.id]: created.version },
+            }));
+          })
+          .catch(() => {
+            void markDocOfflineDirty(fallbackDoc, 'upsert');
+          });
+      }
+
+      const nextActiveId = idSet.has(activeDocId) ? remaining[0].id : activeDocId;
+      persistActiveDocId(nextActiveId);
+      set({
+        documents: remaining,
+        activeDocId: nextActiveId,
+        isDirty: false,
+      });
+      return targets.length;
+    },
+
+    duplicateDocument: (id: string) => {
+      const { documents } = get();
+      const source = documents.find((d) => d.id === id);
+      if (!source) return null;
+
+      const baseName = source.title.replace(/\.md$/i, '');
+      return get().createDocument(
+        `${baseName} (Copy).md`,
+        source.folder,
+        source.content
+      );
+    },
+
+    importDocuments: (docs: ImportedDocumentInput[]) => {
+      if (docs.length === 0) return [];
+      const now = Date.now();
+      const created: MarkdownDocument[] = docs.map((item, idx) => ({
+        id: generateDocumentId(),
+        title: item.title.trim() || `Imported ${idx + 1}.md`,
+        folder: item.folder?.trim() || 'Imported',
+        tags: [],
+        content: item.content,
+        createdAt: now - idx,
+        updatedAt: now - idx,
+        localFileName: item.localFileName,
+      }));
+
+      const nextDocuments = [...created, ...get().documents];
+      const firstId = created[0].id;
+      persistActiveDocId(firstId);
+
+      set({
+        documents: nextDocuments,
+        activeDocId: firstId,
+        isDirty: false,
+        lastSavedAt: now,
+      });
+
+      for (const doc of created) {
+        void saveDocumentToDb(doc);
+        void cloudSync
+          .createDoc({
+            id: doc.id,
+            title: doc.title,
+            folder: doc.folder,
+            content: doc.content,
+          })
+          .then((res) => {
+            set((s) => ({
+              docVersions: { ...s.docVersions, [res.id]: res.version },
+            }));
+          })
+          .catch(() => {
+            dirtyCloudIds.add(doc.id);
+          });
+      }
+
+      return created;
+    },
+
+    updateSettings: (partial: Partial<EditorSettings>) => {
+      const current = get().settings;
+      const next: EditorSettings = {
+        ...current,
+        ...partial,
+        sidebarWidth:
+          partial.sidebarWidth !== undefined
+            ? Math.min(460, Math.max(180, partial.sidebarWidth))
+            : current.sidebarWidth,
+      };
+      if (partial.theme && partial.theme !== current.theme) {
+        applyThemeToDocument(partial.theme);
+      }
+      if (
+        partial.cjkFont !== undefined ||
+        partial.latinFont !== undefined ||
+        partial.monoFont !== undefined ||
+        partial.fontCdnSource !== undefined ||
+        partial.customFontCssUrl !== undefined ||
+        partial.customFontFamily !== undefined ||
+        partial.lineHeight !== undefined
+      ) {
+        applyTypographyToDocument(next);
+      }
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    setTheme: (theme: TyporaTheme) => {
+      applyThemeToDocument(theme);
+      const next: EditorSettings = { ...get().settings, theme };
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    toggleSourceMode: () => {
+      const next = { ...get().settings, sourceMode: !get().settings.sourceMode };
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    toggleFocusMode: () => {
+      const next = { ...get().settings, focusMode: !get().settings.focusMode };
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    toggleTypewriterMode: () => {
+      const next = { ...get().settings, typewriterMode: !get().settings.typewriterMode };
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    toggleEmacsMode: () => {
+      const next = { ...get().settings, emacsMode: !get().settings.emacsMode };
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    toggleSidebar: () => {
+      const next = { ...get().settings, sidebarOpen: !get().settings.sidebarOpen };
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    toggleOutline: () => {
+      const next = { ...get().settings, outlineOpen: !get().settings.outlineOpen };
+      persistSettings(next);
+      set({ settings: next });
+    },
+
+    resetStarterDocs: async () => {
+      const starters = createStarterDocuments();
+      const starterIds = new Set(starters.map((d) => d.id));
+      const existingNonStarters = get().documents.filter((d) => !starterIds.has(d.id));
+      const nextDocuments = [...starters, ...existingNonStarters];
+
+      await Promise.all(starters.map((d) => saveDocumentToDb(d)));
+      for (const doc of starters) {
+        void pushDocToCloud(doc, true);
+      }
+
+      persistActiveDocId(STARTER_WELCOME_ID);
+      set((s) => ({
+        documents: nextDocuments,
+        activeDocId: STARTER_WELCOME_ID,
+        isDirty: false,
+        lastSavedAt: Date.now(),
+        remoteUpdateSeq: s.remoteUpdateSeq + 1,
+      }));
+    },
+
+    refreshTrashedDocs: async () => {
+      try {
+        const { docs } = await cloudSync.listDocs(true);
+        const trashed: TrashedDocInfo[] = docs
+          .filter((d) => Boolean(d.deletedAt))
+          .map((d) => ({
+            id: d.id,
+            title: d.title,
+            folder: d.folder || 'Notes',
+            deletedAt: d.deletedAt,
+          }));
+        set({ trashedDocs: trashed });
+      } catch {
+        // Offline
+      }
+    },
+
+    restoreRevision: async (docId: string, revKey: string) => {
+      const restored = await cloudSync.restoreRevision(docId, revKey);
+      const localDoc = remoteToLocal(restored);
+      await saveDocumentToDb(localDoc);
+      set((s) => ({
+        documents: s.documents.map((d) => (d.id === docId ? localDoc : d)),
+        docVersions: { ...s.docVersions, [docId]: restored.version },
+        remoteUpdateSeq: s.remoteUpdateSeq + 1,
+        isDirty: false,
+        lastSavedAt: Date.now(),
+        syncStatus: { ...s.syncStatus, state: 'synced', lastSyncedAt: Date.now() },
+      }));
+    },
+
+    restoreTrashedDoc: async (id: string) => {
+      const restored = await cloudSync.restoreDoc(id);
+      const localDoc = remoteToLocal(restored);
+      await saveDocumentToDb(localDoc);
+      persistActiveDocId(localDoc.id);
+      set((s) => ({
+        documents: [localDoc, ...s.documents.filter((d) => d.id !== localDoc.id)],
+        activeDocId: localDoc.id,
+        docVersions: { ...s.docVersions, [localDoc.id]: restored.version },
+        trashedDocs: s.trashedDocs.filter((t) => t.id !== id),
+        remoteUpdateSeq: s.remoteUpdateSeq + 1,
+      }));
+    },
+
+    resolveConflict: async (choice: 'keep-mine' | 'load-server') => {
+      const conflict = get().syncStatus.conflictDoc;
+      if (!conflict) return;
+      const localDoc = get().documents.find((d) => d.id === conflict.id);
+      if (!localDoc) return;
+
+      if (choice === 'load-server') {
+        const merged: MarkdownDocument = {
+          ...localDoc,
+          title: conflict.serverTitle,
+          content: conflict.serverContent,
+          updatedAt: Date.now(),
+        };
+        await saveDocumentToDb(merged);
+        set((s) => ({
+          documents: s.documents.map((d) => (d.id === conflict.id ? merged : d)),
+          docVersions: { ...s.docVersions, [conflict.id]: conflict.serverVersion },
+          remoteUpdateSeq: s.remoteUpdateSeq + 1,
+          isDirty: false,
+          syncStatus: {
+            ...s.syncStatus,
+            state: 'synced',
+            conflictDoc: null,
+            error: undefined,
+            lastSyncedAt: Date.now(),
+          },
+        }));
+      } else {
+        // Keep local content, rebasing onto serverVersion (server already saved a conflict snapshot in OSS!)
+        set((s) => ({
+          docVersions: { ...s.docVersions, [conflict.id]: conflict.serverVersion },
+          syncStatus: { ...s.syncStatus, conflictDoc: null, error: undefined },
+        }));
+        await pushDocToCloud(localDoc, true);
+      }
+    },
+
+    restoreGitCommit: async (docId: string, sha: string) => {
+      const restored = await cloudSync.restoreGitCommit(docId, sha);
+      const localDoc = remoteToLocal(restored);
+      await saveDocumentToDb(localDoc);
+      await saveBaseSnapshot({
+        docId: localDoc.id,
+        version: restored.version,
+        content: localDoc.content,
+        syncedAt: Date.now(),
+      });
+      set((s) => ({
+        documents: s.documents.map((d) => (d.id === docId ? localDoc : d)),
+        docVersions: { ...s.docVersions, [docId]: restored.version },
+        remoteUpdateSeq: s.activeDocId === docId ? s.remoteUpdateSeq + 1 : s.remoteUpdateSeq,
+        isDirty: false,
+        lastSavedAt: Date.now(),
+      }));
+    },
+
+    flushOfflineOutbox: async () => {
+      await flushDirtyOfflineDocs();
+    },
+
+    uploadImageAsset: async (file: File | Blob, filename?: string): Promise<string> => {
+      try {
+        return await cloudSync.uploadAsset(file, filename);
+      } catch {
+        // Offline graceful fallback to IndexedDB
+        return await saveImageBlob(file, filename);
+      }
+    },
+
+    enqueueWorkspaceExport: async (opts = {}) => {
+      const job = await cloudSync.enqueueExport(opts);
+      set((s) => ({
+        exportJobs: [job, ...s.exportJobs.filter((j) => j.id !== job.id)].slice(0, 20),
+      }));
+      return job;
+    },
+
+    refreshExportJobs: async () => {
+      try {
+        const jobs = await cloudSync.listExports();
+        set({ exportJobs: jobs });
+      } catch {
+        // Ignore offline error
+      }
+    },
+
+    importWorkspaceZip: async (file: File) => {
+      const res = await cloudSync.importZip(file);
+      const localDocs = res.docs.map(remoteToLocal);
+      const nextVersions: Record<string, number> = { ...get().docVersions };
+      for (const remote of res.docs) {
+        nextVersions[remote.id] = remote.version;
+      }
+      for (const doc of localDocs) {
+        void saveDocumentToDb(doc);
+      }
+
+      set((s) => {
+        const existingIds = new Set(localDocs.map((d) => d.id));
+        const merged = [
+          ...localDocs,
+          ...s.documents.filter((d) => !existingIds.has(d.id)),
+        ];
+        const nextActiveId = localDocs[0]?.id ?? s.activeDocId;
+        if (nextActiveId) persistActiveDocId(nextActiveId);
+        return {
+          documents: merged,
+          folders: res.folders,
+          activeDocId: nextActiveId,
+          docVersions: nextVersions,
+          remoteUpdateSeq: s.remoteUpdateSeq + 1,
+          lastSavedAt: Date.now(),
+        };
+      });
+
+      return {
+        importedDocs: res.importedDocs,
+        importedFolders: res.importedFolders,
+        importedAssets: res.importedAssets,
+      };
+    },
+
+    resetWorkspace: async () => {
+      if (disconnectEvents) {
+        disconnectEvents();
+        disconnectEvents = null;
+      }
+      if (autoSaveTimer !== null) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = null;
+      }
+      if (cloudSyncTimer !== null) {
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = null;
+      }
+      pendingSaveDoc = null;
+      pendingCloudDoc = null;
+      dirtyCloudIds.clear();
+      await clearAllDocumentsFromDb();
+      set({
+        documents: [],
+        folders: [],
+        exportJobs: [],
+        activeDocId: '',
+        initialized: false,
+        isDirty: false,
+        lastSavedAt: null,
+        syncStatus: INITIAL_SYNC_STATUS,
+        docVersions: {},
+        trashedDocs: [],
+        remoteUpdateSeq: 0,
+      });
+    },
+  };
+});

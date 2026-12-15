@@ -1,0 +1,125 @@
+/* ==========================================================================
+   TypoMark Theme: Vue (Authentic Typora Vuepress / Vue Aesthetic)
+   Crisp #ffffff canvas, #f8f9fa sidebar, #34495e slate text, #42b983 emerald
+   accents & blockquote rules, #e96900 signature inline code color.
+   ========================================================================== */
+
+[data-theme="vue"] {
+  color-scheme: light;
+
+  /* Surface & Chrome */
+  --bg-color: #ffffff;
+  --side-bar-bg-color: #f8f9fa;
+  --menu-bg-color: #f8f9fa;
+  --status-bg-color: #f8f9fa;
+  --panel-bg-color: #ffffff;
+
+  /* Ink & Typography */
+  --text-color: #34495e;
+  --heading-color: #2c3e50;
+  --muted-text-color: #7f8c8d;
+  --syntax-marker-color: #95a5a6;
+
+  /* Accents & Borders */
+  --accent-color: #42b983;
+  --accent-fg: #062c1c;
+  --danger-color: #dc2626;
+  --success-color: #059669;
+  --highlight-icon-color: #b45309;
+  --link-color: #42b983;
+  --border-color: #e4e8ec;
+  --subtle-border-color: #eef1f4;
+  --caret-color: #42b983;
+
+  /* Code */
+  --code-bg: #f8f8f8;
+  --code-border: #eaecef;
+  --inline-code-bg: #f8f8f8;
+  --inline-code-color: #e96900;
+
+  /* Blockquote */
+  --blockquote-border: #42b983;
+  --blockquote-color: #6c7a89;
+  --blockquote-bg: rgba(66, 185, 131, 0.055);
+
+  /* Tables */
+  --table-border: #dfe2e5;
+  --table-header-bg: #f8f9fa;
+  --table-stripe-bg: #f9fafb;
+
+  /* Highlights & Interactive States */
+  --highlight-bg: #fef08a;
+  --highlight-color: #2c3e50;
+  --selection-bg: rgba(66, 185, 131, 0.22);
+  --active-line-bg: rgba(66, 185, 131, 0.04);
+  --hover-bg: rgba(52, 73, 94, 0.045);
+  --active-item-bg: rgba(66, 185, 131, 0.12);
+
+  /* GFM Callouts */
+  --callout-note-bg: #f0f9ff;
+  --callout-note-border: #3b82f6;
+  --callout-tip-bg: #ecfdf5;
+  --callout-tip-border: #42b983;
+  --callout-important-bg: #f5f3ff;
+  --callout-important-border: #7c3aed;
+  --callout-warning-bg: #fffbeb;
+  --callout-warning-border: #e6a23c;
+  --callout-caution-bg: #fef2f2;
+  --callout-caution-border: #e74c3c;
+
+  /* Syntax Highlighting (Vue Clean Light) */
+  --code-keyword: #c7254e;
+  --code-string: #42b983;
+  --code-comment: #95a5a6;
+  --code-number: #e96900;
+  --code-func: #2973b7;
+  --code-type: #d97706;
+  --code-operator: #2973b7;
+  --code-attr: #2e8b57;
+
+  /* Font Stacks */
+  --font-body: "Source Sans 3", "Source Sans Pro", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --font-heading: "Source Sans 3", "Source Sans Pro", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --font-mono: "Roboto Mono", "JetBrains Mono", "SFMono-Regular", Consolas,
+    Menlo, monospace;
+
+  /* Heading Borders */
+  --h1-border: 1px solid #eaecef;
+  --h2-border: 1px solid #eaecef;
+
+  /* Shadows, Keys & Scrollbar */
+  --shadow-sm: 0 1px 2px rgba(44, 62, 80, 0.06);
+  --shadow-md: 0 6px 18px rgba(44, 62, 80, 0.1), 0 1px 3px rgba(44, 62, 80, 0.05);
+  --shadow-lg: 0 18px 40px rgba(44, 62, 80, 0.15), 0 2px 8px rgba(44, 62, 80, 0.07);
+  --kbd-bg: #f8f9fa;
+  --kbd-border: #cfd7df;
+  --kbd-shadow: #bfc9d3;
+  --scrollbar-thumb: rgba(52, 73, 94, 0.16);
+  --scrollbar-thumb-hover: rgba(66, 185, 131, 0.45);
+
+  /* Emacs Cues */
+  --emacs-mark-bg: rgba(66, 185, 131, 0.2);
+  --isearch-bg: rgba(250, 204, 21, 0.36);
+  --isearch-current-bg: #42b983;
+  --isearch-current-color: #062c1c;
+}
+
+/* Vue Signature Emerald Accents */
+[data-theme="vue"] .cm-md-link,
+[data-theme="vue"] .typomark-export-body a {
+  font-weight: 500;
+}
+
+[data-theme="vue"] .cm-md-code,
+[data-theme="vue"] .typomark-export-body :not(pre) > code {
+  border-radius: 3px;
+}
+
+[data-theme="vue"] .typomark-outline-item.is-active {
+  border-left-color: #42b983;
+  color: #42b983;
+}
