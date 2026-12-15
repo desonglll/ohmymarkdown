@@ -112,14 +112,40 @@ export function translate(
 export interface I18nState {
   locale: Locale;
   setLocale: (locale: Locale) => void;
+  applyRemoteLocale: (locale: Locale) => void;
 }
 
 const initialLocale = detectInitialLocale();
 syncDocumentLang(initialLocale);
 
-export const useI18nStore = create<I18nState>((set) => ({
+const localeChangeListeners = new Set<(locale: Locale) => void>();
+
+export function onUserLocaleChange(listener: (locale: Locale) => void): () => void {
+  localeChangeListeners.add(listener);
+  return () => {
+    localeChangeListeners.delete(listener);
+  };
+}
+
+export const useI18nStore = create<I18nState>((set, get) => ({
   locale: initialLocale,
   setLocale: (locale: Locale) => {
+    if (!isValidLocale(locale)) return;
+    const changed = get().locale !== locale;
+    persistLocale(locale);
+    syncDocumentLang(locale);
+    set({ locale });
+    if (changed) {
+      for (const listener of localeChangeListeners) {
+        try {
+          listener(locale);
+        } catch {
+          // Ignore subscriber errors
+        }
+      }
+    }
+  },
+  applyRemoteLocale: (locale: Locale) => {
     if (!isValidLocale(locale)) return;
     persistLocale(locale);
     syncDocumentLang(locale);

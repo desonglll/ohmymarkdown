@@ -102,6 +102,21 @@ export interface PresenceEventPayload {
   clients: Array<{ clientId: string; connectedAt: number }>;
 }
 
+export interface RemotePreferencesPayload {
+  settings: Record<string, string | number | boolean>;
+  locale?: 'zh-CN' | 'en' | 'ja';
+  customMotto?: string;
+  livePptWidth?: number;
+  updatedAt: number;
+}
+
+export interface PreferencesPatch {
+  settings?: Record<string, unknown>;
+  locale?: 'zh-CN' | 'en' | 'ja';
+  customMotto?: string;
+  livePptWidth?: number;
+}
+
 export interface CloudEventHandlers {
   onDocCreated?: (doc: RemoteDocPayload, clientId?: string) => void;
   onDocUpdated?: (doc: RemoteDocPayload, clientId?: string) => void;
@@ -109,6 +124,7 @@ export interface CloudEventHandlers {
   onDocRestored?: (doc: RemoteDocPayload, clientId?: string) => void;
   onFoldersUpdated?: (folders: string[], clientId?: string) => void;
   onExportUpdated?: (job: ExportJobInfo) => void;
+  onPreferencesUpdated?: (preferences: RemotePreferencesPayload, clientId?: string) => void;
   onPresence?: (payload: PresenceEventPayload) => void;
   onConnectionChange?: (connected: boolean) => void;
 }
@@ -807,6 +823,15 @@ export class CloudSyncClient {
           handlers.onExportUpdated?.(data.job);
         });
 
+        es.addEventListener('preferences.updated', (evt) => {
+          const data = parsePayload<{
+            preferences: RemotePreferencesPayload;
+            clientId?: string;
+          }>((evt as MessageEvent).data);
+          if (!data?.preferences || data.clientId === this.clientId) return;
+          handlers.onPreferencesUpdated?.(data.preferences, data.clientId);
+        });
+
         es.onerror = () => {
           setConnected(false);
           cleanupSource();
@@ -866,6 +891,61 @@ export class CloudSyncClient {
       cleanupSource();
       setConnected(false);
     };
+  }
+
+  async getPreferences(): Promise<RemotePreferencesPayload | null> {
+    const res = await fetch(`${this.apiBase}/preferences`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      throw new Error(`getPreferences failed: HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as { preferences: RemotePreferencesPayload | null };
+    return data.preferences ?? null;
+  }
+
+  async savePreferences(patch: PreferencesPatch): Promise<RemotePreferencesPayload> {
+    const res = await fetch(`${this.apiBase}/preferences`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': this.clientId,
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        ...patch,
+        clientId: this.clientId,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`savePreferences failed: HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as { preferences: RemotePreferencesPayload };
+    return data.preferences;
+  }
+
+  savePreferencesKeepalive(patch: PreferencesPatch): void {
+    const payload = JSON.stringify({
+      ...patch,
+      clientId: this.clientId,
+    });
+    if (payload.length > KEEPALIVE_MAX_BYTES) return;
+    try {
+      void fetch(`${this.apiBase}/preferences`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Client-Id': this.clientId,
+        },
+        credentials: 'same-origin',
+        keepalive: true,
+        body: payload,
+      });
+    } catch {
+      // Ignore keepalive unload errors
+    }
   }
 }
 

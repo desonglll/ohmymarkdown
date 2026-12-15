@@ -11,6 +11,7 @@ import type {
   PendingOssWrite,
   UpdateDocInput,
   UpdateDocResult,
+  UserPreferencesRecord,
   WorkspaceManifest,
 } from './types.ts';
 
@@ -260,6 +261,7 @@ export class DurableStorageEngine {
 
   private readonly manifests = new Map<string, WorkspaceManifest>();
   private readonly hydratedWorkspaces = new Set<string>();
+  private readonly preferencesCache = new Map<string, UserPreferencesRecord | null>();
   private readonly workspaceLocks = new Map<string, Promise<unknown>>();
   private readonly revisionTracker = new Map<string, RevisionTrackingState>();
   private readonly pendingOssWrites = new Map<string, PendingOssWrite>();
@@ -327,6 +329,7 @@ export class DurableStorageEngine {
   async reloadFromStorage(): Promise<void> {
     this.manifests.clear();
     this.hydratedWorkspaces.clear();
+    this.preferencesCache.clear();
     this.revisionTracker.clear();
     this.pendingOssWrites.clear();
     await fs.mkdir(this.cacheDir, { recursive: true });
@@ -343,6 +346,10 @@ export class DurableStorageEngine {
 
   private manifestOssKey(ws: string): string {
     return `${this.workspaceOssBase(ws)}/index.json`;
+  }
+
+  private preferencesOssKey(ws: string): string {
+    return `${this.workspaceOssBase(ws)}/preferences.json`;
   }
 
   private docCurrentOssKey(ws: string, docId: string): string {
@@ -1462,5 +1469,155 @@ export class DurableStorageEngine {
     }
 
     return results;
+  }
+
+  /**
+   * Loads persisted per-user UI/editor preferences from local WAL or Aliyun OSS.
+   * Returns `null` if the user has not saved cloud preferences yet.
+   */
+  async getPreferences(rawWs: string): Promise<UserPreferencesRecord | null> {
+    const ws = validateWorkspaceId(rawWs);
+    if (this.preferencesCache.has(ws)) {
+      return this.preferencesCache.get(ws) ?? null;
+    }
+    const obj = await this.readObjectWithCache(this.preferencesOssKey(ws));
+    if (!obj) {
+      this.preferencesCache.set(ws, null);
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(obj.bytes)) as UserPreferencesRecord;
+      if (!parsed || typeof parsed !== 'object') {
+        this.preferencesCache.set(ws, null);
+        return null;
+      }
+      const normalized: UserPreferencesRecord = {
+        settings:
+          parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)
+            ? parsed.settings
+            : {},
+        locale:
+          parsed.locale === 'zh-CN' || parsed.locale === 'en' || parsed.locale === 'ja'
+            ? parsed.locale
+            : undefined,
+        customMotto:
+          typeof parsed.customMotto === 'string' ? parsed.customMotto.slice(0, 120) : undefined,
+        livePptWidth:
+          typeof parsed.livePptWidth === 'number' && Number.isFinite(parsed.livePptWidth)
+            ? Math.min(1200, Math.max(260, Math.round(parsed.livePptWidth)))
+            : undefined,
+        updatedAt:
+          typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+            ? parsed.updatedAt
+            : Date.now(),
+      };
+      this.preferencesCache.set(ws, normalized);
+      return normalized;
+    } catch {
+      this.preferencesCache.set(ws, null);
+      return null;
+    }
+  }
+
+  /**
+   * Merges and durably persists per-user UI/editor preferences to local WAL + Aliyun OSS.
+   */
+  async savePreferences(
+    rawWs: string,
+    patch: {
+      settings?: Record<string, unknown>;
+      locale?: unknown;
+      customMotto?: unknown;
+      livePptWidth?: unknown;
+    }
+  ): Promise<UserPreferencesRecord> {
+    const ws = validateWorkspaceId(rawWs);
+    return this.withWorkspaceLock(ws, async () => {
+      const existing = (await this.getPreferences(ws)) ?? {
+        settings: {},
+        updatedAt: 0,
+      };
+      const mergedSettings: Record<string, string | number | boolean> = {
+        ...existing.settings,
+      };
+
+      if (patch.settings !== undefined) {
+        if (
+          !patch.settings ||
+          typeof patch.settings !== 'object' ||
+          Array.isArray(patch.settings)
+        ) {
+          throw new StorageValidationError('preferences.settings must be a JSON object');
+        }
+        const entries = Object.entries(patch.settings);
+        if (entries.length > 64) {
+          throw new StorageValidationError('Too many preference keys');
+        }
+        for (const [k, v] of entries) {
+          if (
+            !k ||
+            k.length > 64 ||
+            k === '__proto__' ||
+            k === 'constructor' ||
+            k === 'prototype'
+          ) {
+            continue;
+          }
+          if (typeof v === 'boolean') {
+            mergedSettings[k] = v;
+          } else if (typeof v === 'number' && Number.isFinite(v)) {
+            mergedSettings[k] = v;
+          } else if (typeof v === 'string') {
+            mergedSettings[k] = v.slice(0, 512);
+          }
+        }
+      }
+
+      let nextLocale = existing.locale;
+      if (patch.locale !== undefined) {
+        if (patch.locale === 'zh-CN' || patch.locale === 'en' || patch.locale === 'ja') {
+          nextLocale = patch.locale;
+        } else {
+          throw new StorageValidationError('Invalid locale value');
+        }
+      }
+
+      let nextCustomMotto = existing.customMotto;
+      if (patch.customMotto !== undefined) {
+        if (typeof patch.customMotto !== 'string') {
+          throw new StorageValidationError('customMotto must be a string');
+        }
+        nextCustomMotto = patch.customMotto.trim().slice(0, 120);
+      }
+
+      let nextLivePptWidth = existing.livePptWidth;
+      if (patch.livePptWidth !== undefined) {
+        if (typeof patch.livePptWidth !== 'number' || !Number.isFinite(patch.livePptWidth)) {
+          throw new StorageValidationError('livePptWidth must be a finite number');
+        }
+        nextLivePptWidth = Math.min(1200, Math.max(260, Math.round(patch.livePptWidth)));
+      }
+
+      const nextRecord: UserPreferencesRecord = {
+        settings: mergedSettings,
+        ...(nextLocale !== undefined ? { locale: nextLocale } : {}),
+        ...(nextCustomMotto !== undefined ? { customMotto: nextCustomMotto } : {}),
+        ...(nextLivePptWidth !== undefined ? { livePptWidth: nextLivePptWidth } : {}),
+        updatedAt: Date.now(),
+      };
+
+      const serialized = JSON.stringify(nextRecord, null, 2);
+      if (Buffer.byteLength(serialized, 'utf8') > 32 * 1024) {
+        throw new StorageValidationError('Preferences payload exceeds 32 KB limit');
+      }
+
+      await this.writeObjectDurable(
+        this.preferencesOssKey(ws),
+        serialized,
+        'application/json; charset=utf-8'
+      );
+      this.preferencesCache.set(ws, nextRecord);
+      return nextRecord;
+    });
   }
 }

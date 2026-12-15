@@ -22,8 +22,11 @@ import {
 import {
   cloudSync,
   type CloudSyncStatus,
+  type PreferencesPatch,
   type RemoteDocPayload,
+  type RemotePreferencesPayload,
 } from './cloudSync';
+import { onUserLocaleChange, useI18nStore } from '../i18n';
 import { applyTypographyToDocument } from '../utils/fontManager';
 import {
   ensureStandardFrontmatter,
@@ -35,8 +38,12 @@ import {
 
 const SETTINGS_STORAGE_KEY = 'typomark-settings';
 const ACTIVE_DOC_STORAGE_KEY = 'typomark-active-doc-id';
+const CUSTOM_MOTTO_STORAGE_KEY = 'typomark-custom-motto';
+const LIVE_PPT_WIDTH_STORAGE_KEY = 'typomark-live-ppt-width';
 const AUTOSAVE_DEBOUNCE_MS = 350;
 const CLOUD_SYNC_DEBOUNCE_MS = 650;
+const PREFS_SYNC_DEBOUNCE_MS = 350;
+const VALID_THEMES = new Set<TyporaTheme>(['github', 'newsprint', 'night', 'vue', 'gothic']);
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   theme: 'github',
@@ -77,6 +84,35 @@ function applyThemeToDocument(theme: TyporaTheme): void {
   }
 }
 
+function mergeEditorSettings(raw?: Partial<EditorSettings> | Record<string, unknown> | null): EditorSettings {
+  const parsed = (raw && typeof raw === 'object' ? raw : {}) as Partial<EditorSettings>;
+  const theme =
+    typeof parsed.theme === 'string' && VALID_THEMES.has(parsed.theme as TyporaTheme)
+      ? (parsed.theme as TyporaTheme)
+      : DEFAULT_EDITOR_SETTINGS.theme;
+  const sidebarWidth = Number(parsed.sidebarWidth ?? DEFAULT_EDITOR_SETTINGS.sidebarWidth);
+  const fontSize = Number(parsed.fontSize ?? DEFAULT_EDITOR_SETTINGS.fontSize);
+  const lineHeight = Number(parsed.lineHeight ?? DEFAULT_EDITOR_SETTINGS.lineHeight);
+  const maxEditorWidth = Number(parsed.maxEditorWidth ?? DEFAULT_EDITOR_SETTINGS.maxEditorWidth);
+  return {
+    ...DEFAULT_EDITOR_SETTINGS,
+    ...parsed,
+    theme,
+    sidebarWidth: Number.isFinite(sidebarWidth)
+      ? Math.min(460, Math.max(180, sidebarWidth))
+      : DEFAULT_EDITOR_SETTINGS.sidebarWidth,
+    fontSize: Number.isFinite(fontSize)
+      ? Math.min(28, Math.max(12, fontSize))
+      : DEFAULT_EDITOR_SETTINGS.fontSize,
+    lineHeight: Number.isFinite(lineHeight)
+      ? Math.min(2.4, Math.max(1.2, lineHeight))
+      : DEFAULT_EDITOR_SETTINGS.lineHeight,
+    maxEditorWidth: Number.isFinite(maxEditorWidth)
+      ? Math.min(1400, Math.max(600, maxEditorWidth))
+      : DEFAULT_EDITOR_SETTINGS.maxEditorWidth,
+  };
+}
+
 function loadPersistedSettings(): EditorSettings {
   if (typeof window === 'undefined') {
     return { ...DEFAULT_EDITOR_SETTINGS };
@@ -85,17 +121,11 @@ function loadPersistedSettings(): EditorSettings {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) {
       applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
+      applyTypographyToDocument(DEFAULT_EDITOR_SETTINGS);
       return { ...DEFAULT_EDITOR_SETTINGS };
     }
     const parsed = JSON.parse(raw) as Partial<EditorSettings>;
-    const merged: EditorSettings = {
-      ...DEFAULT_EDITOR_SETTINGS,
-      ...parsed,
-      sidebarWidth: Math.min(
-        460,
-        Math.max(180, Number(parsed.sidebarWidth ?? DEFAULT_EDITOR_SETTINGS.sidebarWidth))
-      ),
-    };
+    const merged = mergeEditorSettings(parsed);
     applyThemeToDocument(merged.theme);
     applyTypographyToDocument(merged);
     return merged;
@@ -103,6 +133,48 @@ function loadPersistedSettings(): EditorSettings {
     applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
     applyTypographyToDocument(DEFAULT_EDITOR_SETTINGS);
     return { ...DEFAULT_EDITOR_SETTINGS };
+  }
+}
+
+function loadPersistedCustomMotto(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(CUSTOM_MOTTO_STORAGE_KEY)?.trim().slice(0, 120) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function persistCustomMotto(motto: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (motto) {
+      window.localStorage.setItem(CUSTOM_MOTTO_STORAGE_KEY, motto);
+    } else {
+      window.localStorage.removeItem(CUSTOM_MOTTO_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadPersistedLivePptWidth(): number {
+  if (typeof window === 'undefined') return 440;
+  try {
+    const saved = Number(window.localStorage.getItem(LIVE_PPT_WIDTH_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= 300 && saved <= 760) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 440;
+}
+
+function persistLivePptWidth(width: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LIVE_PPT_WIDTH_STORAGE_KEY, String(width));
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -172,7 +244,10 @@ let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveDoc: MarkdownDocument | null = null;
 let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingCloudDoc: MarkdownDocument | null = null;
+let prefsSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingPrefsPatch: PreferencesPatch | null = null;
 let disconnectEvents: (() => void) | null = null;
+let unsubscribeLocaleSync: (() => void) | null = null;
 const dirtyCloudIds = new Set<string>();
 
 export interface ImportedDocumentInput {
@@ -189,6 +264,8 @@ export interface WorkspaceState {
   activeDocId: string;
   initialized: boolean;
   settings: EditorSettings;
+  customMotto: string;
+  livePptWidth: number;
   isDirty: boolean;
   lastSavedAt: number | null;
   syncStatus: CloudSyncStatus;
@@ -235,6 +312,8 @@ export interface WorkspaceState {
   }>;
   updateSettings: (partial: Partial<EditorSettings>) => void;
   setTheme: (theme: TyporaTheme) => void;
+  setCustomMotto: (motto: string) => void;
+  setLivePptWidth: (width: number) => void;
   toggleSourceMode: () => void;
   toggleFocusMode: () => void;
   toggleTypewriterMode: () => void;
@@ -253,6 +332,8 @@ export interface WorkspaceState {
 }
 
 const initialSettings = loadPersistedSettings();
+const initialCustomMotto = loadPersistedCustomMotto();
+const initialLivePptWidth = loadPersistedLivePptWidth();
 
 const INITIAL_SYNC_STATUS: CloudSyncStatus = {
   state: 'idle',
@@ -578,7 +659,65 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           return { exportJobs: next.slice(0, 20) };
         });
       },
+      onPreferencesUpdated: (prefs) => {
+        applyRemotePreferences(prefs);
+      },
     });
+  };
+
+  const applyRemotePreferences = (remote: RemotePreferencesPayload) => {
+    const mergedSettings = mergeEditorSettings(remote.settings);
+    applyThemeToDocument(mergedSettings.theme);
+    applyTypographyToDocument(mergedSettings);
+    persistSettings(mergedSettings);
+
+    const patchState: Partial<WorkspaceState> = { settings: mergedSettings };
+    if (typeof remote.customMotto === 'string') {
+      const cleaned = remote.customMotto.trim().slice(0, 120);
+      persistCustomMotto(cleaned);
+      patchState.customMotto = cleaned;
+    }
+    if (
+      typeof remote.livePptWidth === 'number' &&
+      Number.isFinite(remote.livePptWidth) &&
+      remote.livePptWidth >= 300 &&
+      remote.livePptWidth <= 760
+    ) {
+      persistLivePptWidth(remote.livePptWidth);
+      patchState.livePptWidth = remote.livePptWidth;
+    }
+    if (remote.locale) {
+      useI18nStore.getState().applyRemoteLocale(remote.locale);
+    }
+    set(patchState);
+  };
+
+  const schedulePreferencesSync = (patch: PreferencesPatch) => {
+    pendingPrefsPatch = {
+      ...(pendingPrefsPatch ?? {}),
+      ...patch,
+      ...(patch.settings || pendingPrefsPatch?.settings
+        ? {
+            settings: {
+              ...(pendingPrefsPatch?.settings ?? {}),
+              ...(patch.settings ?? {}),
+            },
+          }
+        : {}),
+    };
+
+    if (prefsSyncTimer !== null) {
+      clearTimeout(prefsSyncTimer);
+    }
+    prefsSyncTimer = setTimeout(() => {
+      prefsSyncTimer = null;
+      const toSend = pendingPrefsPatch;
+      pendingPrefsPatch = null;
+      if (!toSend) return;
+      void cloudSync.savePreferences(toSend).catch(() => {
+        // Offline graceful degradation: localStorage still holds the preference
+      });
+    }, PREFS_SYNC_DEBOUNCE_MS);
   };
 
   return {
@@ -588,6 +727,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     activeDocId: '',
     initialized: false,
     settings: initialSettings,
+    customMotto: initialCustomMotto,
+    livePptWidth: initialLivePptWidth,
     isDirty: false,
     lastSavedAt: null,
     syncStatus: INITIAL_SYNC_STATUS,
@@ -601,19 +742,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
 
       applyThemeToDocument(get().settings.theme);
 
-      // Ensure different users on the same browser never see another user's cached local docs
+      // Ensure different users on the same browser never see another user's cached local docs/prefs
       const OWNER_KEY = 'typomark-cache-owner';
+      let switchedUser = false;
       if (ownerUserId && typeof window !== 'undefined') {
         try {
           const prevOwner = window.localStorage.getItem(OWNER_KEY);
           if (prevOwner && prevOwner !== ownerUserId) {
+            switchedUser = true;
             await clearAllDocumentsFromDb();
+            window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
+            window.localStorage.removeItem(CUSTOM_MOTTO_STORAGE_KEY);
+            window.localStorage.removeItem(LIVE_PPT_WIDTH_STORAGE_KEY);
+            applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
+            applyTypographyToDocument(DEFAULT_EDITOR_SETTINGS);
+            set({
+              settings: { ...DEFAULT_EDITOR_SETTINGS },
+              customMotto: '',
+              livePptWidth: 440,
+            });
           }
           window.localStorage.setItem(OWNER_KEY, ownerUserId);
         } catch {
           // Ignore storage issues
         }
       }
+
+      if (unsubscribeLocaleSync) {
+        unsubscribeLocaleSync();
+      }
+      unsubscribeLocaleSync = onUserLocaleChange((nextLocale) => {
+        schedulePreferencesSync({ locale: nextLocale });
+      });
 
       // Step 1: Instant local hydration from IndexedDB (works 100% offline!)
       const [rawLocalDocs, persistedOutbox, baseSnapshotsMap] = await Promise.all([
@@ -683,7 +843,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           },
         }));
 
-        const { docs: remoteMetaList, folders: remoteFolders } = await cloudSync.listDocs(true);
+        const [{ docs: remoteMetaList, folders: remoteFolders }, remotePrefs] =
+          await Promise.all([
+            cloudSync.listDocs(true),
+            cloudSync.getPreferences().catch(() => null),
+          ]);
+
+        if (remotePrefs) {
+          applyRemotePreferences(remotePrefs);
+        } else if (!switchedUser) {
+          // First time this account syncs preferences: upload current local profile to OSS
+          const currentState = get();
+          void cloudSync
+            .savePreferences({
+              settings: currentState.settings as unknown as Record<string, unknown>,
+              locale: useI18nStore.getState().locale,
+              customMotto: currentState.customMotto,
+              livePptWidth: currentState.livePptWidth,
+            })
+            .catch(() => {});
+        }
         if (Array.isArray(remoteFolders)) {
           set({ folders: remoteFolders });
         }
@@ -957,6 +1136,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     },
 
     flushBeforeUnload: () => {
+      if (pendingPrefsPatch) {
+        const toSend = pendingPrefsPatch;
+        pendingPrefsPatch = null;
+        if (prefsSyncTimer !== null) {
+          clearTimeout(prefsSyncTimer);
+          prefsSyncTimer = null;
+        }
+        cloudSync.savePreferencesKeepalive(toSend);
+      }
       const target = pendingCloudDoc ?? pendingSaveDoc;
       if (!target) return;
       const baseVersion = get().docVersions[target.id];
@@ -1428,6 +1616,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       }
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
     },
 
     setTheme: (theme: TyporaTheme) => {
@@ -1435,42 +1624,63 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const next: EditorSettings = { ...get().settings, theme };
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
+    },
+
+    setCustomMotto: (motto: string) => {
+      const cleaned = motto.trim().slice(0, 120);
+      persistCustomMotto(cleaned);
+      set({ customMotto: cleaned });
+      schedulePreferencesSync({ customMotto: cleaned });
+    },
+
+    setLivePptWidth: (width: number) => {
+      const clamped = Math.min(760, Math.max(300, Math.round(width)));
+      persistLivePptWidth(clamped);
+      set({ livePptWidth: clamped });
+      schedulePreferencesSync({ livePptWidth: clamped });
     },
 
     toggleSourceMode: () => {
       const next = { ...get().settings, sourceMode: !get().settings.sourceMode };
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
     },
 
     toggleFocusMode: () => {
       const next = { ...get().settings, focusMode: !get().settings.focusMode };
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
     },
 
     toggleTypewriterMode: () => {
       const next = { ...get().settings, typewriterMode: !get().settings.typewriterMode };
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
     },
 
     toggleEmacsMode: () => {
       const next = { ...get().settings, emacsMode: !get().settings.emacsMode };
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
     },
 
     toggleSidebar: () => {
       const next = { ...get().settings, sidebarOpen: !get().settings.sidebarOpen };
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
     },
 
     toggleOutline: () => {
       const next = { ...get().settings, outlineOpen: !get().settings.outlineOpen };
       persistSettings(next);
       set({ settings: next });
+      schedulePreferencesSync({ settings: next as unknown as Record<string, unknown> });
     },
 
     resetStarterDocs: async () => {
@@ -1666,6 +1876,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         disconnectEvents();
         disconnectEvents = null;
       }
+      if (unsubscribeLocaleSync) {
+        unsubscribeLocaleSync();
+        unsubscribeLocaleSync = null;
+      }
       if (autoSaveTimer !== null) {
         clearTimeout(autoSaveTimer);
         autoSaveTimer = null;
@@ -1674,8 +1888,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         clearTimeout(cloudSyncTimer);
         cloudSyncTimer = null;
       }
+      if (prefsSyncTimer !== null) {
+        clearTimeout(prefsSyncTimer);
+        prefsSyncTimer = null;
+      }
       pendingSaveDoc = null;
       pendingCloudDoc = null;
+      pendingPrefsPatch = null;
       dirtyCloudIds.clear();
       await clearAllDocumentsFromDb();
       set({

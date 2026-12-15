@@ -1525,3 +1525,135 @@ describe('HTTP Security Hardening (CORS, CSRF, Headers, Asset XSS, Body Caps & R
     expect(getClientIp(spoofedReq, fakeExternalServer)).toBe('198.51.100.77');
   });
 });
+
+describe('User Preferences Cloud Persistence & Isolation (/api/v1/preferences)', () => {
+  test('persists per-user theme/fonts/locale/motto across server restarts with strict user isolation', async () => {
+    const tmpDir = await makeTempDir();
+    const srv1 = await createTypoMarkServer({
+      port: 0,
+      dataDir: tmpDir,
+      disableRateLimit: true,
+    });
+
+    try {
+      // Unauthenticated -> 401
+      const unauth = await fetch(`${srv1.url}/api/v1/preferences`);
+      expect(unauth.status).toBe(401);
+
+      // Register Alice & Bob
+      const regAlice = await fetch(`${srv1.url}/api/v1/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'pref_alice', password: 'password123' }),
+      });
+      expect(regAlice.status).toBe(201);
+      const aliceCookie = extractSessionCookie(regAlice);
+
+      const regBob = await fetch(`${srv1.url}/api/v1/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'pref_bob', password: 'password123' }),
+      });
+      expect(regBob.status).toBe(201);
+      const bobCookie = extractSessionCookie(regBob);
+
+      // Initially null
+      const initGet = await fetch(`${srv1.url}/api/v1/preferences`, {
+        headers: { Cookie: aliceCookie },
+      });
+      expect(initGet.status).toBe(200);
+      expect(((await initGet.json()) as { preferences: unknown }).preferences).toBeNull();
+
+      // Alice saves her personalized settings, locale, motto & PPT width
+      const putRes = await fetch(`${srv1.url}/api/v1/preferences`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+        body: JSON.stringify({
+          settings: {
+            theme: 'night',
+            fontSize: 18,
+            cjkFont: 'noto-serif-sc',
+            paragraphFirstLineIndent: true,
+          },
+          locale: 'zh-CN',
+          customMotto: '行而不辍，未来可期',
+          livePptWidth: 520,
+        }),
+      });
+      expect(putRes.status).toBe(200);
+
+      // Partial PATCH merges without clobbering existing settings or motto
+      const patchRes = await fetch(`${srv1.url}/api/v1/preferences`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+        body: JSON.stringify({
+          settings: { fontSize: 19 },
+        }),
+      });
+      expect(patchRes.status).toBe(200);
+      const patched = (
+        (await patchRes.json()) as {
+          preferences: {
+            settings: Record<string, unknown>;
+            locale: string;
+            customMotto: string;
+            livePptWidth: number;
+          };
+        }
+      ).preferences;
+      expect(patched.settings.theme).toBe('night');
+      expect(patched.settings.fontSize).toBe(19);
+      expect(patched.settings.cjkFont).toBe('noto-serif-sc');
+      expect(patched.customMotto).toBe('行而不辍，未来可期');
+      expect(patched.livePptWidth).toBe(520);
+
+      // Strict user isolation: Bob still sees null (not Alice's preferences!)
+      const bobGet = await fetch(`${srv1.url}/api/v1/preferences`, {
+        headers: { Cookie: bobCookie },
+      });
+      expect(bobGet.status).toBe(200);
+      expect(((await bobGet.json()) as { preferences: unknown }).preferences).toBeNull();
+    } finally {
+      await srv1.stop();
+    }
+
+    // Restart server on the same dataDir -> Alice logs in from a "new browser" and gets her exact prefs!
+    const srv2 = await createTypoMarkServer({
+      port: 0,
+      dataDir: tmpDir,
+      disableRateLimit: true,
+    });
+    try {
+      const loginAlice2 = await fetch(`${srv2.url}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'pref_alice', password: 'password123' }),
+      });
+      expect(loginAlice2.status).toBe(200);
+      const cookie2 = extractSessionCookie(loginAlice2);
+
+      const persistedRes = await fetch(`${srv2.url}/api/v1/preferences`, {
+        headers: { Cookie: cookie2 },
+      });
+      expect(persistedRes.status).toBe(200);
+      const persisted = (
+        (await persistedRes.json()) as {
+          preferences: {
+            settings: Record<string, unknown>;
+            locale: string;
+            customMotto: string;
+            livePptWidth: number;
+          };
+        }
+      ).preferences;
+      expect(persisted.settings.theme).toBe('night');
+      expect(persisted.settings.fontSize).toBe(19);
+      expect(persisted.settings.paragraphFirstLineIndent).toBe(true);
+      expect(persisted.locale).toBe('zh-CN');
+      expect(persisted.customMotto).toBe('行而不辍，未来可期');
+      expect(persisted.livePptWidth).toBe(520);
+    } finally {
+      await srv2.stop();
+    }
+  });
+});

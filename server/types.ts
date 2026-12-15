@@ -93,7 +93,16 @@ export type SyncEventName =
   | 'doc.deleted'
   | 'doc.restored'
   | 'folders.updated'
-  | 'export.updated';
+  | 'export.updated'
+  | 'preferences.updated';
+
+export interface UserPreferencesRecord {
+  settings: Record<string, string | number | boolean>;
+  locale?: 'zh-CN' | 'en' | 'ja';
+  customMotto?: string;
+  livePptWidth?: number;
+  updatedAt: number;
+}
 
 export type ApiTokenScope = 'read' | 'write' | 'export';
 

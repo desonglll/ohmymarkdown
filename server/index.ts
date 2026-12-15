@@ -966,6 +966,39 @@ export async function createTypoMarkServer(
         });
       }
 
+      // ---- Authenticated & Strictly Workspace-Isolated User Preferences (OSS Persisted) ----
+      if (pathname === '/api/v1/preferences') {
+        if (method === 'GET') {
+          const sessionUser = requireAuth(req, 'read');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const preferences = await storage.getPreferences(ws);
+          return jsonResponse(req, { preferences }, 200, { 'Cache-Control': 'no-store' });
+        }
+
+        if (method === 'PUT' || method === 'PATCH') {
+          const sessionUser = requireAuth(req, 'write');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const body = await readJsonBody<{
+            settings?: Record<string, unknown>;
+            locale?: unknown;
+            customMotto?: unknown;
+            livePptWidth?: unknown;
+            clientId?: string;
+          }>(req, AUTH_JSON_BODY_MAX_BYTES);
+          const clientId = getClientIdFromRequest(req, url, body.clientId);
+          const preferences = await storage.savePreferences(ws, {
+            settings: body.settings,
+            locale: body.locale,
+            customMotto: body.customMotto,
+            livePptWidth: body.livePptWidth,
+          });
+          events.broadcast(ws, 'preferences.updated', { preferences, clientId });
+          return jsonResponse(req, { preferences }, 200, { 'Cache-Control': 'no-store' });
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
       // ---- Authenticated & Strictly Workspace-Isolated Docs Collection ----
       if (pathname === '/api/v1/docs') {
         if (method === 'GET') {

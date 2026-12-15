@@ -94,6 +94,7 @@ export function App() {
     activeDocId,
     initialized,
     settings,
+    livePptWidth,
     isDirty,
     lastSavedAt,
     syncStatus,
@@ -123,6 +124,7 @@ export function App() {
     importWorkspaceZip,
     updateSettings,
     setTheme,
+    setLivePptWidth,
     toggleSourceMode,
     toggleFocusMode,
     toggleTypewriterMode,
@@ -175,15 +177,6 @@ export function App() {
     splitMode: SlideSplitMode;
   }>({ slideIndex: 0, splitMode: 'auto' });
   const [livePptOpen, setLivePptOpen] = useState(false);
-  const [livePptWidth, setLivePptWidth] = useState<number>(() => {
-    try {
-      const saved = Number(window.localStorage.getItem('typomark-live-ppt-width'));
-      if (Number.isFinite(saved) && saved >= 300 && saved <= 760) return saved;
-    } catch {
-      // Ignore storage errors
-    }
-    return 440;
-  });
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [externalRenameDocId, setExternalRenameDocId] = useState<string | null>(null);
   const [externalRenameFolder, setExternalRenameFolder] = useState<string | null>(null);
@@ -1263,11 +1256,6 @@ export function App() {
             isMobile={isMobile}
             onResizeWidth={(nextWidth) => {
               setLivePptWidth(nextWidth);
-              try {
-                window.localStorage.setItem('typomark-live-ppt-width', String(nextWidth));
-              } catch {
-                // Ignore
-              }
             }}
             onClose={() => setLivePptOpen(false)}
             onJumpToLine={(line) => {

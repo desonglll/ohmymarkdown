@@ -5,22 +5,14 @@ import {
   INSPIRATIONAL_QUOTES,
 } from '../data/inspirationalQuotes';
 import { useI18n } from '../i18n';
+import { useWorkspaceStore } from '../store';
 
-const CUSTOM_MOTTO_STORAGE_KEY = 'typomark-custom-motto';
 const QUOTE_INDEX_STORAGE_KEY = 'typomark-quote-index';
 
 export interface InspirationalQuoteProps {
   /** Compact mobile variant rendered as a subtle thin strip */
   compact?: boolean;
   className?: string;
-}
-
-function readStoredCustomMotto(): string {
-  try {
-    return window.localStorage.getItem(CUSTOM_MOTTO_STORAGE_KEY)?.trim() ?? '';
-  } catch {
-    return '';
-  }
 }
 
 function readStoredQuoteIndex(listLength: number): number {
@@ -51,7 +43,8 @@ export const InspirationalQuote: React.FC<InspirationalQuoteProps> = ({
   const [quoteIndex, setQuoteIndex] = useState<number>(() =>
     readStoredQuoteIndex(quotes.length)
   );
-  const [customMotto, setCustomMotto] = useState<string>(() => readStoredCustomMotto());
+  const customMotto = useWorkspaceStore((s) => s.customMotto);
+  const setCustomMotto = useWorkspaceStore((s) => s.setCustomMotto);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [fading, setFading] = useState(false);
@@ -88,13 +81,6 @@ export const InspirationalQuote: React.FC<InspirationalQuoteProps> = ({
   const cycleNextQuote = useCallback(() => {
     if (editing) return;
     if (customMotto) {
-      // If user has a custom motto, clicking the refresh icon clears custom mode temporarily
-      // or cycles curated quotes while keeping custom motto cleared on explicit switch.
-      try {
-        window.localStorage.removeItem(CUSTOM_MOTTO_STORAGE_KEY);
-      } catch {
-        // Ignore
-      }
       setCustomMotto('');
     }
     setFading(true);
@@ -127,17 +113,8 @@ export const InspirationalQuote: React.FC<InspirationalQuoteProps> = ({
   const commitEdit = useCallback(() => {
     const cleaned = draft.trim().slice(0, 120);
     setCustomMotto(cleaned);
-    try {
-      if (cleaned) {
-        window.localStorage.setItem(CUSTOM_MOTTO_STORAGE_KEY, cleaned);
-      } else {
-        window.localStorage.removeItem(CUSTOM_MOTTO_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore
-    }
     setEditing(false);
-  }, [draft]);
+  }, [draft, setCustomMotto]);
 
   const cancelEdit = useCallback(() => {
     setEditing(false);
