@@ -1,6 +1,8 @@
 {
-  "name": "typomark-online",
+  "name": "ohmymarkdown",
   "version": "1.0.0",
+  "description": "OhMyMarkdown — Seamless Typora-style online Markdown editor with Emacs keybindings, Live PPT Studio, per-user Git sync, OSS durability & AI MCP server",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
