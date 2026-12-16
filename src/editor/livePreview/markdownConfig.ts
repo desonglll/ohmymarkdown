@@ -28,6 +28,55 @@ function isEscapedAt(
 }
 
 /**
+ * First-class @lezer/markdown YAML Frontmatter extension (`--- ... ---` at document start).
+ *
+ * Prevents Lezer from misparsing YAML frontmatter blocks in Source Mode as a HorizontalRule
+ * followed by a bold SetextHeading2 (which also mis-highlighted timestamps like `19:44:26`).
+ */
+export const YamlFrontmatterExtension: MarkdownConfig = {
+  defineNodes: [
+    { name: 'YamlFrontmatter', style: tags.meta },
+    { name: 'YamlFrontmatterMark', style: tags.processingInstruction },
+  ],
+  parseBlock: [
+    {
+      name: 'YamlFrontmatter',
+      before: 'HorizontalRule',
+      parse(cx, line) {
+        if (cx.lineStart !== 0 || line.pos !== 0) return false;
+        if (!/^---\s*$/.test(line.text)) return false;
+
+        // Peek next line without mutating parser state so a lone `---` HR still works
+        const nextText = cx.peekLine();
+        if (!/^(?:[A-Za-z0-9_.-]+\s*:|(?:---|\.\.\.)\s*$)/.test(nextText)) {
+          return false;
+        }
+
+        const openStart = 0;
+        const openEnd = line.text.length;
+        const marks = [cx.elt('YamlFrontmatterMark', openStart, openEnd)];
+
+        while (cx.nextLine()) {
+          if (/^(?:---|\.\.\.)\s*$/.test(line.text)) {
+            const closeStart = cx.lineStart;
+            const closeEnd = closeStart + line.text.length;
+            marks.push(cx.elt('YamlFrontmatterMark', closeStart, closeEnd));
+            cx.nextLine();
+            cx.addElement(cx.elt('YamlFrontmatter', openStart, closeEnd, marks));
+            return true;
+          }
+        }
+
+        cx.addElement(
+          cx.elt('YamlFrontmatter', openStart, cx.lineStart + line.text.length, marks)
+        );
+        return true;
+      },
+    },
+  ],
+};
+
+/**
  * First-class @lezer/markdown LaTeX Math extension (`$...$` inline & `$$...$$` display).
  *
  * Consumes math spans atomically BEFORE Lezer's `Emphasis`, `Subscript`, `Superscript`,
@@ -281,6 +330,7 @@ export function createMarkdownLanguageSupport(): Extension {
       // hijacks Enter/Backspace ahead of our Typora-grade listEngine keymap.
       addKeymap: false,
       extensions: [
+        YamlFrontmatterExtension,
         GFM,
         Table,
         TaskList,

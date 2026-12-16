@@ -1896,15 +1896,16 @@
   opacity: 1 !important;
 }
 
-/* Typewriter Mode: keep active line dead-center vertically (50% viewport)
-   even at the very top or very bottom of the document */
-.typora-editor-host .cm-editor.cm-typewriter-mode .cm-content,
-.typora-editor-host .cm-editor.cm-source-mode.cm-typewriter-mode .cm-content {
-  padding-top: 46vh !important;
-  padding-bottom: 50vh !important;
+/* Source Code Mode (Classic Typora clean monospace editor) */
+.typora-editor-host .cm-editor.cm-source-mode {
+  box-sizing: border-box;
+  transition: padding-left 180ms ease;
 }
 
-/* Source Code Mode (Classic Typora clean monospace editor) */
+.typora-editor-host.has-left-outline .cm-editor.cm-source-mode {
+  padding-left: 236px;
+}
+
 .typora-editor-host .cm-editor.cm-source-mode .cm-content {
   font-family: var(--font-mono);
   font-size: calc(var(--editor-font-size, 16px) * 0.91);
@@ -1914,6 +1915,29 @@
   margin-left: 0 !important;
   margin-right: auto !important;
   padding: 28px 44px 50vh !important;
+}
+
+.typora-editor-host.has-left-outline:not(.has-margin-notes) .cm-editor.cm-source-mode .cm-content {
+  flex: 1 1 auto !important;
+  max-width: min(var(--editor-max-width, 860px) + 80px, 960px) !important;
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+.typora-editor-host.has-margin-notes:not(.has-left-outline) .cm-editor.cm-source-mode .cm-content,
+.typora-editor-host.has-left-outline.has-margin-notes .cm-editor.cm-source-mode .cm-content {
+  flex: 1 1 auto !important;
+  max-width: min(var(--editor-max-width, 860px) + 80px, calc(100% - 268px)) !important;
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+/* Typewriter Mode: keep active line dead-center vertically (50% viewport)
+   even at the very top or very bottom of the document */
+.typora-editor-host .cm-editor.cm-typewriter-mode .cm-content,
+.typora-editor-host .cm-editor.cm-source-mode.cm-typewriter-mode .cm-content {
+  padding-top: 46vh !important;
+  padding-bottom: 50vh !important;
 }
 
 .cm-source-mode .cm-line {
@@ -1930,6 +1954,10 @@
   border-right: 1px solid var(--subtle-border-color);
   padding-right: 6px;
   margin-right: 12px;
+}
+
+.typora-editor-host.has-left-outline .cm-editor.cm-source-mode .cm-gutters {
+  border-left: 1px solid var(--subtle-border-color);
 }
 
 .cm-source-mode .cm-lineNumbers .cm-gutterElement {
