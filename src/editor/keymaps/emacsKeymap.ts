@@ -1491,7 +1491,33 @@ export function handleEmacsKeyEvent(
 
     // --- Killing, Yanking & Editing ---
     case 'C-d': {
-      const to = Math.min(doc.length, head + repeat);
+      // Standard delete-selection-mode / macOS Cocoa Emacs behavior:
+      // When text is selected, C-d deletes the entire selected region(s) instead of 1 char.
+      if (view.state.selection.ranges.some((r) => !r.empty)) {
+        const tr = view.state.changeByRange((range) => {
+          if (range.empty) return { range };
+          return {
+            changes: { from: range.from, to: range.to, insert: '' },
+            range: EditorSelection.cursor(range.from),
+          };
+        });
+        view.dispatch(tr, {
+          scrollIntoView: true,
+          effects: setEmacsStateEffect.of(
+            clearArgPatch('delete-char', { markActive: false })
+          ),
+        });
+        return true;
+      }
+
+      // Advance `repeat` Unicode code points forward so emoji surrogate pairs never split in half
+      let to = head;
+      const docText = doc.toString();
+      for (let i = 0; i < repeat && to < docText.length; i++) {
+        const cp = docText.codePointAt(to);
+        to += cp !== undefined && cp > 0xffff ? 2 : 1;
+      }
+
       if (to > head) {
         view.dispatch({
           changes: { from: head, to, insert: '' },
@@ -1665,6 +1691,18 @@ export function handleEmacsKeyEvent(
     }
 
     case 'M-d': {
+      if (sel.from !== sel.to) {
+        const killed = doc.sliceString(sel.from, sel.to);
+        killRing.push(killed, emacs.lastCommand === 'kill', false);
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: '' },
+          selection: EditorSelection.cursor(sel.from),
+          effects: setEmacsStateEffect.of(
+            clearArgPatch('kill', { markActive: false })
+          ),
+        });
+        return true;
+      }
       const text = doc.toString();
       const end = findWordForward(text, head, repeat);
       if (end > head) {
@@ -1682,6 +1720,18 @@ export function handleEmacsKeyEvent(
     }
 
     case 'M-Backspace': {
+      if (sel.from !== sel.to) {
+        const killed = doc.sliceString(sel.from, sel.to);
+        killRing.push(killed, false, emacs.lastCommand === 'kill');
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: '' },
+          selection: EditorSelection.cursor(sel.from),
+          effects: setEmacsStateEffect.of(
+            clearArgPatch('kill', { markActive: false })
+          ),
+        });
+        return true;
+      }
       const text = doc.toString();
       const start = findWordBackward(text, head, repeat);
       if (start < head) {

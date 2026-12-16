@@ -1166,4 +1166,35 @@ describe('Typora-Grade List Engine (Enter, Shift+Enter, Tab/Shift+Tab, Backspace
     expect(toggleListFoldAtCursor(view)).toBe(true);
     expect(isListLineFolded(state, 0)).toBe(false);
   });
+
+  test('Emacs C-d deletes entire active selection (delete-selection-mode) and single char/emoji when collapsed', () => {
+    const { callbacks } = createCallbacks();
+    const killRing = new KillRing();
+
+    // 1. Non-empty selection -> C-d deletes the whole selected block
+    const vSel = createHeadlessView('Hello 大模型网关 World', 6, 11, true);
+    expect(
+      handleEmacsKeyEvent(
+        vSel,
+        makeKeyEvent({ key: 'd', code: 'KeyD', ctrlKey: true }),
+        callbacks,
+        killRing
+      )
+    ).toBe(true);
+    expect(vSel.text()).toBe('Hello  World');
+    expect(vSel.cursor()).toBe(6);
+
+    // 2. Collapsed caret -> C-d deletes one character (including surrogate-pair emoji) forward
+    const vCollapsed = createHeadlessView('A🚀B', 1, 1, true);
+    expect(
+      handleEmacsKeyEvent(
+        vCollapsed,
+        makeKeyEvent({ key: 'd', code: 'KeyD', ctrlKey: true }),
+        callbacks,
+        killRing
+      )
+    ).toBe(true);
+    expect(vCollapsed.text()).toBe('AB');
+    expect(vCollapsed.cursor()).toBe(1);
+  });
 });
