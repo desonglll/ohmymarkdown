@@ -195,6 +195,7 @@ export {
   replaceEmojiShortcodes,
 } from './emojiMap';
 export {
+  computeKinsokuGlueRange,
   inlineLinkClickHandler,
   inlinePreviewPlugin,
   livePreviewLinePrefixGuard,

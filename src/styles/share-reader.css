@@ -17,6 +17,7 @@
   color: var(--text-color);
   word-wrap: break-word;
   overflow-wrap: break-word;
+  line-break: strict;
   -webkit-font-smoothing: antialiased;
 }
 

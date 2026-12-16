@@ -50,6 +50,17 @@
   transition: margin-left 180ms ease, max-width 180ms ease;
 }
 
+/* Strict CJK Kinsoku (避头尾 / 禁则) line breaking in Live Preview prose */
+.typora-editor-host .cm-editor:not(.cm-source-mode) .cm-content {
+  line-break: strict;
+}
+
+/* Keeps inline widgets ($Q$, [^1], :emoji:, <kbd>) glued to immediately adjacent
+   opening/closing CJK punctuation so commas/periods never orphan at line start */
+.cm-md-kinsoku-glue {
+  white-space: nowrap;
+}
+
 /* Feishu-style inline margin notes: keeps paper centered on wide monitors,
    gently shifts left only when needed to guarantee clean right blank margin */
 .typora-editor-host.has-margin-notes .cm-editor .cm-content {

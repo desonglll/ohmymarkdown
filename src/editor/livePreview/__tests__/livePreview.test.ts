@@ -6,6 +6,7 @@ import {
   addTableRow,
   blockWidgetsField,
   computeDocumentStats,
+  computeKinsokuGlueRange,
   createFocusModeExtension,
   createLivePreviewExtension,
   createMarkdownLanguageSupport,
@@ -766,5 +767,61 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
       '$h_{\\mathcal{N}(v)}$',
       '$h_v^K$',
     ]);
+  });
+
+  test('YamlFrontmatterExtension parses YAML frontmatter atomically instead of SetextHeading2', () => {
+    const doc = [
+      '---',
+      'title: LLM Gateway 压测报告 PPT',
+      'date: 2026-12-16 19:44:26',
+      'tags: []',
+      '---',
+      '',
+      '# 正文标题',
+    ].join('\n');
+
+    const state = EditorState.create({
+      doc,
+      extensions: [createMarkdownLanguageSupport()],
+    });
+    const tree = ensureSyntaxTree(state, doc.length, 2000);
+    expect(tree !== null).toBe(true);
+
+    const nodes: string[] = [];
+    tree!.iterate({
+      enter(node) {
+        if (node.name === 'YamlFrontmatter' || node.name.startsWith('SetextHeading')) {
+          nodes.push(node.name);
+        }
+      },
+    });
+
+    expect(nodes).toEqual(['YamlFrontmatter']);
+  });
+
+  test('computeKinsokuGlueRange binds inline widgets to adjacent CJK/Western punctuation (避头尾禁则)', () => {
+    const line1 = '把外循环从遍历 $K, V$ 改成了遍历 $Q$，减少了同步通信';
+    const qStart = line1.indexOf('$Q$');
+    const qEnd = qStart + '$Q$'.length;
+    const glued1 = computeKinsokuGlueRange(line1, qStart, qEnd);
+    expect(glued1 !== null).toBe(true);
+    expect(line1.slice(glued1!.from, glued1!.to)).toBe('$Q$，');
+
+    // Space-separated `$K, V$` has no adjacent punctuation -> no unnecessary glue
+    const kvStart = line1.indexOf('$K, V$');
+    expect(computeKinsokuGlueRange(line1, kvStart, kvStart + '$K, V$'.length)).toBeNull();
+
+    // Opening bracket before + closing bracket & comma after
+    const line2 = '减少同步通信（$Q$），以及 **$x$**。';
+    const q2Start = line2.indexOf('$Q$');
+    const glued2 = computeKinsokuGlueRange(line2, q2Start, q2Start + 3);
+    expect(glued2 !== null).toBe(true);
+    expect(line2.slice(glued2!.from, glued2!.to)).toBe('（$Q$），');
+
+    // Inline math inside bold followed by CJK period
+    const xStart = line2.indexOf('$x$');
+    const glued3 = computeKinsokuGlueRange(line2, xStart, xStart + 3);
+    expect(glued3 !== null).toBe(true);
+    expect(line2.slice(glued3!.from, glued3!.to)).toBe('$x$**。');
   });
 });

@@ -700,6 +700,52 @@ class LineDecorationCollector {
   }
 }
 
+const KINSOKU_BEFORE_RE = /[（《【『「“‘(\[]{1,4}$/;
+const KINSOKU_AFTER_RE =
+  /^(?:(?:\*{1,3}|_{1,3}|~~|==)(?=[，。、；：！？）》】』」”’…—·,.;:!?\)\]]))?[，。、；：！？）》】』」”’…—·,.;:!?\)\]]{1,4}/;
+
+/**
+ * CJK Kinsoku (避头尾 / 禁则) glue for CodeMirror inline widgets (`$Q$`, `[^1]`, `:emoji:`, `<kbd>`).
+ *
+ * CodeMirror wraps `contenteditable="false"` inline widgets with `<img class="cm-widgetBuffer">`
+ * and `display: inline-block`, which UAX #14 treats as Object Replacement Characters (`U+FFFC`),
+ * causing Blink/WebKit to allow illegal line breaks before `，` / `。` / `）` or after `（`.
+ * Wrapping the widget together with its immediately adjacent opening/closing punctuation in a
+ * non-wrapping mark (`cm-md-kinsoku-glue`) preserves 100% cursor/selection fidelity while
+ * guaranteeing punctuation never orphans at the start or end of a line.
+ */
+export function computeKinsokuGlueRange(
+  lineText: string,
+  startOffset: number,
+  endOffset: number
+): { from: number; to: number } | null {
+  const beforeSlice = lineText.slice(Math.max(0, startOffset - 4), startOffset);
+  const beforeMatch = KINSOKU_BEFORE_RE.exec(beforeSlice);
+  const glueStart = beforeMatch ? startOffset - beforeMatch[0].length : startOffset;
+
+  const afterSlice = lineText.slice(endOffset, endOffset + 10);
+  const afterMatch = KINSOKU_AFTER_RE.exec(afterSlice);
+  const glueEnd = afterMatch ? endOffset + afterMatch[0].length : endOffset;
+
+  if (glueStart < startOffset || glueEnd > endOffset) {
+    return { from: glueStart, to: glueEnd };
+  }
+  return null;
+}
+
+function glueKinsokuAround(
+  collector: LineDecorationCollector,
+  lineText: string,
+  lineFrom: number,
+  startOffset: number,
+  endOffset: number
+): void {
+  const glued = computeKinsokuGlueRange(lineText, startOffset, endOffset);
+  if (glued) {
+    collector.addMark(lineFrom + glued.from, lineFrom + glued.to, 'cm-md-kinsoku-glue');
+  }
+}
+
 function decorateInlineMarkdown(
   view: EditorView,
   lineText: string,
@@ -769,6 +815,9 @@ function decorateInlineMarkdown(
         absEnd,
         new InlineMathWidget(tex, absStart)
       );
+      if (tex.length <= 80) {
+        glueKinsokuAround(collector, lineText, lineFrom, start, end);
+      }
     }
   }
 
@@ -885,6 +934,7 @@ function decorateInlineMarkdown(
           options.onJumpToLine
         )
       );
+      glueKinsokuAround(collector, lineText, lineFrom, start, end);
     }
   }
 
@@ -937,6 +987,9 @@ function decorateInlineMarkdown(
     } else {
       collector.addReplace(absStart, displayStart);
       collector.addReplace(displayEnd, absEnd);
+      if (displayEnd - displayStart <= 24) {
+        glueKinsokuAround(collector, lineText, lineFrom, start, end);
+      }
     }
 
     collector.markAtomic(absStart, absEnd);
@@ -1077,6 +1130,9 @@ function decorateInlineMarkdown(
       } else {
         collector.addReplace(absStart, contentFrom);
         collector.addReplace(contentTo, absEnd);
+        if (className === 'cm-md-kbd' && contentTo - contentFrom <= 24) {
+          glueKinsokuAround(collector, lineText, lineFrom, start, end);
+        }
       }
     }
   };
@@ -1157,6 +1213,7 @@ function decorateInlineMarkdown(
     const active = caretIntersectsRange(state, absStart, absEnd);
     if (!active) {
       collector.addReplace(absStart, absEnd, new EmojiWidget(emoji, m[0]));
+      glueKinsokuAround(collector, lineText, lineFrom, start, end);
     }
   }
 }
