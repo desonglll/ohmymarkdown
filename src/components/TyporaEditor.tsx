@@ -388,6 +388,13 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     slashIdxRef.current = slashSelectedIdx;
     const isSelectingPointerRef = useRef(false);
     const lastPointerTouchRef = useRef(isMobile);
+    const pointerPressMetaRef = useRef<{
+      isMultiClick: boolean;
+      downX: number;
+      downY: number;
+      movedDuringPress: boolean;
+    }>({ isMultiClick: false, downX: 0, downY: 0, movedDuringPress: false });
+    const awaitingMultiClickMouseMoveRef = useRef<{ x: number; y: number } | null>(null);
     const selectionBubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const selectionBubbleVisibleRef = useRef(false);
     selectionBubbleVisibleRef.current = selectionBubble !== null;
@@ -640,19 +647,57 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     // Hide selection bubble whenever explicit right-click ContextMenu opens
     useEffect(() => {
       if (contextMenuOpen) {
+        awaitingMultiClickMouseMoveRef.current = null;
         clearSelectionBubbleTimer();
         setSelectionBubble(null);
       }
     }, [contextMenuOpen, clearSelectionBubbleTimer]);
 
-    // Global pointerup / touchend + iOS/Android `selectionchange` + visualViewport sync
+    // Global pointermove / pointerup / touchend + iOS/Android `selectionchange` + visualViewport sync
     useEffect(() => {
       if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-      const onPointerOrTouchEnd = () => {
+      const onPointerMove = (e: PointerEvent) => {
+        if (e.pointerType === 'touch') return;
+        if (isSelectingPointerRef.current) {
+          const meta = pointerPressMetaRef.current;
+          if (
+            !meta.movedDuringPress &&
+            Math.hypot(e.clientX - meta.downX, e.clientY - meta.downY) >= 4
+          ) {
+            meta.movedDuringPress = true;
+          }
+          return;
+        }
+
+        const pending = awaitingMultiClickMouseMoveRef.current;
+        if (pending && Math.hypot(e.clientX - pending.x, e.clientY - pending.y) >= 4) {
+          awaitingMultiClickMouseMoveRef.current = null;
+          measureSelectionBubbleNow();
+        }
+      };
+
+      const onPointerOrTouchEnd = (e: Event) => {
         if (!isSelectingPointerRef.current && !lastPointerTouchRef.current) return;
         isSelectingPointerRef.current = false;
-        scheduleMeasureSelectionBubble(lastPointerTouchRef.current || isMobile ? 180 : 45);
+
+        const isTouch = lastPointerTouchRef.current || isMobile;
+        const meta = pointerPressMetaRef.current;
+
+        // Desktop double/triple-click without mouse movement: keep editor uncluttered until the mouse actually moves
+        if (!isTouch && meta.isMultiClick && !meta.movedDuringPress) {
+          const pe = e as PointerEvent;
+          awaitingMultiClickMouseMoveRef.current = {
+            x: typeof pe.clientX === 'number' ? pe.clientX : meta.downX,
+            y: typeof pe.clientY === 'number' ? pe.clientY : meta.downY,
+          };
+          clearSelectionBubbleTimer();
+          setSelectionBubble(null);
+          return;
+        }
+
+        awaitingMultiClickMouseMoveRef.current = null;
+        scheduleMeasureSelectionBubble(isTouch ? 180 : 45);
       };
 
       const onSelectionChange = () => {
@@ -680,6 +725,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
       };
 
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
       window.addEventListener('pointerup', onPointerOrTouchEnd, { passive: true });
       window.addEventListener('touchend', onPointerOrTouchEnd, { passive: true });
       document.addEventListener('selectionchange', onSelectionChange);
@@ -688,6 +734,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
       return () => {
         clearSelectionBubbleTimer();
+        window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerOrTouchEnd);
         window.removeEventListener('touchend', onPointerOrTouchEnd);
         document.removeEventListener('selectionchange', onSelectionChange);
@@ -1129,6 +1176,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           const nextText = update.state.doc.toString();
           lastEmittedContentRef.current = nextText;
           callbacksRef.current.onChange(nextText);
+          awaitingMultiClickMouseMoveRef.current = null;
           clearSelectionBubbleTimer();
           setSelectionBubble(null);
         }
@@ -1180,9 +1228,13 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
           if (update.selectionSet && !update.docChanged) {
             if (sel.from === sel.to) {
+              awaitingMultiClickMouseMoveRef.current = null;
               clearSelectionBubbleTimer();
               setSelectionBubble(null);
-            } else if (!isSelectingPointerRef.current) {
+            } else if (
+              !isSelectingPointerRef.current &&
+              !awaitingMultiClickMouseMoveRef.current
+            ) {
               scheduleMeasureSelectionBubble(lastPointerTouchRef.current ? 170 : 95);
             }
           }
@@ -1943,6 +1995,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           setHoverSlideBreak(null);
           setFlagHovered(false);
         }}
+        onMouseDown={(e) => {
+          if (e.detail >= 2 && !lastPointerTouchRef.current && !isMobile) {
+            pointerPressMetaRef.current.isMultiClick = true;
+          }
+        }}
         onPointerDown={(e) => {
           const target = e.target as HTMLElement | null;
           if (
@@ -1956,6 +2013,13 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           lastPointerTouchRef.current = touch;
           setIsTouchPointer(touch || isMobile);
           isSelectingPointerRef.current = true;
+          awaitingMultiClickMouseMoveRef.current = null;
+          pointerPressMetaRef.current = {
+            isMultiClick: false,
+            downX: e.clientX,
+            downY: e.clientY,
+            movedDuringPress: false,
+          };
           clearSelectionBubbleTimer();
           setSelectionBubble(null);
         }}
