@@ -99,6 +99,7 @@ import {
   aiGhostStateField,
   clearAiGhostEffect,
   createAiInlineCompletionExtension,
+  resolveTabIntent,
   selectAiCandidateEffect,
   setAiGhostStateEffect,
   type AiGhostState,
@@ -359,6 +360,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     // AI Inline Completion & Option+Enter Multi-Candidate Steering state
     const [aiStatus, setAiStatus] = useState<AiUserStatus | null>(null);
     const [aiGhostUi, setAiGhostUi] = useState<AiGhostState>(INITIAL_AI_GHOST_STATE);
+    const [aiTabYieldsToIndent, setAiTabYieldsToIndent] = useState(false);
     const [aiAnchorCoords, setAiAnchorCoords] = useState<{
       top: number;
       bottom: number;
@@ -1652,10 +1654,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           setAiGhostUi(nextAi);
           if (nextAi.phase === 'idle' && !nextAi.steeringOpen) {
             setAiAnchorCoords(null);
+            setAiTabYieldsToIndent(false);
             if (prevAi.phase === 'loading' || prevAi.phase === 'streaming') {
               cancelAiInFlight();
             }
           } else {
+            const intent = resolveTabIntent(update.state, nextAi, {
+              aiAvailable: Boolean(aiStatusRef.current?.available),
+              aiEnabled: aiMetaRef.current.aiEnabled,
+            });
+            setAiTabYieldsToIndent(intent === 'native-indent');
             const targetView = update.view;
             const anchor = nextAi.anchorPos;
             measureAiAnchorCoords(targetView, anchor);
@@ -1742,6 +1750,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           ),
           comp.emacsMode.of(buildEmacsExtension(settings.emacsMode)),
           createAiInlineCompletionExtension({
+            getAiFlags: () => ({
+              aiAvailable: Boolean(aiStatusRef.current?.available),
+              aiEnabled: aiMetaRef.current.aiEnabled,
+            }),
+            onTriggerNow: (v) => {
+              const sel = v.state.selection.main;
+              if (sel.empty) {
+                requestAiCompletion(v, { anchorPos: sel.head });
+              }
+            },
             onOpenSteering: (v) => openAiSteeringAtCursor(v),
             onDismiss: (v) => dismissAiGhost(v),
             onAccepted: () => {
@@ -1753,6 +1771,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
               }
               setAiGhostUi(INITIAL_AI_GHOST_STATE);
               setAiAnchorCoords(null);
+              setAiTabYieldsToIndent(false);
             },
           }),
           comp.typoraKeymap.of(
@@ -2825,6 +2844,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         <AiSteeringFloatingBar
           state={aiGhostUi}
           coords={aiAnchorCoords}
+          tabYieldsToIndent={aiTabYieldsToIndent}
           onSelectCandidate={(idx) => {
             const v = viewRef.current;
             if (!v) return;

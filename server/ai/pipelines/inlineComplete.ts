@@ -33,6 +33,19 @@ export function stitchCandidateText(
   // Strip trailing whitespace-only blank lines
   text = text.replace(/[ \t]+$/, '').replace(/\n{3,}$/, '\n\n');
 
+  // Guard against accidental leading spaces/tabs emitted by LLMs on flush-left Markdown prose
+  // (e.g. when continuing on a blank line right after an indented bullet list).
+  // Strictly preserve indentation inside fenced code blocks or nested list items.
+  const fenceCount = (prefix.match(/^[ \t]{0,3}(?:`{3,}|~{3,})/gm) ?? []).length;
+  const inCodeFence = fenceCount % 2 === 1;
+  const lastLineOfPrefix = prefix.slice(prefix.lastIndexOf('\n') + 1);
+  if (!inCodeFence && lastLineOfPrefix.trim() === '') {
+    // Strip accidental leading spaces/tabs before plain prose/headings (keep list markers intact)
+    text = text.replace(/^[ \t]+(?!(?:[-*+]\s|\d+[.)]\s))/, '');
+    // Also normalize flush-left prose paragraphs separated by blank lines
+    text = text.replace(/(\n\n)[ \t]+(?!(?:[-*+]\s|\d+[.)]\s))/g, '$1');
+  }
+
   // Remove accidental leading overlap with prefix tail (up to 40 chars)
   const prefixTail = prefix.slice(-40);
   if (prefixTail.length >= 4 && text.length >= 4) {

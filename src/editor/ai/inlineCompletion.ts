@@ -1,4 +1,5 @@
 import {
+  EditorState,
   Prec,
   StateEffect,
   StateField,
@@ -15,8 +16,29 @@ import type {
   InlineCompletionCandidate,
   RagSourceRef,
 } from '@/store/aiApi';
+import { parseListLine } from '@/editor/keymaps/listEngine';
+import { documentStructureField } from '@/editor/livePreview';
 
 export type AiGhostPhase = 'idle' | 'loading' | 'streaming' | 'ready' | 'error';
+
+export type CursorStructuralZone =
+  | 'selection'
+  | 'frontmatter'
+  | 'code-indent'
+  | 'code-body'
+  | 'list-empty-nestable'
+  | 'list-leading'
+  | 'list-body'
+  | 'prose-leading'
+  | 'prose-blank'
+  | 'prose-body';
+
+export type TabIntent =
+  | 'ai-accept'
+  | 'ai-wait-swallow'
+  | 'ai-trigger'
+  | 'native-indent'
+  | 'noop-swallow';
 
 export interface AiGhostState {
   phase: AiGhostPhase;
@@ -26,6 +48,8 @@ export interface AiGhostState {
   sources: RagSourceRef[];
   modelLabel: string;
   steeringOpen: boolean;
+  /** True once user explicitly interacts with AI (↑/↓ candidate pick, click, or ⌥↵ steering) */
+  userEngaged: boolean;
   instructionHistory: string[];
   errorMessage: string | null;
 }
@@ -38,6 +62,7 @@ export const INITIAL_AI_GHOST_STATE: AiGhostState = {
   sources: [],
   modelLabel: '',
   steeringOpen: false,
+  userEngaged: false,
   instructionHistory: [],
   errorMessage: null,
 };
@@ -48,21 +73,164 @@ export const selectAiCandidateEffect = StateEffect.define<number>();
 export const cycleAiCandidateEffect = StateEffect.define<1 | -1>();
 
 /**
+ * Classifies the cursor's structural Markdown zone for conflict-free Tab disambiguation
+ * (aligned with VS Code inlineSuggest + Cursor Tab + Typora/Mubu outliner semantics).
+ */
+export function getCursorStructuralZone(state: EditorState): CursorStructuralZone {
+  const sel = state.selection.main;
+  if (!sel.empty) return 'selection';
+
+  const line = state.doc.lineAt(sel.head);
+  const col = sel.head - line.from;
+  const structure = state.field(documentStructureField, false)?.structure;
+
+  if (
+    structure?.frontmatter &&
+    line.number >= structure.frontmatter.startLine &&
+    line.number <= structure.frontmatter.endLine
+  ) {
+    return 'frontmatter';
+  }
+
+  if (structure?.codeBlocks) {
+    for (const cb of structure.codeBlocks) {
+      if (line.number >= cb.startLine && line.number <= cb.endLine) {
+        const leadingLen = (/^[ \t]*/.exec(line.text)?.[0].length) ?? 0;
+        return col <= leadingLen ? 'code-indent' : 'code-body';
+      }
+    }
+  }
+
+  // Fallback fence scan when documentStructureField is not mounted (e.g. unit tests)
+  if (!structure) {
+    let inFence = false;
+    for (let ln = 1; ln < line.number; ln++) {
+      if (/^[ \t]{0,3}(`{3,}|~{3,})/.test(state.doc.line(ln).text)) {
+        inFence = !inFence;
+      }
+    }
+    if (inFence) {
+      const leadingLen = (/^[ \t]*/.exec(line.text)?.[0].length) ?? 0;
+      return col <= leadingLen ? 'code-indent' : 'code-body';
+    }
+  }
+
+  const parsedList = parseListLine(line.text);
+  if (parsedList) {
+    // Check if this is an empty list item that can legitimately nest deeper under the previous item
+    if (parsedList.content.trim() === '' && line.number > 1) {
+      const prevLine = state.doc.line(line.number - 1);
+      const prevList = parseListLine(prevLine.text);
+      if (prevList && parsedList.depth <= prevList.depth) {
+        return 'list-empty-nestable';
+      }
+    }
+    if (col <= parsedList.prefixLength && parsedList.content.trim().length > 0) {
+      return 'list-leading';
+    }
+    return 'list-body';
+  }
+
+  if (line.text.trim() === '') {
+    return 'prose-blank';
+  }
+
+  const leadingWsLen = (/^[ \t]*/.exec(line.text)?.[0].length) ?? 0;
+  if (col <= leadingWsLen) {
+    return 'prose-leading';
+  }
+
+  return 'prose-body';
+}
+
+/**
+ * Deterministic Industry-Standard Tab Arbiter:
+ * - Protects structural indentation (selections, frontmatter, code-line start, nestable empty bullets `- |`)
+ * - Never injects stray spaces/tabs into regular Markdown prose lines (even while AI is loading!)
+ * - Supports instant AI trigger on blank/prose lines when idle
+ */
+export function resolveTabIntent(
+  state: EditorState,
+  aiState: AiGhostState,
+  options: { aiAvailable: boolean; aiEnabled: boolean }
+): TabIntent {
+  const zone = getCursorStructuralZone(state);
+
+  // 1. Multi-line selections and YAML frontmatter ALWAYS belong to native indentation
+  if (zone === 'selection' || zone === 'frontmatter') {
+    return 'native-indent';
+  }
+
+  const hasCandidate =
+    (aiState.phase === 'ready' || aiState.phase === 'streaming') &&
+    aiState.candidates.length > 0 &&
+    Boolean(aiState.candidates[aiState.activeIndex]?.text);
+
+  // 2. When a ghost candidate is visible
+  if (hasCandidate) {
+    // Structural indent zones yield Tab to native indent UNLESS user explicitly engaged AI (↑↓ / ⌥↵)
+    if (
+      (zone === 'list-empty-nestable' ||
+        zone === 'code-indent' ||
+        zone === 'prose-leading') &&
+      !aiState.userEngaged &&
+      !aiState.steeringOpen
+    ) {
+      return zone === 'prose-leading' ? 'noop-swallow' : 'native-indent';
+    }
+    return 'ai-accept';
+  }
+
+  // 3. When AI is actively loading (e.g. eager Tab during Tab->Tab->Tab):
+  //    Swallow Tab on prose/body positions so raw spaces are NEVER inserted accidentally!
+  if (aiState.phase === 'loading') {
+    if (zone === 'list-empty-nestable' || zone === 'list-leading' || zone === 'code-indent') {
+      return 'native-indent';
+    }
+    return 'ai-wait-swallow';
+  }
+
+  // 4. When AI is idle (no active ghost suggestion)
+  if (
+    zone === 'list-empty-nestable' ||
+    zone === 'list-leading' ||
+    zone === 'list-body' ||
+    zone === 'code-indent' ||
+    zone === 'code-body'
+  ) {
+    return 'native-indent';
+  }
+
+  // Regular Markdown prose line or blank line:
+  // Never insert garbage leading spaces via indentWithTab! Trigger AI if available, else swallow cleanly.
+  if (zone === 'prose-body' || zone === 'prose-blank') {
+    if (options.aiEnabled && options.aiAvailable) {
+      const sel = state.selection.main;
+      const prefixSample = state.doc.sliceString(Math.max(0, sel.head - 240), sel.head);
+      if (prefixSample.trim().length >= 2) {
+        return 'ai-trigger';
+      }
+    }
+    return 'noop-swallow';
+  }
+
+  // 'prose-leading' (cursor at very start of an existing prose paragraph): never inject stray spaces
+  return 'noop-swallow';
+}
+
+/**
  * Extracts the next natural partial-accept segment (1 CJK clause/phrase or 1 English word + trailing space).
  */
 export function takeNextPartialSegment(text: string): string {
   if (!text) return '';
-  // Leading newline or bullet prefix
   const leadBreak = /^\n[ \t]*(?:[-*+] |\d+\. )?/.exec(text);
   if (leadBreak) {
     const after = text.slice(leadBreak[0].length);
     const firstPart = takeNextPartialSegment(after);
     return leadBreak[0] + firstPart;
   }
-  // CJK clause up to natural punctuation or 6 chars
   const cjkMatch = /^[\u3400-\u9fff\u3040-\u30ff]{1,8}[，。、；：！？,.;:!?]?/.exec(text);
   if (cjkMatch) return cjkMatch[0];
-  // Latin word + optional following space/punctuation
   const wordMatch = /^[ \t]*[^\s\u3400-\u9fff]+[ \t]*/.exec(text);
   if (wordMatch) return wordMatch[0];
   return text.slice(0, Math.min(8, text.length));
@@ -119,21 +287,20 @@ export const aiGhostStateField = StateField.define<AiGhostState>({
       if (effect.is(selectAiCandidateEffect)) {
         if (next.candidates.length > 0) {
           const idx = Math.max(0, Math.min(effect.value, next.candidates.length - 1));
-          next = { ...next, activeIndex: idx };
+          next = { ...next, activeIndex: idx, userEngaged: true };
         }
       }
       if (effect.is(cycleAiCandidateEffect)) {
         if (next.candidates.length > 1) {
           const len = next.candidates.length;
           const idx = (next.activeIndex + effect.value + len) % len;
-          next = { ...next, activeIndex: idx };
+          next = { ...next, activeIndex: idx, userEngaged: true };
         }
       }
     }
 
     // Handle document edits with Copilot-style Prefix-Match continuity (zero flicker!)
     if (tr.docChanged) {
-      // If state was updated in this very same transaction (e.g. accept/partial-accept), keep it
       const hadExplicitEffect = tr.effects.some(
         (e) => e.is(setAiGhostStateEffect) || e.is(clearAiGhostEffect)
       );
@@ -189,7 +356,6 @@ export const aiGhostStateField = StateField.define<AiGhostState>({
       return next;
     }
 
-    // Dismiss ghost text if cursor moved away from anchorPos (unless steering prompt is open)
     if (tr.selection && !next.steeringOpen && next.phase !== 'idle') {
       const sel = tr.state.selection.main;
       if (!sel.empty || sel.head !== next.anchorPos) {
@@ -260,6 +426,7 @@ export function acceptPartialAiCandidate(view: EditorView): boolean {
     effects: setAiGhostStateEffect.of({
       anchorPos: pos + piece.length,
       candidates: nextCandidates,
+      userEngaged: true,
     }),
     userEvent: 'input.complete',
   });
@@ -267,15 +434,17 @@ export function acceptPartialAiCandidate(view: EditorView): boolean {
 }
 
 export interface AiInlineCompletionCallbacks {
+  getAiFlags: () => { aiAvailable: boolean; aiEnabled: boolean };
+  onTriggerNow: (view: EditorView) => void;
   onOpenSteering: (view: EditorView) => void;
   onDismiss: (view: EditorView) => void;
   onAccepted?: () => void;
 }
 
 /**
- * CodeMirror 6 Inline Completion & Multi-Candidate Keymap Extension.
- * Uses Prec.highest conditional bindings so Tab / Up / Down / Esc ONLY capture
- * when ghost candidates are actually visible — zero disruption to normal editing!
+ * CodeMirror 6 Context-Aware Inline Completion & Multi-Candidate Extension.
+ * Uses `resolveTabIntent` so Tab NEVER injects stray spaces into Markdown prose
+ * AND never hijacks list nesting / code indentation!
  */
 export function createAiInlineCompletionExtension(
   callbacks: AiInlineCompletionCallbacks
@@ -284,6 +453,30 @@ export function createAiInlineCompletionExtension(
     keymap.of([
       {
         key: 'Tab',
+        run: (view) => {
+          if (view.composing) return false;
+          const st = view.state.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
+          const flags = callbacks.getAiFlags();
+          const intent = resolveTabIntent(view.state, st, flags);
+
+          if (intent === 'ai-accept') {
+            const accepted = acceptActiveAiCandidate(view);
+            if (accepted) callbacks.onAccepted?.();
+            return accepted;
+          }
+          if (intent === 'ai-trigger') {
+            callbacks.onTriggerNow(view);
+            return true;
+          }
+          if (intent === 'ai-wait-swallow' || intent === 'noop-swallow') {
+            return true;
+          }
+          // 'native-indent': let handleListIndent / indentWithTab handle it cleanly
+          return false;
+        },
+      },
+      {
+        key: 'Alt-Tab',
         run: (view) => {
           if (view.composing) return false;
           const accepted = acceptActiveAiCandidate(view);

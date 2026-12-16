@@ -15,6 +15,8 @@ import type { AiGhostState } from '@/editor/ai/inlineCompletion';
 export interface AiSteeringFloatingBarProps {
   state: AiGhostState;
   coords: { top: number; bottom: number; left: number } | null;
+  /** True when cursor sits in a structural indent zone (e.g. empty nestable `- |`) so Tab indents and ⌥Tab accepts */
+  tabYieldsToIndent?: boolean;
   onSelectCandidate: (index: number) => void;
   onAcceptActive: () => void;
   onOpenSteering: () => void;
@@ -34,6 +36,7 @@ const QUICK_STEERING_CHIPS = [
 export const AiSteeringFloatingBar: React.FC<AiSteeringFloatingBarProps> = ({
   state,
   coords,
+  tabYieldsToIndent = false,
   onSelectCandidate,
   onAcceptActive,
   onOpenSteering,
@@ -368,9 +371,17 @@ export const AiSteeringFloatingBar: React.FC<AiSteeringFloatingBarProps> = ({
               className="inline-flex items-center gap-1 font-medium hover:underline cursor-pointer"
               style={{ color: 'var(--accent-color)' }}
             >
-              <kbd className="px-1 py-0.2 rounded border text-[9.5px] font-mono">Tab</kbd>
+              <kbd className="px-1 py-0.2 rounded border text-[9.5px] font-mono">
+                {tabYieldsToIndent ? '⌥Tab' : 'Tab'}
+              </kbd>
               <span>采纳</span>
             </button>
+          ) : null}
+          {tabYieldsToIndent && state.candidates.length > 0 ? (
+            <span className="inline-flex items-center gap-1 opacity-85">
+              <kbd className="px-1 py-0.2 rounded border text-[9.5px] font-mono">Tab</kbd>
+              <span>缩进</span>
+            </span>
           ) : null}
           {state.candidates.length > 1 ? (
             <span className="inline-flex items-center gap-0.5">
