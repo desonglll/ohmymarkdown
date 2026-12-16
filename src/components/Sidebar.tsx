@@ -1171,14 +1171,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         docFolder: doc.folder,
                       });
                     }}
-                    className="group rounded-lg border px-2.5 py-2 cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
+                    className="group concept-card-surface rounded-lg border px-2.5 py-2 cursor-pointer hover:-translate-y-[1px]"
                     style={{
                       borderColor: isOpen
                         ? 'color-mix(in srgb, var(--accent-color) 50%, transparent)'
                         : 'var(--subtle-border-color)',
                       backgroundColor: isOpen
                         ? 'var(--active-item-bg)'
-                        : 'var(--bg-color)',
+                        : undefined,
                     }}
                   >
                     <div className="flex items-center justify-between gap-1.5">

@@ -1,4 +1,5 @@
 import React from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowsClockwise,
   Article,
@@ -76,7 +77,10 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
           );
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       className="shrink-0 w-full border-b px-2.5 md:px-4 py-1.5 select-none"
       style={{
         backgroundColor: 'color-mix(in srgb, var(--accent-color) 5%, var(--bg-color))',
@@ -86,57 +90,66 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
       aria-label={pick('每日概念记忆推送', 'Daily Concept Memory Push', '毎日の概念復習')}
     >
       <div className="max-w-[920px] mx-auto flex items-center justify-between gap-2 flex-wrap">
-        {/* Left: Badge + Concept Title + Proficiency Context */}
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold shrink-0"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--accent-color) 13%, transparent)',
-              color: 'var(--accent-color)',
-            }}
+        {/* Left: Badge + Animated Concept Title + Proficiency Context */}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={card.docId}
+            initial={{ opacity: 0, x: 10 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -10 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="flex items-center gap-2 min-w-0 flex-1"
           >
-            <Sparkle size={11} weight="fill" />
-            <span>{pick('今日记忆推送', 'Daily Recall', '今日の復習')}</span>
-          </span>
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold shrink-0"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--accent-color) 13%, transparent)',
+                color: 'var(--accent-color)',
+              }}
+            >
+              <Sparkle size={11} weight="fill" />
+              <span>{pick('今日记忆推送', 'Daily Recall', '今日の復習')}</span>
+            </span>
 
-          <button
-            type="button"
-            onClick={() => onStartReview(card.docId)}
-            className="text-[12.5px] font-semibold truncate hover:underline cursor-pointer text-left"
-            style={{ color: 'var(--heading-color)' }}
-            title={card.displayName}
-          >
-            {card.displayName}
-          </button>
+            <button
+              type="button"
+              onClick={() => onStartReview(card.docId)}
+              className="text-[12.5px] font-semibold truncate hover:underline cursor-pointer text-left"
+              style={{ color: 'var(--heading-color)' }}
+              title={card.displayName}
+            >
+              {card.displayName}
+            </button>
 
-          <span
-            className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[10px] font-semibold shrink-0"
-            style={{
-              backgroundColor: visual.bg,
-              color: visual.color,
-              border: `1px solid ${visual.border}`,
-            }}
-          >
-            <span>{visual.label}</span>
-            {card.srsState.reps > 0 ? (
-              <span className="tabular-nums">{card.srsSummary.proficiencyScore}%</span>
-            ) : null}
-          </span>
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[10px] font-semibold shrink-0"
+              style={{
+                backgroundColor: visual.bg,
+                color: visual.color,
+                border: `1px solid ${visual.border}`,
+              }}
+            >
+              <span>{visual.label}</span>
+              {card.srsState.reps > 0 ? (
+                <span className="tabular-nums">{card.srsSummary.proficiencyScore}%</span>
+              ) : null}
+            </span>
 
-          <span
-            className="hidden sm:inline-flex items-center gap-1 text-[11px] truncate opacity-80"
-            style={{ color: 'var(--muted-text-color)' }}
-          >
-            {card.parentTitle ? (
-              <>
-                <LinkSimple size={11} className="shrink-0" />
-                <span className="truncate max-w-[120px]">{card.parentTitle}</span>
-                <span>·</span>
-              </>
-            ) : null}
-            <span className="truncate">{urgencyHint}</span>
-          </span>
-        </div>
+            <span
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] truncate opacity-80"
+              style={{ color: 'var(--muted-text-color)' }}
+            >
+              {card.parentTitle ? (
+                <>
+                  <LinkSimple size={11} className="shrink-0" />
+                  <span className="truncate max-w-[120px]">{card.parentTitle}</span>
+                  <span>·</span>
+                </>
+              ) : null}
+              <span className="truncate">{urgencyHint}</span>
+            </span>
+          </motion.div>
+        </AnimatePresence>
 
         {/* Right: Actions */}
         <div className="flex items-center gap-1 shrink-0">
@@ -211,6 +224,6 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };

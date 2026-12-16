@@ -2142,6 +2142,7 @@ export function App() {
                   }}
                   onOpenConceptInDrawer={(docId) => openSubpageIdInDrawer(docId, false)}
                   onStartConceptReview={handleOpenConceptReview}
+                  onGradeConcept={handleGradeConcept}
                   onSkipDailyConcept={handleSkipDailyPushCard}
                   onCreateNewDoc={() => createDocument()}
                   onCreateNewConcept={(title) => handleOpenWikiLinkInTab(title)}

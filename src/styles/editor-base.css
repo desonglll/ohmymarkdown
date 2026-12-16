@@ -2061,3 +2061,75 @@
   margin: 0.8em 0;
   overflow-x: auto;
 }
+
+/* ============================================================================
+   Physical 3D Flip Flashcard & Tactile Concept Card Motion Primitives
+   ============================================================================ */
+.concept-flip-scene {
+  perspective: 1400px;
+}
+
+.concept-flip-inner {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.concept-flip-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.concept-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.concept-flip-back {
+  transform: rotateY(180deg);
+}
+
+/* Tactile card surface with crisp top hairline sheen & calm layered elevation */
+.concept-card-surface {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg-color) 96%, #ffffff 4%) 0%,
+      var(--bg-color) 100%
+    );
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 6px 20px -10px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease;
+}
+
+.concept-card-surface:hover {
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    0 14px 28px -12px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.concept-deck-hero {
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    0 16px 38px -18px rgba(15, 23, 42, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.concept-deck-ghost {
+  pointer-events: none;
+  box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .concept-flip-inner,
+  .concept-card-surface {
+    transition-duration: 1ms !important;
+  }
+}
