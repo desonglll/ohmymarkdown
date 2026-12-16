@@ -107,6 +107,8 @@ export interface RemotePreferencesPayload {
   locale?: 'zh-CN' | 'en' | 'ja';
   customMotto?: string;
   livePptWidth?: number;
+  pinnedDocIds?: string[];
+  favoriteDocIds?: string[];
   updatedAt: number;
 }
 
@@ -115,6 +117,8 @@ export interface PreferencesPatch {
   locale?: 'zh-CN' | 'en' | 'ja';
   customMotto?: string;
   livePptWidth?: number;
+  pinnedDocIds?: string[];
+  favoriteDocIds?: string[];
 }
 
 export interface CloudEventHandlers {

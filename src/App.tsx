@@ -143,6 +143,8 @@ export function App() {
     initialized,
     settings,
     livePptWidth,
+    pinnedDocIds,
+    favoriteDocIds,
     isDirty,
     lastSavedAt,
     syncStatus,
@@ -159,6 +161,8 @@ export function App() {
     createDocument,
     createSubpageDocument,
     renameDocument,
+    togglePinDocument,
+    toggleFavoriteDocument,
     moveDocumentToFolder,
     moveDocumentsToFolder,
     setDocumentTags,
@@ -1455,6 +1459,16 @@ export function App() {
           documents={documents}
           folders={allFolders}
           activeDocId={activeDoc?.id ?? ''}
+          pinnedDocIds={pinnedDocIds}
+          favoriteDocIds={favoriteDocIds}
+          onTogglePinDoc={(docId) => {
+            const pinned = togglePinDocument(docId);
+            echoMessage(pinned ? '已置顶文档' : '已取消置顶');
+          }}
+          onToggleFavoriteDoc={(docId) => {
+            const fav = toggleFavoriteDocument(docId);
+            echoMessage(fav ? '已加入收藏夹' : '已移出收藏夹');
+          }}
           onClose={() => setMobileSidebarOpen(false)}
           onResizeWidth={(width) => updateSettings({ sidebarWidth: width })}
           onSelectDoc={setActiveDoc}
@@ -1585,6 +1599,16 @@ export function App() {
                   unknownsOpen={settings.outlineOpen && leftRailMode === 'unknowns'}
                   unknownCount={unknownItems.filter((item) => !item.note.resolved).length}
                   onToggleUnknowns={handleToggleUnknownsPanel}
+                  isPinned={pinnedDocIds.includes(activeDoc.id)}
+                  isFavorited={favoriteDocIds.includes(activeDoc.id)}
+                  onTogglePin={() => {
+                    const pinned = togglePinDocument(activeDoc.id);
+                    echoMessage(pinned ? '已置顶当前文档' : '已取消置顶');
+                  }}
+                  onToggleFavorite={() => {
+                    const fav = toggleFavoriteDocument(activeDoc.id);
+                    echoMessage(fav ? '已加入收藏夹' : '已移出收藏夹');
+                  }}
                   onMoveFolder={(folder) => {
                     moveDocumentToFolder(activeDoc.id, folder);
                     echoMessage(`Moved to ${folder}`);
@@ -2098,6 +2122,16 @@ export function App() {
           setExternalRenameDocId(docId);
         }}
         onDuplicateDoc={(docId) => duplicateDocument(docId)}
+        pinnedDocIds={pinnedDocIds}
+        favoriteDocIds={favoriteDocIds}
+        onTogglePinDoc={(docId) => {
+          const pinned = togglePinDocument(docId);
+          echoMessage(pinned ? '已置顶文档' : '已取消置顶');
+        }}
+        onToggleFavoriteDoc={(docId) => {
+          const fav = toggleFavoriteDocument(docId);
+          echoMessage(fav ? '已加入收藏夹' : '已移出收藏夹');
+        }}
         onDeleteDoc={(docId) => deleteDocument(docId)}
         onDeleteDocs={(docIds) => {
           const count = deleteDocuments(docIds);

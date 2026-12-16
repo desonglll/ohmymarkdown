@@ -18,6 +18,7 @@ import { findNotesCommentRange } from '@/editor/notes/noteStore';
 import { findWordBoundsInDoc } from '@/editor/wordSegmentation';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { findListBlockRange, renumberListLines } from './listEngine';
+import { convertLinesToListSmart } from './smartListConvert';
 
 /** Structural subset of CM6 EditorView so formatting commands also work in headless tests */
 export type CommandTarget = Pick<EditorView, 'state' | 'dispatch'> &
@@ -485,17 +486,6 @@ function insertCallout(
   return true;
 }
 
-function stripListPrefix(text: string): { indent: string; content: string } {
-  const m =
-    /^(\s*)(?:[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|[•·◦▪]\s*|\d+[.)]\s+)?(.*)$/.exec(
-      text
-    );
-  return {
-    indent: m ? m[1] : '',
-    content: m ? m[2] : text,
-  };
-}
-
 function toggleList(
   view: CommandTarget,
   kind: 'bullet' | 'ordered' | 'task'
@@ -503,34 +493,24 @@ function toggleList(
   const { doc } = view.state;
   const lineNums = getSelectedLineNumbers(view);
   const lines = lineNums.map((n) => doc.line(n));
+  const rawTexts = lines.map((l) => l.text);
 
-  const matchesKind = (text: string): boolean => {
-    if (kind === 'task') return /^\s*[-*+]\s+\[[ xX]\]\s+/.test(text);
-    if (kind === 'bullet') return /^\s*[-*+]\s+(?!\[[ xX]\]\s)/.test(text);
-    return /^\s*\d+[.)]\s+/.test(text);
-  };
+  const { lines: converted } = convertLinesToListSmart(rawTexts, kind);
 
-  const allAlreadyKind = lines.every((l) => matchesKind(l.text));
-
-  const changes: ChangeSpec[] = lines.map((line, idx) => {
-    const { indent, content } = stripListPrefix(line.text);
-    if (allAlreadyKind) {
-      return { from: line.from, to: line.to, insert: `${indent}${content}` };
+  const changes: ChangeSpec[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (converted[i] !== lines[i].text) {
+      changes.push({
+        from: lines[i].from,
+        to: lines[i].to,
+        insert: converted[i],
+      });
     }
-    const prefix =
-      kind === 'task'
-        ? '- [ ] '
-        : kind === 'bullet'
-          ? '- '
-          : `${idx + 1}. `;
-    return {
-      from: line.from,
-      to: line.to,
-      insert: `${indent}${prefix}${content}`,
-    };
-  });
+  }
 
-  view.dispatch({ changes });
+  if (changes.length > 0) {
+    view.dispatch({ changes });
+  }
 
   // Auto-renumber surrounding ordered list block so toggling into/out of ordered list stays sequential
   const updatedDoc = view.state.doc;

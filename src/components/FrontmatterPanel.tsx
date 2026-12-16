@@ -10,8 +10,10 @@ import {
   FolderSimple,
   ListBullets,
   Plus,
+  PushPin,
   Question,
   SlidersHorizontal,
+  Star,
   Tag,
   TextAlignLeft,
   Trash,
@@ -49,6 +51,10 @@ export interface FrontmatterPanelProps {
   unknownsOpen?: boolean;
   unknownCount?: number;
   onToggleUnknowns?: () => void;
+  isPinned?: boolean;
+  isFavorited?: boolean;
+  onTogglePin?: () => void;
+  onToggleFavorite?: () => void;
   onMoveFolder: (folder: string) => void;
   onChangeFrontmatter: (nextData: FrontmatterData) => void;
   onRenameTitle: (nextTitle: string) => void;
@@ -94,6 +100,10 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
   unknownsOpen = false,
   unknownCount = 0,
   onToggleUnknowns,
+  isPinned = false,
+  isFavorited = false,
+  onTogglePin,
+  onToggleFavorite,
   onMoveFolder,
   onChangeFrontmatter,
   onRenameTitle,
@@ -655,8 +665,74 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
             )}
           </div>
 
-          {/* Right Controls: Properties Toggle & Notes Pill */}
+          {/* Right Controls: Pin, Favorite, Properties Toggle & Notes Pill */}
           <div className="flex items-center gap-1.5 shrink-0 text-[12px]">
+            {onTogglePin ? (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                aria-pressed={isPinned}
+                title={
+                  locale === 'zh-CN'
+                    ? isPinned
+                      ? '取消置顶'
+                      : '置顶文档'
+                    : locale === 'ja'
+                      ? isPinned
+                        ? 'ピン留めを解除'
+                        : '上にピン留め'
+                      : isPinned
+                        ? 'Unpin document'
+                        : 'Pin document to top'
+                }
+                aria-label={locale === 'zh-CN' ? '置顶文档' : 'Pin document'}
+                className="inline-flex items-center justify-center p-1 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                style={{
+                  borderColor: isPinned
+                    ? 'color-mix(in srgb, var(--accent-color) 48%, transparent)'
+                    : 'var(--subtle-border-color)',
+                  backgroundColor: isPinned ? 'var(--active-item-bg)' : 'transparent',
+                  color: isPinned ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                }}
+              >
+                <PushPin size={13} weight={isPinned ? 'fill' : 'regular'} />
+              </button>
+            ) : null}
+
+            {onToggleFavorite ? (
+              <button
+                type="button"
+                onClick={onToggleFavorite}
+                aria-pressed={isFavorited}
+                title={
+                  locale === 'zh-CN'
+                    ? isFavorited
+                      ? '移出收藏夹'
+                      : '加入收藏夹'
+                    : locale === 'ja'
+                      ? isFavorited
+                        ? 'お気に入りから削除'
+                        : 'お気に入りに追加'
+                      : isFavorited
+                        ? 'Remove from Favorites'
+                        : 'Add to Favorites'
+                }
+                aria-label={locale === 'zh-CN' ? '收藏文档' : 'Favorite document'}
+                className="inline-flex items-center justify-center p-1 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                style={{
+                  borderColor: isFavorited
+                    ? 'rgba(245, 158, 11, 0.48)'
+                    : 'var(--subtle-border-color)',
+                  backgroundColor: isFavorited
+                    ? 'rgba(245, 158, 11, 0.12)'
+                    : 'transparent',
+                  color: isFavorited ? '#d97706' : 'var(--muted-text-color)',
+                }}
+              >
+                <Star size={13} weight={isFavorited ? 'fill' : 'regular'} />
+              </button>
+            ) : null}
+
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}

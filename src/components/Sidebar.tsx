@@ -22,6 +22,8 @@ import {
   FolderSimplePlus,
   MagnifyingGlass,
   PencilSimple,
+  PushPin,
+  Star,
   Tag,
   Trash,
   UploadSimple,
@@ -66,6 +68,10 @@ export interface SidebarProps {
   documents: MarkdownDocument[];
   folders?: string[];
   activeDocId: string;
+  pinnedDocIds?: string[];
+  favoriteDocIds?: string[];
+  onTogglePinDoc?: (docId: string) => void;
+  onToggleFavoriteDoc?: (docId: string) => void;
   onClose?: () => void;
   onResizeWidth: (width: number) => void;
   onSelectDoc: (id: string) => void;
@@ -110,6 +116,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   documents,
   folders = [],
   activeDocId,
+  pinnedDocIds = [],
+  favoriteDocIds = [],
+  onTogglePinDoc,
+  onToggleFavoriteDoc,
   onClose,
   onResizeWidth,
   onSelectDoc,
@@ -147,6 +157,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [inlineCreate, setInlineCreate] = useState<InlineFolderCreateState | null>(null);
   const [batchMoveTarget, setBatchMoveTarget] = useState('');
   const [rootDropActive, setRootDropActive] = useState(false);
+  const [pinnedExpanded, setPinnedExpanded] = useState(true);
+  const [favoritesExpanded, setFavoritesExpanded] = useState(true);
   const [subpagesExpanded, setSubpagesExpanded] = useState(false);
 
   // Controlled @headless-tree state
@@ -203,14 +215,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .map(([tag, count]) => ({ tag, count }));
   }, [documents]);
 
-  // Build canonical nested tree model
+  const pinnedSet = useMemo(() => new Set(pinnedDocIds), [pinnedDocIds]);
+  const favoriteSet = useMemo(() => new Set(favoriteDocIds), [favoriteDocIds]);
+
+  const docById = useMemo(() => {
+    const map = new Map<string, MarkdownDocument>();
+    for (const d of documents) map.set(d.id, d);
+    return map;
+  }, [documents]);
+
+  const pinnedDocs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const out: MarkdownDocument[] = [];
+    for (const id of pinnedDocIds) {
+      const doc = docById.get(id);
+      if (!doc) continue;
+      if (q && !doc.title.toLowerCase().includes(q) && !doc.content.toLowerCase().includes(q)) {
+        continue;
+      }
+      out.push(doc);
+    }
+    return out;
+  }, [pinnedDocIds, docById, searchQuery]);
+
+  const favoriteDocs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const out: MarkdownDocument[] = [];
+    for (const id of favoriteDocIds) {
+      const doc = docById.get(id);
+      if (!doc) continue;
+      if (q && !doc.title.toLowerCase().includes(q) && !doc.content.toLowerCase().includes(q)) {
+        continue;
+      }
+      out.push(doc);
+    }
+    return out;
+  }, [favoriteDocIds, docById, searchQuery]);
+
+  // Build canonical nested tree model (pinned docs automatically rise to top of each folder!)
   const treeModel = useMemo(
     () =>
       buildWorkspaceFileTree(documents, folders, {
         searchQuery,
         activeTag,
+        pinnedDocIds,
       }),
-    [documents, folders, searchQuery, activeTag]
+    [documents, folders, searchQuery, activeTag, pinnedDocIds]
   );
 
   const treeModelRef = useRef(treeModel);
@@ -962,6 +1012,196 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ) : null}
       </div>
 
+      {/* Quick-Access Pinned & Favorites Shelves (only shown when non-empty) */}
+      {pinnedDocs.length > 0 || favoriteDocs.length > 0 ? (
+        <div
+          className="shrink-0 border-b px-1.5 py-1 space-y-1 max-h-[34%] overflow-y-auto"
+          style={{ borderColor: 'var(--subtle-border-color)' }}
+        >
+          {/* Pinned Shelf */}
+          {pinnedDocs.length > 0 ? (
+            <div>
+              <button
+                type="button"
+                onClick={() => setPinnedExpanded((v) => !v)}
+                className="w-full px-1.5 py-1 flex items-center justify-between text-[11px] font-medium rounded hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                style={{ color: 'var(--muted-text-color)' }}
+                aria-expanded={pinnedExpanded}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {pinnedExpanded ? (
+                    <CaretDown size={10} weight="bold" />
+                  ) : (
+                    <CaretRight size={10} weight="bold" />
+                  )}
+                  <PushPin
+                    size={12}
+                    weight="fill"
+                    style={{ color: 'var(--accent-color)' }}
+                  />
+                  <span className="truncate">
+                    {pick('已置顶', 'Pinned', 'ピン留め')}
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono opacity-65 tabular-nums">
+                  {pinnedDocs.length}
+                </span>
+              </button>
+              {pinnedExpanded ? (
+                <div className="mt-0.5 space-y-0.5">
+                  {pinnedDocs.map((doc) => {
+                    const isSub = isSubpageDocument(doc);
+                    const isActive = isSub
+                      ? doc.id === activeSubpageId || doc.id === activeDocId
+                      : doc.id === activeDocId;
+                    const display = getConceptDisplayName(doc.title);
+                    return (
+                      <div
+                        key={`pin-${doc.id}`}
+                        onClick={() => {
+                          if (isSub && onOpenSubpage) onOpenSubpage(doc.id);
+                          else onSelectDoc(doc.id);
+                          if (isMobile) onClose?.();
+                        }}
+                        onContextMenu={(e) => {
+                          if (e.shiftKey || !onContextMenuTarget) return;
+                          onContextMenuTarget(e, {
+                            kind: 'file',
+                            docId: doc.id,
+                            docTitle: doc.title,
+                            docFolder: doc.folder || 'Notes',
+                          });
+                        }}
+                        className="group flex items-center justify-between gap-1 px-2 py-1 rounded text-[12.5px] cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
+                        style={{
+                          backgroundColor: isActive ? 'var(--active-item-bg)' : undefined,
+                          color: isActive ? 'var(--accent-color)' : 'var(--text-color)',
+                          fontWeight: isActive ? 500 : 400,
+                        }}
+                        title={doc.title}
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                          {isSub ? (
+                            <Article size={13} weight="duotone" className="shrink-0 opacity-80" />
+                          ) : (
+                            <FileText size={13} weight={isActive ? 'duotone' : 'regular'} className="shrink-0 opacity-80" />
+                          )}
+                          <span className="truncate">{display}</span>
+                        </span>
+                        {onTogglePinDoc ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onTogglePinDoc(doc.id);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-color)] transition-opacity cursor-pointer shrink-0"
+                            style={{ color: 'var(--accent-color)' }}
+                            title={pick('取消置顶', 'Unpin', 'ピン解除')}
+                            aria-label={pick('取消置顶', 'Unpin', 'ピン解除')}
+                          >
+                            <PushPin size={11} weight="fill" />
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Favorites Shelf */}
+          {favoriteDocs.length > 0 ? (
+            <div>
+              <button
+                type="button"
+                onClick={() => setFavoritesExpanded((v) => !v)}
+                className="w-full px-1.5 py-1 flex items-center justify-between text-[11px] font-medium rounded hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                style={{ color: 'var(--muted-text-color)' }}
+                aria-expanded={favoritesExpanded}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {favoritesExpanded ? (
+                    <CaretDown size={10} weight="bold" />
+                  ) : (
+                    <CaretRight size={10} weight="bold" />
+                  )}
+                  <Star size={12} weight="fill" style={{ color: '#f59e0b' }} />
+                  <span className="truncate">
+                    {pick('收藏夹', 'Favorites', 'お気に入り')}
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono opacity-65 tabular-nums">
+                  {favoriteDocs.length}
+                </span>
+              </button>
+              {favoritesExpanded ? (
+                <div className="mt-0.5 space-y-0.5">
+                  {favoriteDocs.map((doc) => {
+                    const isSub = isSubpageDocument(doc);
+                    const isActive = isSub
+                      ? doc.id === activeSubpageId || doc.id === activeDocId
+                      : doc.id === activeDocId;
+                    const display = getConceptDisplayName(doc.title);
+                    return (
+                      <div
+                        key={`fav-${doc.id}`}
+                        onClick={() => {
+                          if (isSub && onOpenSubpage) onOpenSubpage(doc.id);
+                          else onSelectDoc(doc.id);
+                          if (isMobile) onClose?.();
+                        }}
+                        onContextMenu={(e) => {
+                          if (e.shiftKey || !onContextMenuTarget) return;
+                          onContextMenuTarget(e, {
+                            kind: 'file',
+                            docId: doc.id,
+                            docTitle: doc.title,
+                            docFolder: doc.folder || 'Notes',
+                          });
+                        }}
+                        className="group flex items-center justify-between gap-1 px-2 py-1 rounded text-[12.5px] cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
+                        style={{
+                          backgroundColor: isActive ? 'var(--active-item-bg)' : undefined,
+                          color: isActive ? 'var(--accent-color)' : 'var(--text-color)',
+                          fontWeight: isActive ? 500 : 400,
+                        }}
+                        title={doc.title}
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                          {isSub ? (
+                            <Article size={13} weight="duotone" className="shrink-0 opacity-80" />
+                          ) : (
+                            <FileText size={13} weight={isActive ? 'duotone' : 'regular'} className="shrink-0 opacity-80" />
+                          )}
+                          <span className="truncate">{display}</span>
+                        </span>
+                        {onToggleFavoriteDoc ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleFavoriteDoc(doc.id);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-color)] transition-opacity cursor-pointer shrink-0"
+                            style={{ color: '#f59e0b' }}
+                            title={pick('移出收藏夹', 'Remove from favorites', 'お気に入り解除')}
+                            aria-label={pick('移出收藏夹', 'Remove from favorites', 'お気に入り解除')}
+                          >
+                            <Star size={11} weight="fill" />
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* =================================================================== */}
       {/* @headless-tree VSCode Hierarchical Tree Canvas                      */}
       {/* =================================================================== */}
@@ -1166,7 +1406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </span>
                     )}
 
-                    {/* Right Side: Subtle Count (folders) + VSCode Hover Quick Actions */}
+                    {/* Right Side: Subtle Count (folders) / Pin+Star badges + VSCode Hover Quick Actions */}
                     {!isRenaming ? (
                       <div className="flex items-center gap-0.5 shrink-0">
                         {isFolder && data.docCount > 0 ? (
@@ -1175,6 +1415,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             style={{ color: 'var(--muted-text-color)' }}
                           >
                             {data.docCount}
+                          </span>
+                        ) : null}
+
+                        {!isFolder && (pinnedSet.has(data.docId) || favoriteSet.has(data.docId)) ? (
+                          <span className="flex items-center gap-0.5 pr-0.5 group-hover:hidden">
+                            {pinnedSet.has(data.docId) ? (
+                              <PushPin
+                                size={11}
+                                weight="fill"
+                                style={{ color: 'var(--accent-color)' }}
+                              />
+                            ) : null}
+                            {favoriteSet.has(data.docId) ? (
+                              <Star size={11} weight="fill" style={{ color: '#f59e0b' }} />
+                            ) : null}
                           </span>
                         ) : null}
 
@@ -1234,6 +1489,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             </>
                           ) : (
                             <>
+                              {onTogglePinDoc ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onTogglePinDoc(data.docId)}
+                                  className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
+                                  style={{
+                                    color: pinnedSet.has(data.docId)
+                                      ? 'var(--accent-color)'
+                                      : 'var(--muted-text-color)',
+                                  }}
+                                  title={
+                                    pinnedSet.has(data.docId)
+                                      ? pick('取消置顶', 'Unpin', 'ピン解除')
+                                      : pick('置顶文档', 'Pin to top', '上にピン留め')
+                                  }
+                                  aria-label={pick('置顶', 'Pin', 'ピン留め')}
+                                >
+                                  <PushPin
+                                    size={12}
+                                    weight={pinnedSet.has(data.docId) ? 'fill' : 'regular'}
+                                  />
+                                </button>
+                              ) : null}
+                              {onToggleFavoriteDoc ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleFavoriteDoc(data.docId)}
+                                  className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
+                                  style={{
+                                    color: favoriteSet.has(data.docId)
+                                      ? '#f59e0b'
+                                      : 'var(--muted-text-color)',
+                                  }}
+                                  title={
+                                    favoriteSet.has(data.docId)
+                                      ? pick('取消收藏', 'Unfavorite', 'お気に入り解除')
+                                      : pick('加入收藏夹', 'Add to favorites', 'お気に入りに追加')
+                                  }
+                                  aria-label={pick('收藏', 'Favorite', 'お気に入り')}
+                                >
+                                  <Star
+                                    size={12}
+                                    weight={favoriteSet.has(data.docId) ? 'fill' : 'regular'}
+                                  />
+                                </button>
+                              ) : null}
                               <button
                                 type="button"
                                 onClick={() => item.startRenaming()}

@@ -44,10 +44,12 @@ import {
   Paragraph,
   PencilSimple,
   Presentation,
+  PushPin,
   Question,
   Quotes,
   Scissors,
   SplitHorizontal,
+  Star,
   Table,
   TextB,
   TextHOne,
@@ -116,6 +118,10 @@ export interface ContextMenuProps {
   onCreateDocInFolder: (folder: string) => void;
   onRenameDoc: (docId: string) => void;
   onDuplicateDoc: (docId: string) => void;
+  pinnedDocIds?: string[];
+  favoriteDocIds?: string[];
+  onTogglePinDoc?: (docId: string) => void;
+  onToggleFavoriteDoc?: (docId: string) => void;
   onDeleteDoc: (docId: string) => void;
   onDeleteDocs?: (docIds: string[]) => void;
   onMoveDocToFolder: (docId: string, folder: string) => void;
@@ -194,6 +200,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onCreateDocInFolder,
   onRenameDoc,
   onDuplicateDoc,
+  pinnedDocIds = [],
+  favoriteDocIds = [],
+  onTogglePinDoc,
+  onToggleFavoriteDoc,
   onDeleteDoc,
   onDeleteDocs,
   onMoveDocToFolder,
@@ -873,7 +883,67 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         };
       });
 
+      const isPinned = pinnedDocIds.includes(target.docId);
+      const isFav = favoriteDocIds.includes(target.docId);
+
       return [
+        ...(onTogglePinDoc
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'file.togglePin',
+                label: isPinned
+                  ? pickLocale(locale, {
+                      en: 'Unpin from Top',
+                      zh: '取消置顶',
+                      ja: 'ピン留めを解除',
+                    })
+                  : pickLocale(locale, {
+                      en: 'Pin to Top',
+                      zh: '置顶文档',
+                      ja: '上にピン留め',
+                    }),
+                icon: (
+                  <PushPin
+                    size={15}
+                    weight={isPinned ? 'fill' : 'regular'}
+                    style={{ color: isPinned ? 'var(--accent-color)' : undefined }}
+                  />
+                ),
+                onSelect: () => runAndClose(() => onTogglePinDoc(target.docId)),
+              },
+            ]
+          : []),
+        ...(onToggleFavoriteDoc
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'file.toggleFavorite',
+                label: isFav
+                  ? pickLocale(locale, {
+                      en: 'Remove from Favorites',
+                      zh: '移出收藏夹',
+                      ja: 'お気に入りから削除',
+                    })
+                  : pickLocale(locale, {
+                      en: 'Add to Favorites',
+                      zh: '加入收藏夹',
+                      ja: 'お気に入りに追加',
+                    }),
+                icon: (
+                  <Star
+                    size={15}
+                    weight={isFav ? 'fill' : 'regular'}
+                    style={{ color: isFav ? '#f59e0b' : undefined }}
+                  />
+                ),
+                onSelect: () => runAndClose(() => onToggleFavoriteDoc(target.docId)),
+              },
+            ]
+          : []),
+        ...(onTogglePinDoc || onToggleFavoriteDoc
+          ? [{ kind: 'divider' as const, id: 'div-file-pin-fav' }]
+          : []),
         {
           kind: 'action',
           id: 'file.rename',

@@ -101,6 +101,8 @@ export interface UserPreferencesRecord {
   locale?: 'zh-CN' | 'en' | 'ja';
   customMotto?: string;
   livePptWidth?: number;
+  pinnedDocIds?: string[];
+  favoriteDocIds?: string[];
   updatedAt: number;
 }
 

@@ -1506,6 +1506,16 @@ export class DurableStorageEngine {
           typeof parsed.livePptWidth === 'number' && Number.isFinite(parsed.livePptWidth)
             ? Math.min(1200, Math.max(260, Math.round(parsed.livePptWidth)))
             : undefined,
+        pinnedDocIds: Array.isArray(parsed.pinnedDocIds)
+          ? parsed.pinnedDocIds
+              .filter((id): id is string => typeof id === 'string' && SAFE_DOC_ID_RE.test(id))
+              .slice(0, 200)
+          : undefined,
+        favoriteDocIds: Array.isArray(parsed.favoriteDocIds)
+          ? parsed.favoriteDocIds
+              .filter((id): id is string => typeof id === 'string' && SAFE_DOC_ID_RE.test(id))
+              .slice(0, 200)
+          : undefined,
         updatedAt:
           typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
             ? parsed.updatedAt
@@ -1529,6 +1539,8 @@ export class DurableStorageEngine {
       locale?: unknown;
       customMotto?: unknown;
       livePptWidth?: unknown;
+      pinnedDocIds?: unknown;
+      favoriteDocIds?: unknown;
     }
   ): Promise<UserPreferencesRecord> {
     const ws = validateWorkspaceId(rawWs);
@@ -1598,11 +1610,40 @@ export class DurableStorageEngine {
         nextLivePptWidth = Math.min(1200, Math.max(260, Math.round(patch.livePptWidth)));
       }
 
+      const sanitizeDocIdList = (raw: unknown, fieldName: string): string[] => {
+        if (!Array.isArray(raw)) {
+          throw new StorageValidationError(`${fieldName} must be an array of document IDs`);
+        }
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const item of raw) {
+          if (typeof item !== 'string') continue;
+          const cleaned = item.trim();
+          if (!cleaned || !SAFE_DOC_ID_RE.test(cleaned) || seen.has(cleaned)) continue;
+          seen.add(cleaned);
+          out.push(cleaned);
+          if (out.length >= 200) break;
+        }
+        return out;
+      };
+
+      let nextPinnedDocIds = existing.pinnedDocIds;
+      if (patch.pinnedDocIds !== undefined) {
+        nextPinnedDocIds = sanitizeDocIdList(patch.pinnedDocIds, 'pinnedDocIds');
+      }
+
+      let nextFavoriteDocIds = existing.favoriteDocIds;
+      if (patch.favoriteDocIds !== undefined) {
+        nextFavoriteDocIds = sanitizeDocIdList(patch.favoriteDocIds, 'favoriteDocIds');
+      }
+
       const nextRecord: UserPreferencesRecord = {
         settings: mergedSettings,
         ...(nextLocale !== undefined ? { locale: nextLocale } : {}),
         ...(nextCustomMotto !== undefined ? { customMotto: nextCustomMotto } : {}),
         ...(nextLivePptWidth !== undefined ? { livePptWidth: nextLivePptWidth } : {}),
+        ...(nextPinnedDocIds !== undefined ? { pinnedDocIds: nextPinnedDocIds } : {}),
+        ...(nextFavoriteDocIds !== undefined ? { favoriteDocIds: nextFavoriteDocIds } : {}),
         updatedAt: Date.now(),
       };
 

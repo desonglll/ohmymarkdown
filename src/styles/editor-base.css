@@ -90,7 +90,7 @@
 .cm-editor .cm-line {
   padding: 0.5px 0;
   position: relative;
-  --list-gutter: 1.9em;
+  --list-gutter: 2.35em;
   --list-step: 1.65em;
 }
 
@@ -236,7 +236,7 @@
   }
 
   .cm-editor .cm-line {
-    --list-gutter: 1.72em;
+    --list-gutter: 2.15em;
     --list-step: 1.35em;
   }
 
@@ -1509,7 +1509,9 @@
 
 .cm-md-ol-marker {
   display: inline-block;
-  width: var(--list-gutter);
+  min-width: var(--list-gutter);
+  width: auto;
+  white-space: nowrap;
   box-sizing: border-box;
   padding-right: 0.45em;
   text-align: right;

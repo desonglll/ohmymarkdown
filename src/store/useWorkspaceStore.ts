@@ -47,6 +47,8 @@ const SETTINGS_STORAGE_KEY = 'typomark-settings';
 const ACTIVE_DOC_STORAGE_KEY = 'typomark-active-doc-id';
 const CUSTOM_MOTTO_STORAGE_KEY = 'typomark-custom-motto';
 const LIVE_PPT_WIDTH_STORAGE_KEY = 'typomark-live-ppt-width';
+const PINNED_DOCS_STORAGE_KEY = 'typomark-pinned-doc-ids';
+const FAVORITE_DOCS_STORAGE_KEY = 'typomark-favorite-doc-ids';
 const AUTOSAVE_DEBOUNCE_MS = 350;
 const CLOUD_SYNC_DEBOUNCE_MS = 650;
 const PREFS_SYNC_DEBOUNCE_MS = 350;
@@ -192,6 +194,38 @@ function persistLivePptWidth(width: number): void {
   }
 }
 
+function loadPersistedIdList(storageKey: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const cleaned = item.trim();
+      if (!cleaned || seen.has(cleaned)) continue;
+      seen.add(cleaned);
+      out.push(cleaned);
+      if (out.length >= 200) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function persistIdList(storageKey: string, ids: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(ids));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function persistSettings(settings: EditorSettings): void {
   if (typeof window === 'undefined') return;
   try {
@@ -288,6 +322,8 @@ export interface WorkspaceState {
   settings: EditorSettings;
   customMotto: string;
   livePptWidth: number;
+  pinnedDocIds: string[];
+  favoriteDocIds: string[];
   isDirty: boolean;
   lastSavedAt: number | null;
   syncStatus: CloudSyncStatus;
@@ -317,6 +353,8 @@ export interface WorkspaceState {
     tags?: string[];
   }) => MarkdownDocument;
   renameDocument: (id: string, newTitle: string) => void;
+  togglePinDocument: (id: string) => boolean;
+  toggleFavoriteDocument: (id: string) => boolean;
   moveDocumentToFolder: (id: string, folder: string) => void;
   moveDocumentsToFolder: (ids: string[], folder: string) => number;
   setDocumentTags: (id: string, tags: string[]) => void;
@@ -716,6 +754,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       persistLivePptWidth(remote.livePptWidth);
       patchState.livePptWidth = remote.livePptWidth;
     }
+    if (Array.isArray(remote.pinnedDocIds)) {
+      const cleanPinned = Array.from(
+        new Set(remote.pinnedDocIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+      ).slice(0, 200);
+      persistIdList(PINNED_DOCS_STORAGE_KEY, cleanPinned);
+      patchState.pinnedDocIds = cleanPinned;
+    }
+    if (Array.isArray(remote.favoriteDocIds)) {
+      const cleanFav = Array.from(
+        new Set(remote.favoriteDocIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+      ).slice(0, 200);
+      persistIdList(FAVORITE_DOCS_STORAGE_KEY, cleanFav);
+      patchState.favoriteDocIds = cleanFav;
+    }
     if (remote.locale) {
       useI18nStore.getState().applyRemoteLocale(remote.locale);
     }
@@ -759,6 +811,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     settings: initialSettings,
     customMotto: initialCustomMotto,
     livePptWidth: initialLivePptWidth,
+    pinnedDocIds: loadPersistedIdList(PINNED_DOCS_STORAGE_KEY),
+    favoriteDocIds: loadPersistedIdList(FAVORITE_DOCS_STORAGE_KEY),
     isDirty: false,
     lastSavedAt: null,
     syncStatus: INITIAL_SYNC_STATUS,
@@ -784,12 +838,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
             window.localStorage.removeItem(CUSTOM_MOTTO_STORAGE_KEY);
             window.localStorage.removeItem(LIVE_PPT_WIDTH_STORAGE_KEY);
+            window.localStorage.removeItem(PINNED_DOCS_STORAGE_KEY);
+            window.localStorage.removeItem(FAVORITE_DOCS_STORAGE_KEY);
             applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
             applyTypographyToDocument(DEFAULT_EDITOR_SETTINGS);
             set({
               settings: { ...DEFAULT_EDITOR_SETTINGS },
               customMotto: '',
               livePptWidth: 440,
+              pinnedDocIds: [],
+              favoriteDocIds: [],
             });
           }
           window.localStorage.setItem(OWNER_KEY, ownerUserId);
@@ -891,6 +949,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
               locale: useI18nStore.getState().locale,
               customMotto: currentState.customMotto,
               livePptWidth: currentState.livePptWidth,
+              pinnedDocIds: currentState.pinnedDocIds,
+              favoriteDocIds: currentState.favoriteDocIds,
             })
             .catch(() => {});
         }
@@ -1447,6 +1507,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       void pushDocToCloud(updatedDoc, false);
     },
 
+    togglePinDocument: (id: string) => {
+      const { pinnedDocIds } = get();
+      const exists = pinnedDocIds.includes(id);
+      const next = exists
+        ? pinnedDocIds.filter((item) => item !== id)
+        : [id, ...pinnedDocIds].slice(0, 200);
+      persistIdList(PINNED_DOCS_STORAGE_KEY, next);
+      set({ pinnedDocIds: next });
+      schedulePreferencesSync({ pinnedDocIds: next });
+      return !exists;
+    },
+
+    toggleFavoriteDocument: (id: string) => {
+      const { favoriteDocIds } = get();
+      const exists = favoriteDocIds.includes(id);
+      const next = exists
+        ? favoriteDocIds.filter((item) => item !== id)
+        : [id, ...favoriteDocIds].slice(0, 200);
+      persistIdList(FAVORITE_DOCS_STORAGE_KEY, next);
+      set({ favoriteDocIds: next });
+      schedulePreferencesSync({ favoriteDocIds: next });
+      return !exists;
+    },
+
     moveDocumentToFolder: (id: string, folder: string) => {
       get().moveDocumentsToFolder([id], folder);
     },
@@ -1690,10 +1774,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const nextActiveId = idSet.has(activeDocId)
         ? (firstRegularRemaining?.id ?? remaining[0].id)
         : activeDocId;
+      const { pinnedDocIds, favoriteDocIds } = get();
+      const nextPinned = pinnedDocIds.filter((id) => !idSet.has(id));
+      const nextFav = favoriteDocIds.filter((id) => !idSet.has(id));
+      if (nextPinned.length !== pinnedDocIds.length) {
+        persistIdList(PINNED_DOCS_STORAGE_KEY, nextPinned);
+        schedulePreferencesSync({ pinnedDocIds: nextPinned });
+      }
+      if (nextFav.length !== favoriteDocIds.length) {
+        persistIdList(FAVORITE_DOCS_STORAGE_KEY, nextFav);
+        schedulePreferencesSync({ favoriteDocIds: nextFav });
+      }
       persistActiveDocId(nextActiveId);
       set({
         documents: remaining,
         activeDocId: nextActiveId,
+        pinnedDocIds: nextPinned,
+        favoriteDocIds: nextFav,
         isDirty: false,
       });
       return targets.length;

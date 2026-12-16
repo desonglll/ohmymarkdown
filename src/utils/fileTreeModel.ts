@@ -159,11 +159,16 @@ export function buildWorkspaceFileTree(
     searchQuery?: string;
     activeTag?: string | null;
     includeSubpages?: boolean;
+    pinnedDocIds?: readonly string[];
   } = {}
 ): WorkspaceFileTree {
   const query = (options.searchQuery ?? '').trim().toLowerCase();
   const activeTagLower = (options.activeTag ?? '').trim().toLowerCase();
   const includeSubpages = options.includeSubpages ?? false;
+  const pinnedOrder = new Map<string, number>();
+  (options.pinnedDocIds ?? []).forEach((id, idx) => {
+    if (!pinnedOrder.has(id)) pinnedOrder.set(id, idx);
+  });
   const isFiltering = Boolean(query || activeTagLower);
 
   // 1. Filter documents (hide atomic concept subpages from main explorer by default)
@@ -286,12 +291,17 @@ export function buildWorkspaceFileTree(
         return naturalCollator.compare(na?.name ?? a, nb?.name ?? b);
       }
     );
-    const docs = (childDocsByParent.get(containerId) ?? []).sort((a, b) =>
-      naturalCollator.compare(
+    const docs = (childDocsByParent.get(containerId) ?? []).sort((a, b) => {
+      const pinA = pinnedOrder.get(a.id);
+      const pinB = pinnedOrder.get(b.id);
+      if (pinA !== undefined && pinB !== undefined) return pinA - pinB;
+      if (pinA !== undefined) return -1;
+      if (pinB !== undefined) return 1;
+      return naturalCollator.compare(
         a.title.replace(/\.md$/i, ''),
         b.title.replace(/\.md$/i, '')
-      )
-    );
+      );
+    });
     const container = nodes[containerId];
     if (container && (container.kind === 'root' || container.kind === 'folder')) {
       container.children = [...folderIds, ...docs.map((d) => docNodeId(d.id))];

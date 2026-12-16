@@ -1073,6 +1073,8 @@ export async function createTypoMarkServer(
             locale?: unknown;
             customMotto?: unknown;
             livePptWidth?: unknown;
+            pinnedDocIds?: unknown;
+            favoriteDocIds?: unknown;
             clientId?: string;
           }>(req, AUTH_JSON_BODY_MAX_BYTES);
           const clientId = getClientIdFromRequest(req, url, body.clientId);
@@ -1081,6 +1083,8 @@ export async function createTypoMarkServer(
             locale: body.locale,
             customMotto: body.customMotto,
             livePptWidth: body.livePptWidth,
+            pinnedDocIds: body.pinnedDocIds,
+            favoriteDocIds: body.favoriteDocIds,
           });
           events.broadcast(ws, 'preferences.updated', { preferences, clientId });
           return jsonResponse(req, { preferences }, 200, { 'Cache-Control': 'no-store' });
