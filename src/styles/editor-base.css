@@ -284,18 +284,19 @@
 /* --------------------------------------------------------------------------
    2. Headings & Active-Line Markdown Markers (Authentic Typora Scale)
    -------------------------------------------------------------------------- */
-/* Default read-only H1 title auto-derived from Markdown filename */
+/* Default read-only H1 title auto-derived from Markdown filename.
+   Uses a single constant padding-bottom so typing on the first body line
+   never toggles widget height or shifts the caret vertically. */
 .cm-md-doc-title {
   display: block;
   margin: 0;
-  padding: 0 0 0.28em 0;
+  padding: 0 0 0.85em 0;
   cursor: default;
   user-select: text;
 }
 
-/* Fallback 1-line breathing gap when a plain doc without frontmatter has no leading blank line */
 .cm-md-doc-title.cm-md-doc-title-spaced {
-  padding-bottom: 1.35em;
+  padding-bottom: 0.85em;
 }
 
 .cm-md-doc-title-heading {

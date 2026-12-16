@@ -347,17 +347,12 @@ class DocumentTitleWidget extends WidgetType {
   }
 
   eq(other: DocumentTitleWidget): boolean {
-    return (
-      other.titleText === this.titleText &&
-      other.hasLeadingBlankLine === this.hasLeadingBlankLine
-    );
+    return other.titleText === this.titleText;
   }
 
   toDOM(): HTMLElement {
     const header = document.createElement('header');
-    header.className = this.hasLeadingBlankLine
-      ? 'cm-md-doc-title'
-      : 'cm-md-doc-title cm-md-doc-title-spaced';
+    header.className = 'cm-md-doc-title';
     header.setAttribute('contenteditable', 'false');
     header.setAttribute('data-readonly-title', 'true');
     header.setAttribute('aria-readonly', 'true');
