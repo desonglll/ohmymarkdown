@@ -245,7 +245,7 @@ class ListFoldToggleWidget extends WidgetType {
     btn.setAttribute('aria-expanded', this.folded ? 'false' : 'true');
     btn.title = this.folded ? '展开子项 (Cmd+.)' : '折叠子项 (Cmd+.)';
     btn.innerHTML =
-      '<svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M2.2 3.2L5 6.4L7.8 3.2H2.2Z"/></svg>';
+      '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.25 6.25L8 10L11.75 6.25"/></svg>';
 
     btn.addEventListener('mousedown', (e) => {
       e.preventDefault();

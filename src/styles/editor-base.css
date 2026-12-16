@@ -1393,15 +1393,16 @@
    All 3 list kinds share the exact same `--list-gutter` & `--list-step` geometry,
    yielding 0px hanging-indent drift across single-digit, multi-digit, and nested items. */
 .cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-item {
+  --list-item-pt: 2px;
   padding-left: calc(var(--list-gutter) + var(--list-depth, 0) * var(--list-step)) !important;
   text-indent: calc(-1 * var(--list-gutter));
-  padding-top: 2px;
+  padding-top: var(--list-item-pt);
   padding-bottom: 2px;
   line-height: inherit;
 }
 
 .cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-first {
-  padding-top: 6px;
+  --list-item-pt: 6px;
 }
 
 .cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-last {
@@ -1463,12 +1464,12 @@
   opacity: 0.78;
 }
 
-/* Crisp Geometric CSS Bullets aligned to the exact same optical gutter axis as Ordered Lists */
+/* Substantial, crisp geometric bullets aligned to the optical gutter axis with comfortable text spacing */
 .cm-md-bullet {
   display: inline-block;
   position: relative;
   width: var(--list-gutter);
-  height: 0.72em;
+  height: 0.76em;
   box-sizing: border-box;
   text-indent: 0;
   vertical-align: baseline;
@@ -1479,32 +1480,32 @@
 .cm-md-bullet::before {
   content: "";
   position: absolute;
-  right: 0.62em;
+  right: 0.78em;
   top: 50%;
   transform: translateY(-50%);
   box-sizing: border-box;
 }
 
 .cm-md-bullet-d0::before {
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 999px;
-  background-color: color-mix(in srgb, var(--text-color) 74%, var(--muted-text-color));
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, var(--text-color) 86%, var(--muted-text-color));
 }
 
 .cm-md-bullet-d1::before {
-  width: 5.5px;
-  height: 5.5px;
-  border-radius: 999px;
-  border: 1.45px solid color-mix(in srgb, var(--text-color) 50%, var(--muted-text-color));
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: 50%;
+  border: 1.9px solid color-mix(in srgb, var(--text-color) 66%, var(--muted-text-color));
   background-color: transparent;
 }
 
 .cm-md-bullet-d2::before {
-  width: 4.5px;
-  height: 4.5px;
-  border-radius: 1px;
-  background-color: color-mix(in srgb, var(--text-color) 48%, var(--muted-text-color));
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 1.75px;
+  background-color: color-mix(in srgb, var(--text-color) 62%, var(--muted-text-color));
 }
 
 .cm-editor .cm-md-ol-marker {
@@ -1539,18 +1540,17 @@
   opacity: 1;
 }
 
-/* Mubu-style minimal hover disclosure chevron & folded count pill
-   Zero inline layout width (position: absolute), completely invisible until hovered or folded */
+/* Generous 24x24 disclosure chevron optically aligned to the exact first-line bullet center */
 .cm-md-fold-toggle {
   position: absolute;
-  left: calc(var(--list-depth, 0) * var(--list-step) - 0.55em);
-  top: 0.52em;
-  width: 16px;
-  height: 16px;
+  left: calc(var(--list-depth, 0) * var(--list-step) - 0.52em);
+  top: calc(var(--list-item-pt, 2px) + 0.5em * var(--editor-line-height, 1.65) - 12px);
+  width: 24px;
+  height: 24px;
   padding: 0;
   margin: 0;
-  border: none;
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted-text-color);
   display: inline-flex;
@@ -1559,24 +1559,40 @@
   cursor: pointer;
   opacity: 0;
   transform: rotate(0deg);
-  transition: opacity 120ms ease, transform 140ms ease, background-color 120ms ease, color 120ms ease;
+  transition:
+    opacity 140ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
   user-select: none;
+  z-index: 2;
 }
 
 .cm-line:hover > .cm-md-fold-toggle,
-.cm-md-fold-toggle:focus-visible,
-.cm-md-fold-toggle.is-folded {
-  opacity: 0.72;
+.cm-md-fold-toggle:focus-visible {
+  opacity: 0.82;
 }
 
 .cm-md-fold-toggle:hover {
   opacity: 1 !important;
   color: var(--text-color);
   background-color: var(--hover-bg);
+  border-color: var(--subtle-border-color);
 }
 
 .cm-md-fold-toggle.is-folded {
+  opacity: 0.92;
+  color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-color) 10%, transparent);
   transform: rotate(-90deg);
+}
+
+.cm-md-fold-toggle.is-folded:hover {
+  opacity: 1 !important;
+  color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-color) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent-color) 32%, transparent);
 }
 
 .cm-md-fold-pill {
