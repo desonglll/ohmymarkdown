@@ -18,6 +18,7 @@ import type {
 } from '@/store/aiApi';
 import { parseListLine } from '@/editor/keymaps/listEngine';
 import { documentStructureField } from '@/editor/livePreview';
+import { renderGhostMarkdownToDom } from './ghostRenderer';
 
 export type AiGhostPhase = 'idle' | 'loading' | 'streaming' | 'ready' | 'error';
 
@@ -237,19 +238,35 @@ export function takeNextPartialSegment(text: string): string {
 }
 
 class AiGhostTextWidget extends WidgetType {
-  constructor(private readonly text: string) {
+  constructor(
+    private readonly text: string,
+    private readonly renderRich: boolean,
+    private readonly anchorPos: number
+  ) {
     super();
   }
 
   eq(other: AiGhostTextWidget): boolean {
-    return other.text === this.text;
+    return (
+      other.text === this.text &&
+      other.renderRich === this.renderRich &&
+      other.anchorPos === this.anchorPos
+    );
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span');
     span.className = 'cm-ai-ghost-text';
     span.setAttribute('aria-hidden', 'true');
-    span.textContent = this.text;
+    const isSourceMode = view.dom.classList.contains('cm-source-mode');
+    if (this.renderRich && !isSourceMode) {
+      const safePos = Math.max(0, Math.min(this.anchorPos, view.state.doc.length));
+      const line = view.state.doc.lineAt(safePos);
+      const atLineStart = line.text.slice(0, safePos - line.from).trim() === '';
+      span.appendChild(renderGhostMarkdownToDom(this.text, atLineStart));
+    } else {
+      span.textContent = this.text;
+    }
     return span;
   }
 
@@ -377,7 +394,7 @@ export const aiGhostStateField = StateField.define<AiGhostState>({
       if (!active || !active.text) return Decoration.none;
       return Decoration.set([
         Decoration.widget({
-          widget: new AiGhostTextWidget(active.text),
+          widget: new AiGhostTextWidget(active.text, true, state.anchorPos),
           side: 1,
         }).range(state.anchorPos),
       ]);

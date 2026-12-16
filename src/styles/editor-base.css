@@ -194,14 +194,100 @@
   font-style: italic;
 }
 
-/* AI Inline Completion Ghost Text (Cursor / Copilot style, zero layout jump) */
+/* AI Inline Completion Ghost Text (WYSIWYG Markdown + KaTeX rendered preview, zero layout jump) */
 .cm-ai-ghost-text {
   color: var(--muted-text-color);
-  opacity: 0.52;
+  opacity: 0.56;
   white-space: pre-wrap;
   pointer-events: none;
   user-select: none;
   font-weight: 400;
+}
+
+.cm-ai-ghost-text .katex {
+  font-size: 1.04em;
+  color: inherit;
+}
+
+.cm-ai-ghost-math-inline {
+  display: inline-block;
+  vertical-align: baseline;
+  padding: 0 0.08em;
+}
+
+.cm-ai-ghost-math-block {
+  display: block;
+  text-align: center;
+  padding: 6px 0;
+}
+
+.cm-ai-ghost-strong {
+  font-weight: 650;
+}
+
+.cm-ai-ghost-code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background-color: var(--inline-code-bg);
+  padding: 0.06em 0.32em;
+  border-radius: 4px;
+  border: 1px solid var(--subtle-border-color);
+}
+
+.cm-ai-ghost-codeblock {
+  display: block;
+  margin: 4px 0;
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  line-height: 1.55;
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+
+.cm-ai-ghost-mark {
+  background-color: var(--highlight-bg);
+  color: inherit;
+  padding: 0.03em 0.22em;
+  border-radius: 3px;
+}
+
+.cm-ai-ghost-wikilink {
+  color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-color) 10%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-color) 36%, transparent);
+  border-radius: 3px;
+  padding: 0.02em 0.28em;
+}
+
+.cm-ai-ghost-link {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cm-ai-ghost-heading {
+  font-family: var(--font-heading);
+  font-weight: 650;
+}
+
+.cm-ai-ghost-h1 { font-size: 1.5em; }
+.cm-ai-ghost-h2 { font-size: 1.3em; }
+.cm-ai-ghost-h3 { font-size: 1.15em; }
+.cm-ai-ghost-h4 { font-size: 1.04em; }
+
+.cm-ai-ghost-quote {
+  display: inline-block;
+  padding-left: 10px;
+  border-left: 3px solid var(--blockquote-border);
+}
+
+.cm-ai-ghost-bullet,
+.cm-ai-ghost-ol-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 
 /* Search panel (CodeMirror native fallback styled cleanly to match theme) */
