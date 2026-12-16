@@ -20,8 +20,10 @@ import {
   FolderOpen,
   FolderSimple,
   FolderSimplePlus,
+  LinkSimple,
   MagnifyingGlass,
   PencilSimple,
+  Plus,
   PushPin,
   Star,
   Tag,
@@ -31,6 +33,8 @@ import {
 } from '@phosphor-icons/react';
 import type { MarkdownDocument } from '../types';
 import {
+  computeBacklinks,
+  extractSubpagePreviewMarkdown,
   getConceptDisplayName,
   isSubpageDocument,
 } from '../editor/subpages/subpageModel';
@@ -87,6 +91,7 @@ export interface SidebarProps {
   onMoveDocToFolder?: (docId: string, folder: string) => void;
   onMoveDocsToFolder?: (docIds: string[], folder: string) => void;
   onOpenSubpage?: (docId: string) => void;
+  onCreateSubpage?: (title: string) => void;
   activeSubpageId?: string | null;
   clearSelectionSeq?: number;
   onContextMenuTarget?: (
@@ -134,6 +139,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onMoveDocToFolder,
   onMoveDocsToFolder,
   onOpenSubpage,
+  onCreateSubpage,
   activeSubpageId = null,
   clearSelectionSeq,
   onContextMenuTarget,
@@ -159,7 +165,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [rootDropActive, setRootDropActive] = useState(false);
   const [pinnedExpanded, setPinnedExpanded] = useState(true);
   const [favoritesExpanded, setFavoritesExpanded] = useState(true);
-  const [subpagesExpanded, setSubpagesExpanded] = useState(false);
+  const [sidebarSpace, setSidebarSpace] = useState<'files' | 'concepts'>('files');
+  const [conceptQuery, setConceptQuery] = useState('');
+  const [conceptFilter, setConceptFilter] = useState<'all' | 'linked' | 'orphan'>('all');
+  const [creatingConcept, setCreatingConcept] = useState(false);
+  const [newConceptDraft, setNewConceptDraft] = useState('');
+  const [renamingConceptId, setRenamingConceptId] = useState<string | null>(null);
+  const [renameConceptDraft, setRenameConceptDraft] = useState('');
 
   // Controlled @headless-tree state
   const [expandedItems, setExpandedItems] = useState<string[]>(() => {
@@ -186,20 +198,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const inlineCreateInputRef = useRef<HTMLInputElement | null>(null);
   const hasInitializedExpandedRef = useRef(false);
 
-  // Collect hidden atomic concept subpages separately so they never clutter the main folder tree
-  const subpageDocs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return documents
-      .filter((doc) => {
-        if (!isSubpageDocument(doc)) return false;
-        if (!q) return true;
-        return (
-          doc.title.toLowerCase().includes(q) ||
-          doc.content.toLowerCase().includes(q)
-        );
-      })
+  const regularDocCount = useMemo(
+    () => documents.filter((d) => !isSubpageDocument(d)).length,
+    [documents]
+  );
+
+  // Collect all atomic concept cards with backlink counts & preview snippets for the dedicated Concept Vault tab
+  const conceptCardsWithMeta = useMemo(() => {
+    const allSubs = documents
+      .filter((doc) => isSubpageDocument(doc))
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [documents, searchQuery]);
+
+    return allSubs.map((doc) => {
+      const backlinks = computeBacklinks(documents, doc);
+      const uniqueReferrerDocs = new Set(backlinks.map((b) => b.docId)).size;
+      const snippet = extractSubpagePreviewMarkdown(doc.content, 3)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 90);
+      return {
+        doc,
+        displayName: getConceptDisplayName(doc.title),
+        refCount: backlinks.length,
+        referrerDocCount: uniqueReferrerDocs,
+        snippet,
+      };
+    });
+  }, [documents]);
+
+  const filteredConceptCards = useMemo(() => {
+    const q = conceptQuery.trim().toLowerCase();
+    return conceptCardsWithMeta.filter((item) => {
+      if (conceptFilter === 'linked' && item.refCount === 0) return false;
+      if (conceptFilter === 'orphan' && item.refCount > 0) return false;
+      if (!q) return true;
+      return (
+        item.displayName.toLowerCase().includes(q) ||
+        item.doc.content.toLowerCase().includes(q)
+      );
+    });
+  }, [conceptCardsWithMeta, conceptFilter, conceptQuery]);
+
+  const linkedConceptCount = useMemo(
+    () => conceptCardsWithMeta.filter((c) => c.refCount > 0).length,
+    [conceptCardsWithMeta]
+  );
+  const orphanConceptCount = conceptCardsWithMeta.length - linkedConceptCount;
 
   // Collect all tags across main workspace documents for quick tag filter pills
   const allTags = useMemo(() => {
@@ -762,10 +806,451 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const sidebarContent = (
     <div className="flex flex-col h-full min-h-0">
       {/* =================================================================== */}
+      {/* Top Space Switcher: Main Files Tree vs Dedicated Concept Vault      */}
+      {/* =================================================================== */}
+      <div
+        className="px-2 pt-2 pb-1.5 border-b shrink-0"
+        style={{ borderColor: 'var(--subtle-border-color)' }}
+      >
+        <div
+          className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border"
+          style={{
+            backgroundColor: 'var(--bg-color)',
+            borderColor: 'var(--subtle-border-color)',
+          }}
+          role="tablist"
+          aria-label={pick('切换工作空间视图', 'Switch sidebar space', 'サイドバー切替')}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarSpace === 'files'}
+            onClick={() => setSidebarSpace('files')}
+            className="flex items-center justify-center gap-1.5 py-1 px-2 rounded-md text-[11.5px] font-medium transition-colors cursor-pointer"
+            style={{
+              backgroundColor:
+                sidebarSpace === 'files' ? 'var(--active-item-bg)' : 'transparent',
+              color:
+                sidebarSpace === 'files'
+                  ? 'var(--accent-color)'
+                  : 'var(--muted-text-color)',
+            }}
+          >
+            <FolderSimple
+              size={13}
+              weight={sidebarSpace === 'files' ? 'duotone' : 'regular'}
+            />
+            <span className="truncate">{pick('文件', 'Files', 'ファイル')}</span>
+            <span className="text-[10px] opacity-70 tabular-nums font-mono">
+              {regularDocCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarSpace === 'concepts'}
+            onClick={() => setSidebarSpace('concepts')}
+            className="flex items-center justify-center gap-1.5 py-1 px-2 rounded-md text-[11.5px] font-medium transition-colors cursor-pointer"
+            style={{
+              backgroundColor:
+                sidebarSpace === 'concepts' ? 'var(--active-item-bg)' : 'transparent',
+              color:
+                sidebarSpace === 'concepts'
+                  ? 'var(--accent-color)'
+                  : 'var(--muted-text-color)',
+            }}
+          >
+            <Article
+              size={13}
+              weight={sidebarSpace === 'concepts' ? 'duotone' : 'regular'}
+            />
+            <span className="truncate">{pick('概念空间', 'Concepts', '概念空間')}</span>
+            <span className="text-[10px] opacity-70 tabular-nums font-mono">
+              {conceptCardsWithMeta.length}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {sidebarSpace === 'concepts' ? (
+        /* ================================================================= */
+        /* Dedicated Concept Vault Management Workspace                      */
+        /* ================================================================= */
+        <div className="flex-1 min-h-0 flex flex-col">
+          {/* Concept Search + New Concept Button */}
+          <div
+            className="px-2.5 py-2 border-b space-y-2 shrink-0"
+            style={{ borderColor: 'var(--subtle-border-color)' }}
+          >
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <MagnifyingGlass
+                  size={13}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none opacity-60"
+                />
+                <input
+                  type="text"
+                  value={conceptQuery}
+                  onChange={(e) => setConceptQuery(e.target.value)}
+                  placeholder={pick(
+                    '搜索全部概念卡…',
+                    'Search all concepts…',
+                    '概念カードを検索…'
+                  )}
+                  className="w-full h-[28px] pl-7 pr-6 rounded-md border text-[12px] outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-color)',
+                    borderColor: 'var(--border-color)',
+                    color: 'var(--text-color)',
+                  }}
+                />
+                {conceptQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setConceptQuery('')}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded opacity-65 hover:opacity-100 cursor-pointer"
+                    aria-label="Clear"
+                  >
+                    <X size={11} weight="bold" />
+                  </button>
+                ) : null}
+              </div>
+
+              {onCreateSubpage ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingConcept(true);
+                    setNewConceptDraft(conceptQuery.trim());
+                  }}
+                  className="h-[28px] px-2 rounded-md text-[11.5px] font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: 'var(--accent-color)',
+                    color: '#ffffff',
+                  }}
+                  title={pick('新建独立概念详解卡', 'New concept card', '新規概念カード')}
+                >
+                  <Plus size={12} weight="bold" />
+                  <span>{pick('新建', 'New', '新規')}</span>
+                </button>
+              ) : null}
+            </div>
+
+            {/* Inline New Concept Creator */}
+            {creatingConcept && onCreateSubpage ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = newConceptDraft.trim();
+                  if (!clean) return;
+                  onCreateSubpage(clean);
+                  setCreatingConcept(false);
+                  setNewConceptDraft('');
+                  if (isMobile) onClose?.();
+                }}
+                className="flex items-center gap-1"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={newConceptDraft}
+                  onChange={(e) => setNewConceptDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setCreatingConcept(false);
+                      setNewConceptDraft('');
+                    }
+                  }}
+                  placeholder={pick('输入概念名回车创建，如 Softmax…', 'Concept name (Enter)…', '概念名を入力…')}
+                  className="flex-1 min-w-0 h-[26px] px-2 rounded-md border text-[12px] outline-none"
+                  style={{
+                    backgroundColor: 'var(--bg-color)',
+                    borderColor: 'var(--accent-color)',
+                    color: 'var(--text-color)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="h-[26px] px-2 rounded-md text-[11px] font-medium cursor-pointer shrink-0"
+                  style={{
+                    backgroundColor: 'var(--active-item-bg)',
+                    color: 'var(--accent-color)',
+                  }}
+                >
+                  {pick('确定', 'Add', '作成')}
+                </button>
+              </form>
+            ) : null}
+
+            {/* Filter Pills: All / Linked / Orphan */}
+            <div className="flex items-center gap-1 text-[11px]">
+              {(
+                [
+                  { id: 'all', label: pick('全部', 'All', 'すべて'), count: conceptCardsWithMeta.length },
+                  { id: 'linked', label: pick('已引用', 'Linked', '引用あり'), count: linkedConceptCount },
+                  { id: 'orphan', label: pick('未引用', 'Orphan', '未引用'), count: orphanConceptCount },
+                ] as const
+              ).map((tab) => {
+                const active = conceptFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setConceptFilter(tab.id)}
+                    className="px-2 py-0.5 rounded-full transition-colors cursor-pointer inline-flex items-center gap-1"
+                    style={{
+                      backgroundColor: active ? 'var(--active-item-bg)' : 'transparent',
+                      color: active ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                      fontWeight: active ? 600 : 400,
+                    }}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="text-[10px] opacity-75 tabular-nums">{tab.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Concept Cards List */}
+          <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1.5">
+            {filteredConceptCards.length === 0 ? (
+              <div
+                className="px-3 py-8 text-center text-[12px] space-y-2"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <Article size={24} weight="duotone" className="mx-auto opacity-45" />
+                <p className="font-medium" style={{ color: 'var(--heading-color)' }}>
+                  {conceptCardsWithMeta.length === 0
+                    ? pick('概念空间还是空的', 'Your Concept Vault is empty', '概念空間は空です')
+                    : pick('没有匹配的概念卡', 'No matching concepts', '一致する概念がありません')}
+                </p>
+                <p className="text-[11px] leading-relaxed opacity-80">
+                  {pick(
+                    '在文档里选中术语点击「概念卡」、或在「我不懂的东西」点击「写详解」，即可将详细 Markdown + 公式独立沉淀在这里。',
+                    'Select any term and click "Concept", or click "New" above to build your reusable atomic knowledge vault.',
+                    '本文で用語を選択して「概念」をクリックするか、上の「新規」から概念カードを作成できます。'
+                  )}
+                </p>
+              </div>
+            ) : (
+              filteredConceptCards.map(({ doc, displayName, refCount, referrerDocCount, snippet }) => {
+                const isOpen = doc.id === activeSubpageId || doc.id === activeDocId;
+                const isRenamingThis = renamingConceptId === doc.id;
+                const isPinned = pinnedSet.has(doc.id);
+                const isFav = favoriteSet.has(doc.id);
+
+                return (
+                  <div
+                    key={doc.id}
+                    onClick={() => {
+                      if (isRenamingThis) return;
+                      if (onOpenSubpage) onOpenSubpage(doc.id);
+                      else onSelectDoc(doc.id);
+                      if (isMobile) onClose?.();
+                    }}
+                    onContextMenu={(e) => {
+                      if (e.shiftKey || !onContextMenuTarget) return;
+                      onContextMenuTarget(e, {
+                        kind: 'file',
+                        docId: doc.id,
+                        docTitle: doc.title,
+                        docFolder: doc.folder,
+                      });
+                    }}
+                    className="group rounded-lg border px-2.5 py-2 cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
+                    style={{
+                      borderColor: isOpen
+                        ? 'color-mix(in srgb, var(--accent-color) 50%, transparent)'
+                        : 'var(--subtle-border-color)',
+                      backgroundColor: isOpen
+                        ? 'var(--active-item-bg)'
+                        : 'var(--bg-color)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      {isRenamingThis ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={renameConceptDraft}
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onChange={(e) => setRenameConceptDraft(e.target.value)}
+                          onBlur={() => {
+                            const cleaned = renameConceptDraft.trim();
+                            if (cleaned && cleaned !== displayName) {
+                              onRenameDoc(
+                                doc.id,
+                                cleaned.endsWith('.md') ? cleaned : `${cleaned}.md`
+                              );
+                            }
+                            setRenamingConceptId(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const cleaned = renameConceptDraft.trim();
+                              if (cleaned && cleaned !== displayName) {
+                                onRenameDoc(
+                                  doc.id,
+                                  cleaned.endsWith('.md') ? cleaned : `${cleaned}.md`
+                                );
+                              }
+                              setRenamingConceptId(null);
+                            } else if (e.key === 'Escape') {
+                              setRenamingConceptId(null);
+                            }
+                          }}
+                          className="flex-1 min-w-0 h-[22px] px-1.5 rounded border text-[12.5px] font-medium outline-none"
+                          style={{
+                            backgroundColor: 'var(--bg-color)',
+                            borderColor: 'var(--accent-color)',
+                            color: 'var(--text-color)',
+                          }}
+                        />
+                      ) : (
+                        <span
+                          className="flex items-center gap-1.5 min-w-0 flex-1 text-[12.5px] font-medium truncate"
+                          style={{
+                            color: isOpen ? 'var(--accent-color)' : 'var(--heading-color)',
+                          }}
+                          title={displayName}
+                        >
+                          <Article
+                            size={13}
+                            weight="duotone"
+                            className="shrink-0"
+                            style={{ color: 'var(--accent-color)' }}
+                          />
+                          <span className="truncate">{displayName}</span>
+                        </span>
+                      )}
+
+                      {/* Hover Quick Actions */}
+                      {!isRenamingThis ? (
+                        <div
+                          className={`items-center gap-0.5 shrink-0 ${
+                            isMobile
+                              ? 'flex'
+                              : 'hidden group-hover:flex group-focus-within:flex'
+                          }`}
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          {onTogglePinDoc ? (
+                            <button
+                              type="button"
+                              onClick={() => onTogglePinDoc(doc.id)}
+                              className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--panel-bg-color)] cursor-pointer"
+                              style={{
+                                color: isPinned
+                                  ? 'var(--accent-color)'
+                                  : 'var(--muted-text-color)',
+                              }}
+                              title={isPinned ? pick('取消置顶', 'Unpin', 'ピン解除') : pick('置顶', 'Pin', 'ピン留め')}
+                            >
+                              <PushPin size={11} weight={isPinned ? 'fill' : 'regular'} />
+                            </button>
+                          ) : null}
+                          {onToggleFavoriteDoc ? (
+                            <button
+                              type="button"
+                              onClick={() => onToggleFavoriteDoc(doc.id)}
+                              className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--panel-bg-color)] cursor-pointer"
+                              style={{
+                                color: isFav ? '#f59e0b' : 'var(--muted-text-color)',
+                              }}
+                              title={isFav ? pick('取消收藏', 'Unfavorite', 'お気に入り解除') : pick('收藏', 'Favorite', 'お気に入り')}
+                            >
+                              <Star size={11} weight={isFav ? 'fill' : 'regular'} />
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingConceptId(doc.id);
+                              setRenameConceptDraft(displayName);
+                            }}
+                            className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--panel-bg-color)] cursor-pointer"
+                            style={{ color: 'var(--muted-text-color)' }}
+                            title={pick('重命名概念卡', 'Rename concept', '名前を変更')}
+                          >
+                            <PencilSimple size={11} weight="regular" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteDoc(doc.id)}
+                            className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--panel-bg-color)] cursor-pointer"
+                            style={{ color: 'var(--danger-color, #dc2626)' }}
+                            title={pick('删除概念卡', 'Delete concept', '削除')}
+                          >
+                            <Trash size={11} weight="regular" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {/* Excerpt Preview */}
+                    {snippet ? (
+                      <p
+                        className="mt-1 text-[11px] leading-[1.45] line-clamp-2 break-words"
+                        style={{ color: 'var(--muted-text-color)' }}
+                      >
+                        {snippet}
+                      </p>
+                    ) : null}
+
+                    {/* Backlink Graph Metadata Row */}
+                    <div className="mt-1.5 flex items-center justify-between gap-1 text-[10.5px]">
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded"
+                        style={{
+                          backgroundColor:
+                            refCount > 0
+                              ? 'color-mix(in srgb, var(--accent-color) 10%, transparent)'
+                              : 'var(--hover-bg)',
+                          color:
+                            refCount > 0
+                              ? 'var(--accent-color)'
+                              : 'var(--muted-text-color)',
+                        }}
+                      >
+                        <LinkSimple size={10} weight="bold" />
+                        <span>
+                          {refCount > 0
+                            ? pick(
+                                `${referrerDocCount} 篇文档 · ${refCount} 处引用`,
+                                `${referrerDocCount} doc(s) · ${refCount} ref(s)`,
+                                `${referrerDocCount} 文書 · ${refCount} 参照`
+                              )
+                            : pick('暂未被文档引用', 'Not linked yet', '未参照')}
+                        </span>
+                      </span>
+
+                      <span className="flex items-center gap-1 opacity-70">
+                        {isPinned ? (
+                          <PushPin size={10} weight="fill" style={{ color: 'var(--accent-color)' }} />
+                        ) : null}
+                        {isFav ? (
+                          <Star size={10} weight="fill" style={{ color: '#f59e0b' }} />
+                        ) : null}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
+      {/* =================================================================== */}
       {/* VSCode-Standard Explorer Header + 4 Uniform Action Icon Buttons     */}
       {/* =================================================================== */}
       <div
-        className="h-[36px] px-2.5 flex items-center justify-between gap-1 border-b shrink-0"
+        className="h-[34px] px-2.5 flex items-center justify-between gap-1 border-b shrink-0"
         style={{ borderColor: 'var(--subtle-border-color)' }}
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -773,16 +1258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="text-[11px] font-semibold uppercase tracking-[0.06em] truncate"
             style={{ color: 'var(--muted-text-color)' }}
           >
-            {pick('资源管理器', 'Explorer', 'エクスプローラー')}
-          </span>
-          <span
-            className="text-[10px] px-1.5 py-0 rounded-full tabular-nums font-medium"
-            style={{
-              backgroundColor: 'var(--hover-bg)',
-              color: 'var(--muted-text-color)',
-            }}
-          >
-            {documents.length}
+            {pick('目录树', 'Explorer', 'エクスプローラー')}
           </span>
         </div>
 
@@ -1602,93 +2078,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ) : null}
         </div>
       </div>
-
-      {/* Quiet Collapsible Footer for Atomic Concept Subpages (never clutters main tree) */}
-      {subpageDocs.length > 0 ? (
-        <div
-          className="shrink-0 border-t"
-          style={{ borderColor: 'var(--subtle-border-color)' }}
-        >
-          <button
-            type="button"
-            onClick={() => setSubpagesExpanded((v) => !v)}
-            className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-medium hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-            style={{ color: 'var(--muted-text-color)' }}
-            aria-expanded={subpagesExpanded}
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              {subpagesExpanded ? (
-                <CaretDown size={11} weight="bold" />
-              ) : (
-                <CaretRight size={11} weight="bold" />
-              )}
-              <Article size={13} weight="duotone" style={{ color: 'var(--accent-color)' }} />
-              <span className="truncate">
-                {pick('概念子页', 'Concept Subpages', '概念サブページ')}
-              </span>
-            </span>
-            <span
-              className="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
-              style={{
-                backgroundColor: 'var(--hover-bg)',
-                color: 'var(--muted-text-color)',
-              }}
-            >
-              {subpageDocs.length}
-            </span>
-          </button>
-
-          {subpagesExpanded ? (
-            <div className="max-h-[200px] overflow-y-auto px-1.5 pb-1.5 space-y-0.5">
-              {subpageDocs.map((sub) => {
-                const isOpen = sub.id === activeSubpageId || sub.id === activeDocId;
-                const displayTitle = getConceptDisplayName(sub.title);
-                return (
-                  <div
-                    key={sub.id}
-                    className="group flex items-center justify-between gap-1 px-2 py-1 rounded text-[12px] cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
-                    style={{
-                      backgroundColor: isOpen ? 'var(--active-item-bg)' : undefined,
-                      color: isOpen ? 'var(--accent-color)' : 'var(--text-color)',
-                    }}
-                    onClick={() => {
-                      if (onOpenSubpage) {
-                        onOpenSubpage(sub.id);
-                      } else {
-                        onSelectDoc(sub.id);
-                      }
-                      if (isMobile) onClose?.();
-                    }}
-                    title={displayTitle}
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0 flex-1">
-                      <Article
-                        size={12}
-                        weight="duotone"
-                        className="shrink-0 opacity-75"
-                      />
-                      <span className="truncate">{displayTitle}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteDoc(sub.id);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-color)] transition-opacity cursor-pointer"
-                      style={{ color: 'var(--danger-color, #dc2626)' }}
-                      title={pick('移至回收站', 'Move to Trash', 'ゴミ箱へ移動')}
-                      aria-label={pick('删除子页', 'Delete subpage', 'サブページを削除')}
-                    >
-                      <Trash size={11} weight="regular" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      </>
+      )}
     </div>
   );
 

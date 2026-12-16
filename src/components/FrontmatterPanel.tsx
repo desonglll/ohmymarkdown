@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  Article,
   CalendarBlank,
   CaretDown,
   CaretUp,
@@ -51,6 +52,9 @@ export interface FrontmatterPanelProps {
   unknownsOpen?: boolean;
   unknownCount?: number;
   onToggleUnknowns?: () => void;
+  conceptsOpen?: boolean;
+  conceptsCount?: number;
+  onToggleConcepts?: () => void;
   isPinned?: boolean;
   isFavorited?: boolean;
   onTogglePin?: () => void;
@@ -100,6 +104,9 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
   unknownsOpen = false,
   unknownCount = 0,
   onToggleUnknowns,
+  conceptsOpen = false,
+  conceptsCount = 0,
+  onToggleConcepts,
   isPinned = false,
   isFavorited = false,
   onTogglePin,
@@ -403,6 +410,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
             {onToggleOutline ? (
               <button
                 type="button"
+                data-rail-trigger="true"
                 onClick={onToggleOutline}
                 title={
                   locale === 'zh-CN'
@@ -447,6 +455,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
             {onToggleUnknowns ? (
               <button
                 type="button"
+                data-rail-trigger="true"
                 onClick={onToggleUnknowns}
                 title={
                   locale === 'zh-CN'
@@ -508,6 +517,73 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                     }}
                   >
                     {unknownCount}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
+
+            {onToggleConcepts ? (
+              <button
+                type="button"
+                data-rail-trigger="true"
+                onClick={onToggleConcepts}
+                title={
+                  locale === 'zh-CN'
+                    ? conceptsOpen
+                      ? '收起概念空间'
+                      : '查看并管理所有概念详解卡'
+                    : locale === 'ja'
+                      ? conceptsOpen
+                        ? '概念空間を閉じる'
+                        : '概念カード一覧を開く'
+                      : conceptsOpen
+                        ? 'Hide Concept Vault'
+                        : 'Browse & manage all Concept Cards'
+                }
+                aria-label={
+                  locale === 'zh-CN'
+                    ? '概念卡'
+                    : locale === 'ja'
+                      ? '概念カード'
+                      : 'Concepts'
+                }
+                aria-pressed={conceptsOpen}
+                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                style={{
+                  backgroundColor: conceptsOpen
+                    ? 'var(--active-item-bg)'
+                    : 'transparent',
+                  borderColor: conceptsOpen
+                    ? 'color-mix(in srgb, var(--accent-color) 48%, transparent)'
+                    : 'var(--subtle-border-color)',
+                  color: conceptsOpen
+                    ? 'var(--accent-color)'
+                    : conceptsCount > 0
+                      ? 'var(--heading-color)'
+                      : 'var(--muted-text-color)',
+                }}
+              >
+                <Article
+                  size={14}
+                  weight={conceptsOpen || conceptsCount > 0 ? 'duotone' : 'regular'}
+                  className="shrink-0"
+                  style={{
+                    color:
+                      conceptsOpen || conceptsCount > 0
+                        ? 'var(--accent-color)'
+                        : undefined,
+                  }}
+                />
+                <span className="hidden sm:inline">
+                  {locale === 'zh-CN'
+                    ? '概念卡'
+                    : locale === 'ja'
+                      ? '概念'
+                      : 'Concepts'}
+                </span>
+                {conceptsCount > 0 ? (
+                  <span className="text-[10.5px] opacity-75 tabular-nums">
+                    {conceptsCount}
                   </span>
                 ) : null}
               </button>

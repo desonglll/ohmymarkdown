@@ -1950,7 +1950,7 @@ export const inlinePreviewPlugin = ViewPlugin.fromClass(
  * 2. Direct click on `.cm-md-wikilink` pills to open/create the linked Concept Subpage
  *    in the Right-Side Drawer (Alt/Option+Click places caret inside for raw syntax editing).
  */
-let pendingWikiClick: { x: number; y: number; target: string } | null = null;
+let pendingWikiClick: { x: number; y: number; target: string; endPos: number | null } | null = null;
 
 export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
   mousedown(event, view) {
@@ -1960,8 +1960,15 @@ export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
     const wikiEl = targetEl?.closest('.cm-md-wikilink') as HTMLElement | null;
     if (wikiEl && event.button === 0 && !event.altKey && !event.shiftKey) {
       const wikiTarget = wikiEl.getAttribute('data-wiki-target');
+      const rawEnd = wikiEl.getAttribute('data-wiki-end');
+      const endPos = rawEnd !== null ? Number.parseInt(rawEnd, 10) : NaN;
       if (wikiTarget) {
-        pendingWikiClick = { x: event.clientX, y: event.clientY, target: wikiTarget };
+        pendingWikiClick = {
+          x: event.clientX,
+          y: event.clientY,
+          target: wikiTarget,
+          endPos: Number.isFinite(endPos) ? endPos : null,
+        };
       }
       return false;
     }
@@ -1998,6 +2005,12 @@ export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
 
     event.preventDefault();
     event.stopPropagation();
+    // Keep the clicked [[Concept]] pill visually crisp by placing caret right after `]]`
+    // (Alt/Option+Click or arrow keys still reveal raw `[[Concept]]` syntax for editing)
+    if (pending.endPos !== null) {
+      const safeEnd = Math.max(0, Math.min(pending.endPos, view.state.doc.length));
+      view.dispatch({ selection: EditorSelection.cursor(safeEnd) });
+    }
     options.onOpenWikiLink(pending.target);
     return true;
   },

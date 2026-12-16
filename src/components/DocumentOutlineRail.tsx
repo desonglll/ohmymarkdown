@@ -5,13 +5,18 @@ import {
   CheckCircle,
   ListBullets,
   MagnifyingGlass,
+  Plus,
   Question,
   Sparkle,
   Trash,
   X,
 } from '@phosphor-icons/react';
-import { normalizeConceptKey } from '../editor/subpages/subpageModel';
-import type { OutlineItem } from '../types';
+import {
+  getConceptDisplayName,
+  isSubpageDocument,
+  normalizeConceptKey,
+} from '../editor/subpages/subpageModel';
+import type { MarkdownDocument, OutlineItem } from '../types';
 import type { DocumentNote } from '../editor/notes/noteStore';
 import { useI18n } from '../i18n';
 import {
@@ -28,7 +33,7 @@ export interface UnknownBookmarkItem {
   to: number;
 }
 
-export type LeftRailMode = 'outline' | 'unknowns';
+export type LeftRailMode = 'outline' | 'unknowns' | 'concepts';
 
 export type StudySearchEngineId = 'google' | 'perplexity' | 'metaso' | 'baidu';
 
@@ -82,9 +87,12 @@ export interface DocumentOutlineRailProps {
   activeLine: number;
   /** Optional scroll-spy visible top line (takes precedence while user scrolls manually) */
   scrollSpyLine?: number | null;
-  /** When true, floats cleanly inside the left blank margin; when false (narrow screens), renders as a Vaul bottom sheet */
+  /** When true, floats cleanly inside the left blank margin; when false on desktop, renders as a compact floating left popover; on mobile renders as a Vaul bottom sheet */
   inlineMode: boolean;
+  isMobile?: boolean;
   railWidth?: number;
+  allDocuments?: MarkdownDocument[];
+  onOpenWikiLink?: (target: string) => void;
   onJumpToHeading: (item: OutlineItem) => void;
   onJumpToUnknown?: (item: UnknownBookmarkItem) => void;
   onOpenUnknownConcept?: (item: UnknownBookmarkItem) => void;
@@ -108,7 +116,10 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   activeLine,
   scrollSpyLine = null,
   inlineMode,
+  isMobile = false,
   railWidth = 212,
+  allDocuments = [],
+  onOpenWikiLink,
   onJumpToHeading,
   onJumpToUnknown,
   onOpenUnknownConcept,
@@ -123,10 +134,12 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   const pick = (zh: string, en: string, ja: string) =>
     isZh ? zh : isJa ? ja : en;
   const activeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLElement | null>(null);
   const [searchEngine, setSearchEngine] = useState<StudySearchEngineId>(() =>
     typeof window !== 'undefined' ? loadStudySearchEngine() : 'google'
   );
   const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
+  const [conceptQuery, setConceptQuery] = useState('');
 
   const effectiveActiveLine = scrollSpyLine ?? activeLine;
 
@@ -164,16 +177,60 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
     activeBtnRef.current?.scrollIntoView({ block: 'nearest' });
   }, [open, mode, activeOutlineId]);
 
-  if (!open && inlineMode) return null;
+  // Dismiss desktop floating popover cleanly on Escape or clicking outside
+  useEffect(() => {
+    if (!open || inlineMode || isMobile) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      if (target.closest('[data-rail-trigger="true"]')) return;
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [open, inlineMode, isMobile, onClose]);
+
+  const conceptDocs = useMemo(() => {
+    const q = conceptQuery.trim().toLowerCase();
+    return allDocuments
+      .filter((d) => isSubpageDocument(d))
+      .filter((d) => {
+        if (!q) return true;
+        return (
+          d.title.toLowerCase().includes(q) ||
+          d.content.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [allDocuments, conceptQuery]);
+
+  if (!open && (!isMobile || inlineMode)) return null;
 
   const isUnknownsMode = mode === 'unknowns';
-  const titleLabel = isUnknownsMode
-    ? pick('我不懂的东西', 'To Learn', 'わからないこと')
-    : pick('目录', 'Outline', '目次');
-  const collapseLabel = isUnknownsMode
-    ? pick('收起「我不懂的东西」', 'Hide list', '閉じる')
-    : pick('收起目录', 'Hide outline', '目次を閉じる');
-  const headerCount = isUnknownsMode ? pendingUnknowns.length : outline.length;
+  const isConceptsMode = mode === 'concepts';
+  const titleLabel = isConceptsMode
+    ? pick('概念空间', 'Concept Vault', '概念空間')
+    : isUnknownsMode
+      ? pick('我不懂的东西', 'To Learn', 'わからないこと')
+      : pick('目录', 'Outline', '目次');
+  const collapseLabel = isConceptsMode
+    ? pick('收起概念空间', 'Hide concepts', '閉じる')
+    : isUnknownsMode
+      ? pick('收起「我不懂的东西」', 'Hide list', '閉じる')
+      : pick('收起目录', 'Hide outline', '目次を閉じる');
+  const headerCount = isConceptsMode
+    ? conceptDocs.length
+    : isUnknownsMode
+      ? pendingUnknowns.length
+      : outline.length;
 
   const handleChangeEngine = (next: StudySearchEngineId) => {
     setSearchEngine(next);
@@ -567,9 +624,129 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
       </nav>
     );
 
-  const railBody = isUnknownsMode ? unknownsBody : headingsBody;
+  const trimmedConceptQuery = conceptQuery.trim();
+  const hasExactConcept = conceptDocs.some(
+    (d) =>
+      getConceptDisplayName(d.title).toLowerCase() ===
+      trimmedConceptQuery.toLowerCase()
+  );
 
-  // Desktop inline mode: airy, borderless floating rail in the left blank margin of the text area
+  const conceptsBody = (
+    <div className="flex-1 min-h-0 flex flex-col gap-2">
+      <div className="px-1 flex items-center gap-1">
+        <div className="relative flex-1 min-w-0">
+          <MagnifyingGlass
+            size={12}
+            className="absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none opacity-60"
+          />
+          <input
+            type="text"
+            value={conceptQuery}
+            onChange={(e) => setConceptQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && trimmedConceptQuery && onOpenWikiLink) {
+                e.preventDefault();
+                onOpenWikiLink(trimmedConceptQuery);
+                setConceptQuery('');
+                if (!inlineMode) onClose();
+              }
+            }}
+            placeholder={pick('搜索或回车新建概念…', 'Search or Enter to create…', '検索または作成…')}
+            className="w-full pl-6 pr-2 py-1 rounded-md border text-[11.5px] outline-none"
+            style={{
+              backgroundColor: 'var(--bg-color)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-color)',
+            }}
+          />
+        </div>
+      </div>
+
+      <nav
+        aria-label="Concept Vault"
+        className="flex-1 overflow-y-auto pr-1 space-y-0.5"
+      >
+        {trimmedConceptQuery && !hasExactConcept && onOpenWikiLink ? (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenWikiLink(trimmedConceptQuery);
+              setConceptQuery('');
+              if (!inlineMode) onClose();
+            }}
+            className="w-full text-left px-2 py-1.5 rounded-md text-[12px] font-medium flex items-center gap-1.5 hover:bg-[var(--hover-bg)] cursor-pointer"
+            style={{ color: 'var(--accent-color)' }}
+          >
+            <Plus size={12} weight="bold" />
+            <span className="truncate">
+              {pick(`新建「${trimmedConceptQuery}」`, `Create "${trimmedConceptQuery}"`, `「${trimmedConceptQuery}」を作成`)}
+            </span>
+          </button>
+        ) : null}
+
+        {conceptDocs.length === 0 ? (
+          <div
+            className="px-2 py-3 text-[11.5px] leading-relaxed"
+            style={{ color: 'var(--muted-text-color)' }}
+          >
+            <p className="opacity-85">
+              {pick('暂无概念详解卡', 'No concept cards yet', '概念カードがありません')}
+            </p>
+            <p className="text-[10.5px] mt-1 opacity-65">
+              {pick(
+                '选中正文术语或解释段落点击「概念卡」，或输入 [[概念名]] 即可创建，不会干扰左侧文件目录。',
+                'Select text and click "Concept" or type [[Concept]] to create reusable cards.',
+                'テキストを選択して「概念」をクリックするか [[概念名]] を入力してください。'
+              )}
+            </p>
+          </div>
+        ) : (
+          conceptDocs.map((doc) => {
+            const name = getConceptDisplayName(doc.title);
+            return (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => {
+                  onOpenWikiLink?.(name);
+                  if (!inlineMode) onClose();
+                }}
+                className="w-full text-left px-2 py-1.5 rounded-md text-[12px] flex items-center justify-between gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                style={{ color: 'var(--heading-color)' }}
+                title={name}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Article
+                    size={13}
+                    weight="duotone"
+                    className="shrink-0"
+                    style={{ color: 'var(--accent-color)' }}
+                  />
+                  <span className="truncate">{name}</span>
+                </span>
+              </button>
+            );
+          })
+        )}
+      </nav>
+    </div>
+  );
+
+  const railBody = isConceptsMode
+    ? conceptsBody
+    : isUnknownsMode
+      ? unknownsBody
+      : headingsBody;
+
+  const headerIcon = isConceptsMode ? (
+    <Article size={13} weight="duotone" className="shrink-0" style={{ color: 'var(--accent-color)' }} />
+  ) : isUnknownsMode ? (
+    <Question size={13} weight="duotone" className="shrink-0" style={{ color: '#7c3aed' }} />
+  ) : (
+    <ListBullets size={13} weight="duotone" className="shrink-0" style={{ color: 'var(--accent-color)' }} />
+  );
+
+  // 1. Desktop inline mode: airy, borderless floating rail in the left blank margin of the text area
   if (inlineMode) {
     return (
       <aside
@@ -586,13 +763,15 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
           <div className="flex items-center justify-between gap-2 px-2 pb-2 mb-1">
             <div
               className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider min-w-0"
-              style={{ color: isUnknownsMode ? '#7c3aed' : 'var(--muted-text-color)' }}
+              style={{
+                color: isUnknownsMode
+                  ? '#7c3aed'
+                  : isConceptsMode
+                    ? 'var(--accent-color)'
+                    : 'var(--muted-text-color)',
+              }}
             >
-              {isUnknownsMode ? (
-                <Question size={13} weight="duotone" className="shrink-0" style={{ color: '#7c3aed' }} />
-              ) : (
-                <ListBullets size={13} weight="duotone" className="shrink-0" style={{ color: 'var(--accent-color)' }} />
-              )}
+              {headerIcon}
               <span className="truncate">{titleLabel}</span>
               {headerCount > 0 ? (
                 <span className="opacity-70 font-normal shrink-0">({headerCount})</span>
@@ -615,7 +794,63 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
     );
   }
 
-  // Narrow-viewport / mobile mode: smooth Vaul bottom sheet drawer with swipe-to-dismiss
+  // 2. Desktop compact split-screen mode (e.g. when Right Concept Drawer / Live PPT is open):
+  //    Clean featherlight floating left popover — NEVER a full-screen dark mobile bottom sheet!
+  if (!isMobile) {
+    return (
+      <aside
+        ref={popoverRef}
+        aria-label={titleLabel}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="typomark-doc-outline-popover pointer-events-auto absolute top-2.5 left-3 z-30 flex flex-col select-none rounded-xl border p-2.5"
+        style={{
+          width: '264px',
+          maxHeight: 'calc(100% - 24px)',
+          backgroundColor: 'var(--panel-bg-color)',
+          borderColor: 'var(--border-color)',
+          color: 'var(--text-color)',
+          boxShadow: 'var(--shadow-lg)',
+        }}
+      >
+        <div
+          className="flex items-center justify-between gap-2 px-1 pb-2 mb-1.5 border-b shrink-0"
+          style={{ borderColor: 'var(--subtle-border-color)' }}
+        >
+          <div
+            className="flex items-center gap-1.5 text-[12px] font-semibold min-w-0"
+            style={{
+              color: isUnknownsMode
+                ? '#7c3aed'
+                : isConceptsMode
+                  ? 'var(--accent-color)'
+                  : 'var(--heading-color)',
+            }}
+          >
+            {headerIcon}
+            <span className="truncate">{titleLabel}</span>
+            {headerCount > 0 ? (
+              <span className="opacity-70 font-normal shrink-0">({headerCount})</span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            title={collapseLabel}
+            aria-label={collapseLabel}
+            className="p-1 rounded-md opacity-65 hover:opacity-100 hover:bg-[var(--hover-bg)] transition-all cursor-pointer shrink-0"
+            style={{ color: 'var(--muted-text-color)' }}
+          >
+            <X size={13} weight="bold" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {railBody}
+        </div>
+      </aside>
+    );
+  }
+
+  // 3. True mobile / touch screen mode: smooth Vaul bottom sheet drawer with swipe-to-dismiss
   return (
     <Drawer
       open={open}

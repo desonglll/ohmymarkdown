@@ -99,6 +99,7 @@ import {
   buildExistingWikiTargetsSet,
   getConceptDisplayName,
   inferSubpageFromSelection,
+  isSubpageDocument,
   isSubpageFolder,
   linkOccurrenceInMarkdown,
   normalizeConceptTitle,
@@ -425,6 +426,11 @@ export function App() {
 
   const existingWikiTargets = useMemo(
     () => buildExistingWikiTargetsSet(documents),
+    [documents]
+  );
+
+  const conceptCount = useMemo(
+    () => documents.filter((d) => isSubpageDocument(d)).length,
     [documents]
   );
 
@@ -1017,6 +1023,17 @@ export function App() {
     }
   }, [leftRailMode, settings.outlineOpen, toggleOutline]);
 
+  const handleToggleConceptsPanel = useCallback(() => {
+    if (settings.outlineOpen && leftRailMode === 'concepts') {
+      toggleOutline();
+    } else {
+      setLeftRailMode('concepts');
+      if (!settings.outlineOpen) {
+        toggleOutline();
+      }
+    }
+  }, [leftRailMode, settings.outlineOpen, toggleOutline]);
+
   const handleJumpToUnknown = useCallback((item: UnknownBookmarkItem) => {
     setActiveNoteId(item.note.id);
     editorRef.current?.selectRangeAndScroll(item.from, item.to);
@@ -1509,6 +1526,7 @@ export function App() {
             }
           }}
           onOpenSubpage={(docId) => openSubpageIdInDrawer(docId, false)}
+          onCreateSubpage={(title) => handleOpenWikiLink(title, false)}
           activeSubpageId={activeSubpageId}
           clearSelectionSeq={clearSelectionSeq}
           onContextMenuTarget={handleOpenContextMenuTarget}
@@ -1599,6 +1617,9 @@ export function App() {
                   unknownsOpen={settings.outlineOpen && leftRailMode === 'unknowns'}
                   unknownCount={unknownItems.filter((item) => !item.note.resolved).length}
                   onToggleUnknowns={handleToggleUnknownsPanel}
+                  conceptsOpen={settings.outlineOpen && leftRailMode === 'concepts'}
+                  conceptsCount={conceptCount}
+                  onToggleConcepts={handleToggleConceptsPanel}
                   isPinned={pinnedDocIds.includes(activeDoc.id)}
                   isFavorited={favoriteDocIds.includes(activeDoc.id)}
                   onTogglePin={() => {
