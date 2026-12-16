@@ -2,6 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  AiService,
+  type AiSlotBinding,
+  type AiSlotRole,
+  type InlineCompletionRequest,
+} from './ai/index.ts';
+import {
   AuthError,
   AuthManager,
   buildClearSessionCookie,
@@ -65,6 +71,7 @@ export interface TypoMarkServerInstance {
   exports: ExportQueueService;
   git: GitWorkspaceHistory;
   backups: BackupService;
+  ai: AiService;
   url: string;
   port: number;
   stop: () => Promise<void>;
@@ -439,6 +446,16 @@ export async function createTypoMarkServer(
   });
   await shares.init();
 
+  const ai = new AiService({
+    oss,
+    storage,
+    dataDir,
+    ossPrefix: storage.ossPrefix,
+    masterSecret: auth.getMasterSecret(),
+    disableRateLimit: options.disableRateLimit,
+  });
+  await ai.init();
+
   const resolvedStaticDir = (() => {
     const raw = (options.staticDir ?? process.env.STATIC_DIR ?? '').trim();
     if (!raw) return null;
@@ -524,6 +541,18 @@ export async function createTypoMarkServer(
   };
 
   const events = new SseEventHub(options.heartbeatIntervalMs ?? 25_000);
+  const rawBroadcast = events.broadcast.bind(events);
+  events.broadcast = (workspaceId, event, data) => {
+    if (
+      event === 'doc.created' ||
+      event === 'doc.updated' ||
+      event === 'doc.deleted' ||
+      event === 'doc.restored'
+    ) {
+      ai.markWorkspaceDirty(workspaceId);
+    }
+    return rawBroadcast(workspaceId, event, data);
+  };
   const exportsQueue = new ExportQueueService({
     storage,
     events,
@@ -1218,6 +1247,386 @@ export async function createTypoMarkServer(
         }
 
         return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      // ---- Admin AI Configuration Control Plane (Providers, Models, Capability Slots & RAG Index) ----
+      if (pathname === '/api/v1/admin/ai/config') {
+        const admin = requireAdmin(req);
+        if (method === 'GET') {
+          const ws = validateWorkspaceId(admin.workspaceId);
+          return jsonResponse(
+            req,
+            {
+              config: ai.getPublicConfig(),
+              ragStats: ai.getWorkspaceRagStats(ws),
+            },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+        if (method === 'PUT' || method === 'PATCH') {
+          const body = await readJsonBody<{
+            enabled?: boolean;
+            allowLocalUrls?: boolean;
+            slots?: Partial<Record<AiSlotRole, Partial<AiSlotBinding>>>;
+          }>(req, AUTH_JSON_BODY_MAX_BYTES);
+          try {
+            const config = await ai.updateGlobalSettings(body);
+            return jsonResponse(req, { config }, 200, { 'Cache-Control': 'no-store' });
+          } catch (err) {
+            return jsonResponse(
+              req,
+              { error: err instanceof Error ? err.message : 'Invalid AI config' },
+              400,
+              { 'Cache-Control': 'no-store' }
+            );
+          }
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname === '/api/v1/admin/ai/providers') {
+        requireAdmin(req);
+        if (method === 'POST') {
+          const body = await readJsonBody<{
+            name: string;
+            protocol: 'openai-compatible' | 'anthropic' | 'gemini' | 'ollama';
+            baseUrl: string;
+            apiKey?: string;
+            customHeaders?: Record<string, string>;
+            timeoutMs?: number;
+            enabled?: boolean;
+          }>(req, AUTH_JSON_BODY_MAX_BYTES);
+          try {
+            const provider = await ai.createProvider(body);
+            return jsonResponse(
+              req,
+              { provider, config: ai.getPublicConfig() },
+              201,
+              { 'Cache-Control': 'no-store' }
+            );
+          } catch (err) {
+            return jsonResponse(
+              req,
+              { error: err instanceof Error ? err.message : 'Failed to create provider' },
+              400,
+              { 'Cache-Control': 'no-store' }
+            );
+          }
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname.startsWith('/api/v1/admin/ai/providers/')) {
+        requireAdmin(req);
+        const rest = pathname.slice('/api/v1/admin/ai/providers/'.length);
+
+        if (rest.endsWith('/test')) {
+          if (method !== 'POST') return jsonResponse(req, { error: 'Method not allowed' }, 405);
+          const providerId = safeDecodeSegment(rest.slice(0, -'/test'.length));
+          try {
+            const result = await ai.testProvider(providerId);
+            return jsonResponse(req, result, 200, { 'Cache-Control': 'no-store' });
+          } catch (err) {
+            return jsonResponse(
+              req,
+              { ok: false, latencyMs: 0, error: err instanceof Error ? err.message : 'Test failed' },
+              404,
+              { 'Cache-Control': 'no-store' }
+            );
+          }
+        }
+
+        if (rest.endsWith('/models/fetch')) {
+          if (method !== 'POST') return jsonResponse(req, { error: 'Method not allowed' }, 405);
+          const providerId = safeDecodeSegment(rest.slice(0, -'/models/fetch'.length));
+          try {
+            const models = await ai.fetchProviderModels(providerId);
+            return jsonResponse(req, { models }, 200, { 'Cache-Control': 'no-store' });
+          } catch (err) {
+            return jsonResponse(
+              req,
+              { error: err instanceof Error ? err.message : 'Failed to fetch remote models' },
+              502,
+              { 'Cache-Control': 'no-store' }
+            );
+          }
+        }
+
+        const providerId = safeDecodeSegment(rest);
+        if (method === 'PATCH' || method === 'PUT') {
+          const body = await readJsonBody<{
+            name?: string;
+            protocol?: 'openai-compatible' | 'anthropic' | 'gemini' | 'ollama';
+            baseUrl?: string;
+            apiKey?: string;
+            customHeaders?: Record<string, string>;
+            timeoutMs?: number;
+            enabled?: boolean;
+          }>(req, AUTH_JSON_BODY_MAX_BYTES);
+          try {
+            const provider = await ai.updateProvider(providerId, body);
+            return jsonResponse(
+              req,
+              { provider, config: ai.getPublicConfig() },
+              200,
+              { 'Cache-Control': 'no-store' }
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Failed to update provider';
+            return jsonResponse(req, { error: msg }, msg === 'Provider not found' ? 404 : 400, {
+              'Cache-Control': 'no-store',
+            });
+          }
+        }
+
+        if (method === 'DELETE') {
+          const deleted = await ai.deleteProvider(providerId);
+          if (!deleted) {
+            return jsonResponse(req, { error: 'Provider not found' }, 404, {
+              'Cache-Control': 'no-store',
+            });
+          }
+          return jsonResponse(
+            req,
+            { deleted: true, config: ai.getPublicConfig() },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname === '/api/v1/admin/ai/models') {
+        requireAdmin(req);
+        if (method === 'POST') {
+          const body = await readJsonBody<{
+            providerId: string;
+            modelId: string;
+            label?: string;
+            capabilities?: Array<'completion' | 'chat' | 'embedding' | 'rerank'>;
+            contextWindow?: number;
+            maxOutputTokens?: number;
+            dimensions?: number;
+            supportsFim?: boolean;
+            enabled?: boolean;
+          }>(req, AUTH_JSON_BODY_MAX_BYTES);
+          try {
+            const model = await ai.createModel(body);
+            return jsonResponse(
+              req,
+              { model, config: ai.getPublicConfig() },
+              201,
+              { 'Cache-Control': 'no-store' }
+            );
+          } catch (err) {
+            return jsonResponse(
+              req,
+              { error: err instanceof Error ? err.message : 'Failed to create model' },
+              400,
+              { 'Cache-Control': 'no-store' }
+            );
+          }
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname.startsWith('/api/v1/admin/ai/models/')) {
+        requireAdmin(req);
+        const modelId = safeDecodeSegment(pathname.slice('/api/v1/admin/ai/models/'.length));
+        if (method === 'PATCH' || method === 'PUT') {
+          const body = await readJsonBody<{
+            providerId?: string;
+            modelId?: string;
+            label?: string;
+            capabilities?: Array<'completion' | 'chat' | 'embedding' | 'rerank'>;
+            contextWindow?: number;
+            maxOutputTokens?: number;
+            dimensions?: number;
+            supportsFim?: boolean;
+            enabled?: boolean;
+          }>(req, AUTH_JSON_BODY_MAX_BYTES);
+          try {
+            const model = await ai.updateModel(modelId, body);
+            return jsonResponse(
+              req,
+              { model, config: ai.getPublicConfig() },
+              200,
+              { 'Cache-Control': 'no-store' }
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Failed to update model';
+            return jsonResponse(req, { error: msg }, msg === 'Model not found' ? 404 : 400, {
+              'Cache-Control': 'no-store',
+            });
+          }
+        }
+        if (method === 'DELETE') {
+          const deleted = await ai.deleteModel(modelId);
+          if (!deleted) {
+            return jsonResponse(req, { error: 'Model not found' }, 404, {
+              'Cache-Control': 'no-store',
+            });
+          }
+          return jsonResponse(
+            req,
+            { deleted: true, config: ai.getPublicConfig() },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname === '/api/v1/admin/ai/rag/reindex' && method === 'POST') {
+        const admin = requireAdmin(req);
+        const ws = validateWorkspaceId(admin.workspaceId);
+        const ragStats = await ai.reindexWorkspace(ws);
+        return jsonResponse(req, { ragStats }, 200, { 'Cache-Control': 'no-store' });
+      }
+
+      // ---- Authenticated User AI Status & Multi-Candidate Inline Completion (Strictly Workspace-Isolated) ----
+      if (pathname === '/api/v1/ai/status' && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        return jsonResponse(
+          req,
+          {
+            status: ai.getUserStatus(),
+            ragStats: ai.getWorkspaceRagStats(ws),
+          },
+          200,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+
+      if (pathname === '/api/v1/ai/rag/reindex' && method === 'POST') {
+        const sessionUser = requireAuth(req, 'write');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        const ragStats = await ai.reindexWorkspace(ws);
+        return jsonResponse(req, { ragStats }, 200, { 'Cache-Control': 'no-store' });
+      }
+
+      if (pathname === '/api/v1/ai/complete' && method === 'POST') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+
+        const rate = ai.checkUserRateLimit(sessionUser.id);
+        if (!rate.allowed) {
+          return jsonResponse(
+            req,
+            { error: 'AI 请求过于频繁，请稍后再试' },
+            429,
+            {
+              'Cache-Control': 'no-store',
+              'Retry-After': String(rate.retryAfterSec ?? 15),
+            }
+          );
+        }
+
+        const body = await readJsonBody<InlineCompletionRequest>(req, 256 * 1024);
+        const reqPayload: InlineCompletionRequest = {
+          docId: typeof body.docId === 'string' ? body.docId : undefined,
+          docTitle: typeof body.docTitle === 'string' ? body.docTitle.slice(0, 160) : undefined,
+          folder: typeof body.folder === 'string' ? body.folder.slice(0, 160) : undefined,
+          tags: Array.isArray(body.tags)
+            ? body.tags.filter((t): t is string => typeof t === 'string').slice(0, 20)
+            : undefined,
+          prefix: typeof body.prefix === 'string' ? body.prefix.slice(-4000) : '',
+          suffix: typeof body.suffix === 'string' ? body.suffix.slice(0, 1500) : '',
+          candidateCount:
+            typeof body.candidateCount === 'number'
+              ? Math.max(1, Math.min(3, Math.round(body.candidateCount)))
+              : 3,
+          instruction:
+            typeof body.instruction === 'string' ? body.instruction.slice(0, 600) : undefined,
+          previousCandidate:
+            typeof body.previousCandidate === 'string'
+              ? body.previousCandidate.slice(0, 1200)
+              : undefined,
+          instructionHistory: Array.isArray(body.instructionHistory)
+            ? body.instructionHistory
+                .filter((x): x is string => typeof x === 'string')
+                .slice(-6)
+            : undefined,
+          useKnowledgeBase: body.useKnowledgeBase !== false,
+          stream: body.stream !== false,
+        };
+
+        if (reqPayload.stream === false) {
+          let finalResult: {
+            candidates: unknown[];
+            sources: unknown[];
+            modelLabel: string;
+            latencyMs: number;
+          } | null = null;
+          let errMsg: string | null = null;
+
+          for await (const ev of ai.streamInlineCompletion(ws, reqPayload, req.signal)) {
+            if (ev.type === 'done') {
+              finalResult = {
+                candidates: ev.candidates,
+                sources: ev.sources,
+                modelLabel: ev.modelLabel,
+                latencyMs: ev.latencyMs,
+              };
+            } else if (ev.type === 'error') {
+              errMsg = ev.message;
+            }
+          }
+          if (errMsg) {
+            return jsonResponse(req, { error: errMsg }, 503, { 'Cache-Control': 'no-store' });
+          }
+          return jsonResponse(
+            req,
+            finalResult ?? { candidates: [], sources: [], modelLabel: '', latencyMs: 0 },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+
+        // Default: Zero-buffering SSE stream for instant live ghost text
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            const sendEvent = (eventName: string, data: unknown) => {
+              controller.enqueue(
+                encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`)
+              );
+            };
+            try {
+              for await (const ev of ai.streamInlineCompletion(ws, reqPayload, req.signal)) {
+                sendEvent(ev.type, ev);
+              }
+            } catch (err) {
+              if (!req.signal.aborted) {
+                sendEvent('error', {
+                  type: 'error',
+                  message: err instanceof Error ? err.message : 'AI completion failed',
+                });
+              }
+            } finally {
+              try {
+                controller.close();
+              } catch {
+                // Already closed
+              }
+            }
+          },
+        });
+
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+            ...SECURITY_HEADERS,
+            ...buildCorsHeaders(req),
+          },
+        });
       }
 
       // ---- Authenticated & Strictly Workspace-Isolated SSE Events ----
@@ -2086,10 +2495,12 @@ export async function createTypoMarkServer(
     exports: exportsQueue,
     git,
     backups,
+    ai,
     port: resolvedPort,
     url: `http://${resolvedHost}:${resolvedPort}`,
     stop: async () => {
       events.shutdown();
+      ai.shutdown();
       await backups.shutdown();
       await exportsQueue.shutdown();
       await git.shutdown();

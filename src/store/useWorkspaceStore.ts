@@ -98,6 +98,11 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   monoFont: 'system',
   customFontCssUrl: '',
   customFontFamily: '',
+  aiEnabled: true,
+  aiTriggerMode: 'auto',
+  aiDebounceMs: 450,
+  aiCandidateCount: 3,
+  aiUseKnowledgeBase: true,
 };
 
 export interface TrashedDocInfo {
@@ -145,6 +150,20 @@ function mergeEditorSettings(raw?: Partial<EditorSettings> | Record<string, unkn
     maxEditorWidth: Number.isFinite(maxEditorWidth)
       ? Math.min(1400, Math.max(600, maxEditorWidth))
       : DEFAULT_EDITOR_SETTINGS.maxEditorWidth,
+    aiEnabled: typeof parsed.aiEnabled === 'boolean' ? parsed.aiEnabled : DEFAULT_EDITOR_SETTINGS.aiEnabled,
+    aiTriggerMode: parsed.aiTriggerMode === 'manual' ? 'manual' : 'auto',
+    aiDebounceMs:
+      typeof parsed.aiDebounceMs === 'number' && Number.isFinite(parsed.aiDebounceMs)
+        ? Math.min(2000, Math.max(200, Math.round(parsed.aiDebounceMs)))
+        : DEFAULT_EDITOR_SETTINGS.aiDebounceMs,
+    aiCandidateCount:
+      parsed.aiCandidateCount === 1 || parsed.aiCandidateCount === 2 || parsed.aiCandidateCount === 3
+        ? parsed.aiCandidateCount
+        : DEFAULT_EDITOR_SETTINGS.aiCandidateCount,
+    aiUseKnowledgeBase:
+      typeof parsed.aiUseKnowledgeBase === 'boolean'
+        ? parsed.aiUseKnowledgeBase
+        : DEFAULT_EDITOR_SETTINGS.aiUseKnowledgeBase,
   };
 }
 

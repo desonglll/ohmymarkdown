@@ -572,6 +572,13 @@ export class AuthManager {
     this.sessionSecret = generated;
   }
 
+  /**
+   * Returns the durable server master secret (used for HKDF-derived AI credential encryption).
+   */
+  getMasterSecret(): string {
+    return this.sessionSecret;
+  }
+
   private async readLocalJson(filePath: string): Promise<unknown | null> {
     try {
       const raw = await fs.readFile(filePath, 'utf8');

@@ -53,12 +53,12 @@ import { useI18n } from '../i18n';
 export interface PreferencesModalProps {
   open: boolean;
   settings: EditorSettings;
-  initialTab?: 'typography' | 'fonts';
+  initialTab?: 'typography' | 'fonts' | 'ai';
   onClose: () => void;
   onUpdateSettings: (partial: Partial<EditorSettings>) => void;
 }
 
-type PrefTab = 'typography' | 'fonts';
+type PrefTab = 'typography' | 'fonts' | 'ai';
 
 const SYSTEM_SENTINEL = 'system';
 
@@ -321,6 +321,10 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
               <TabsTrigger value="fonts">
                 <TextAa size={15} weight="duotone" />
                 <span>{pick('字体配置', 'Fonts (CDN)', 'フォント設定')}</span>
+              </TabsTrigger>
+              <TabsTrigger value="ai">
+                <Sparkle size={15} weight="duotone" />
+                <span>{pick('AI 写作', 'AI Copilot', 'AI 補完')}</span>
               </TabsTrigger>
             </TabsList>
           </div>
@@ -939,6 +943,199 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                     ))}
                   </div>
                 ) : null}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="ai" className="mt-0 space-y-4">
+              {/* Master AI Inline Completion Toggle */}
+              <div
+                className="p-4 rounded-xl border flex items-center justify-between gap-3"
+                style={{
+                  backgroundColor: settings.aiEnabled
+                    ? 'color-mix(in srgb, var(--accent-color) 6%, var(--bg-color))'
+                    : 'var(--bg-color)',
+                  borderColor: settings.aiEnabled
+                    ? 'color-mix(in srgb, var(--accent-color) 35%, var(--border-color))'
+                    : 'var(--subtle-border-color)',
+                }}
+              >
+                <div className="space-y-1">
+                  <div className="text-[13.5px] font-semibold" style={{ color: 'var(--heading-color)' }}>
+                    {pick('启用 AI 内联续写（幽灵文字）', 'Enable AI Inline Completion', 'AI インライン補完を有効化')}
+                  </div>
+                  <div className="text-[12px]" style={{ color: 'var(--muted-text-color)' }}>
+                    {pick(
+                      '结合当前文档上下文与「我的仓库」笔记，在光标后以浅色幽灵文字给出多种续写方向。需管理员先在「账户 → AI 模型」中配置模型。',
+                      'Suggests multi-candidate ghost continuations grounded in your workspace knowledge base.',
+                      'コンテキストと知識ベースから複数の補完候補をゴーストテキストで提示します。'
+                    )}
+                  </div>
+                </div>
+                <Switch
+                  checked={Boolean(settings.aiEnabled)}
+                  onCheckedChange={(checked) => onUpdateSettings({ aiEnabled: checked })}
+                />
+              </div>
+
+              {/* Trigger Mode & Candidate Count */}
+              <div
+                className="p-4 rounded-xl border space-y-4"
+                style={{
+                  backgroundColor: 'var(--bg-color)',
+                  borderColor: 'var(--subtle-border-color)',
+                }}
+              >
+                <div className="space-y-2">
+                  <div className="text-[12.5px] font-semibold" style={{ color: 'var(--heading-color)' }}>
+                    {pick('触发方式', 'Trigger Mode', 'トリガー方式')}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      {
+                        value: 'auto' as const,
+                        title: pick('输入停顿自动触发', 'Auto on pause', '自動トリガー'),
+                        desc: pick('停顿片刻自动给出续写建议', 'Suggests after brief typing pause', '入力停止後に自動提案'),
+                      },
+                      {
+                        value: 'manual' as const,
+                        title: pick('仅 ⌥↵ 手动触发', 'Manual (⌥↵ only)', '手動のみ (⌥↵)'),
+                        desc: pick('按 Option + 回车才调用 AI，更省 Token', 'Only triggers on Option+Enter', 'Option+Enter のみで呼び出し'),
+                      },
+                    ].map((opt) => {
+                      const active = settings.aiTriggerMode === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => onUpdateSettings({ aiTriggerMode: opt.value })}
+                          className="p-2.5 rounded-lg border text-left transition-colors cursor-pointer"
+                          style={{
+                            borderColor: active ? 'var(--accent-color)' : 'var(--border-color)',
+                            backgroundColor: active
+                              ? 'color-mix(in srgb, var(--accent-color) 8%, transparent)'
+                              : 'transparent',
+                          }}
+                        >
+                          <div className="text-[12.5px] font-semibold" style={{ color: active ? 'var(--accent-color)' : 'var(--heading-color)' }}>
+                            {opt.title}
+                          </div>
+                          <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted-text-color)' }}>
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {settings.aiTriggerMode === 'auto' ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12.5px] font-semibold" style={{ color: 'var(--heading-color)' }}>
+                        {pick('停顿触发延迟', 'Auto-trigger Delay', '自動トリガー遅延')}
+                      </span>
+                      <span className="text-[12px] font-mono tabular-nums" style={{ color: 'var(--muted-text-color)' }}>
+                        {settings.aiDebounceMs} ms
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[300, 450, 700, 1000].map((ms) => {
+                        const active = settings.aiDebounceMs === ms;
+                        return (
+                          <button
+                            key={ms}
+                            type="button"
+                            onClick={() => onUpdateSettings({ aiDebounceMs: ms })}
+                            className="h-8 rounded-lg border text-[12px] font-mono cursor-pointer transition-colors"
+                            style={{
+                              borderColor: active ? 'var(--accent-color)' : 'var(--border-color)',
+                              backgroundColor: active
+                                ? 'color-mix(in srgb, var(--accent-color) 10%, transparent)'
+                                : 'transparent',
+                              color: active ? 'var(--accent-color)' : 'var(--text-color)',
+                            }}
+                          >
+                            {ms}ms
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="space-y-2">
+                  <div className="text-[12.5px] font-semibold" style={{ color: 'var(--heading-color)' }}>
+                    {pick('每次生成的候选方向数量（支持 ↑↓ 切换）', 'Candidate Choices (↑↓ to switch)', '候補数 (↑↓ で切替)')}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([1, 2, 3] as const).map((cnt) => {
+                      const active = settings.aiCandidateCount === cnt;
+                      return (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => onUpdateSettings({ aiCandidateCount: cnt })}
+                          className="h-9 rounded-lg border text-[12.5px] font-medium cursor-pointer transition-colors"
+                          style={{
+                            borderColor: active ? 'var(--accent-color)' : 'var(--border-color)',
+                            backgroundColor: active
+                              ? 'color-mix(in srgb, var(--accent-color) 10%, transparent)'
+                              : 'transparent',
+                            color: active ? 'var(--accent-color)' : 'var(--text-color)',
+                          }}
+                        >
+                          {cnt === 1
+                            ? pick('1 个（最快）', '1 (Fastest)', '1 件')
+                            : cnt === 2
+                              ? pick('2 个方向', '2 choices', '2 件')
+                              : pick('3 个方向（推荐）', '3 choices (Rec.)', '3 件（推奨）')}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div
+                  className="pt-3 border-t flex items-center justify-between gap-3"
+                  style={{ borderColor: 'var(--subtle-border-color)' }}
+                >
+                  <div>
+                    <div className="text-[12.5px] font-semibold" style={{ color: 'var(--heading-color)' }}>
+                      {pick('引用「我的仓库」知识库（Hybrid RAG）', 'Use Workspace Knowledge Base (RAG)', 'ワークスペース知識ベースを参照')}
+                    </div>
+                    <div className="text-[11.5px]" style={{ color: 'var(--muted-text-color)' }}>
+                      {pick(
+                        '自动检索你仓库中的历史笔记与概念空间卡片，确保术语、公式与论点前后一致',
+                        'Retrieves relevant notes and Concept Vault cards strictly from your own workspace',
+                        '自分のノートとコンセプトカードから関連情報を取得します'
+                      )}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={Boolean(settings.aiUseKnowledgeBase)}
+                    onCheckedChange={(checked) => onUpdateSettings({ aiUseKnowledgeBase: checked })}
+                  />
+                </div>
+              </div>
+
+              {/* Keyboard Cheatsheet */}
+              <div
+                className="p-3.5 rounded-xl border text-[12px] space-y-1.5"
+                style={{
+                  backgroundColor: 'var(--side-bar-bg-color)',
+                  borderColor: 'var(--subtle-border-color)',
+                  color: 'var(--muted-text-color)',
+                }}
+              >
+                <div className="font-semibold" style={{ color: 'var(--heading-color)' }}>
+                  {pick('AI 写作快捷键', 'AI Writing Shortcuts', 'AI ショートカット')}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <div><kbd className="px-1.5 py-0.5 rounded border text-[10.5px] font-mono">Tab</kbd> {pick('采纳当前幽灵续写', 'Accept active suggestion', '候補を採用')}</div>
+                  <div><kbd className="px-1.5 py-0.5 rounded border text-[10.5px] font-mono">↑ / ↓</kbd> {pick('在多个续写方向间切换', 'Cycle candidate choices', '候補を切替')}</div>
+                  <div><kbd className="px-1.5 py-0.5 rounded border text-[10.5px] font-mono">⌥ + Enter</kbd> {pick('输入想法迭代调整方向', 'Steer / refine with prompt', '指示を入力して再生成')}</div>
+                  <div><kbd className="px-1.5 py-0.5 rounded border text-[10.5px] font-mono">⌘ + →</kbd> {pick('逐词 / 逐句部分采纳', 'Accept next phrase', '語句単位で採用')}</div>
+                </div>
               </div>
             </TabsContent>
 

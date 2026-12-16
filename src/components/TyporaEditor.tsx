@@ -92,6 +92,18 @@ import {
   type OrderedListMarkerPopoverState,
 } from './OrderedListMarkerPopover';
 import { WikiLinkPopover } from './WikiLinkPopover';
+import { AiSteeringFloatingBar } from './AiSteeringFloatingBar';
+import {
+  INITIAL_AI_GHOST_STATE,
+  acceptActiveAiCandidate,
+  aiGhostStateField,
+  clearAiGhostEffect,
+  createAiInlineCompletionExtension,
+  selectAiCandidateEffect,
+  setAiGhostStateEffect,
+  type AiGhostState,
+} from '../editor/ai/inlineCompletion';
+import { aiApi, type AiUserStatus } from '../store/aiApi';
 import { resolveSubpageByTarget } from '../editor/subpages/subpageModel';
 import {
   createEmacsExtension,
@@ -343,6 +355,272 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const lastEmittedContentRef = useRef<string>(content);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
     const dragDepthRef = useRef(0);
+
+    // AI Inline Completion & Option+Enter Multi-Candidate Steering state
+    const [aiStatus, setAiStatus] = useState<AiUserStatus | null>(null);
+    const [aiGhostUi, setAiGhostUi] = useState<AiGhostState>(INITIAL_AI_GHOST_STATE);
+    const [aiAnchorCoords, setAiAnchorCoords] = useState<{
+      top: number;
+      bottom: number;
+      left: number;
+    } | null>(null);
+    const aiAbortRef = useRef<AbortController | null>(null);
+    const aiDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const aiStatusRef = useRef<AiUserStatus | null>(null);
+    const aiMetaRef = useRef({
+      docId,
+      docTitle: docTitle ?? '',
+      folder: '',
+      tags: [] as string[],
+      aiEnabled: settings.aiEnabled,
+      aiTriggerMode: settings.aiTriggerMode,
+      aiDebounceMs: settings.aiDebounceMs,
+      aiCandidateCount: settings.aiCandidateCount,
+      aiUseKnowledgeBase: settings.aiUseKnowledgeBase,
+      sourceMode: settings.sourceMode,
+    });
+    const currentMetaDoc = allDocuments.find((d) => d.id === docId);
+    aiMetaRef.current = {
+      docId,
+      docTitle: docTitle ?? currentMetaDoc?.title ?? '',
+      folder: currentMetaDoc?.folder ?? '',
+      tags: currentMetaDoc?.tags ?? [],
+      aiEnabled: settings.aiEnabled,
+      aiTriggerMode: settings.aiTriggerMode,
+      aiDebounceMs: settings.aiDebounceMs,
+      aiCandidateCount: settings.aiCandidateCount,
+      aiUseKnowledgeBase: settings.aiUseKnowledgeBase,
+      sourceMode: settings.sourceMode,
+    };
+    aiStatusRef.current = aiStatus;
+
+    // Fetch backend AI availability on mount & whenever admin updates AI config
+    useEffect(() => {
+      let cancelled = false;
+      const refreshAiStatus = () => {
+        void aiApi
+          .getStatus()
+          .then((res) => {
+            if (!cancelled) setAiStatus(res.status);
+          })
+          .catch(() => {
+            // Silently treat as unavailable if offline or unauthenticated
+          });
+      };
+      refreshAiStatus();
+      window.addEventListener('ohmymarkdown:ai-config-updated', refreshAiStatus);
+      return () => {
+        cancelled = true;
+        window.removeEventListener('ohmymarkdown:ai-config-updated', refreshAiStatus);
+      };
+    }, []);
+
+    const cancelAiInFlight = useCallback(() => {
+      if (aiDebounceTimerRef.current !== null) {
+        clearTimeout(aiDebounceTimerRef.current);
+        aiDebounceTimerRef.current = null;
+      }
+      if (aiAbortRef.current) {
+        aiAbortRef.current.abort();
+        aiAbortRef.current = null;
+      }
+    }, []);
+
+    const dismissAiGhost = useCallback(
+      (targetView?: EditorView | null) => {
+        cancelAiInFlight();
+        const v = targetView ?? viewRef.current;
+        if (v) {
+          v.dispatch({ effects: clearAiGhostEffect.of(undefined) });
+        }
+        setAiGhostUi(INITIAL_AI_GHOST_STATE);
+        setAiAnchorCoords(null);
+      },
+      [cancelAiInFlight]
+    );
+
+    const requestAiCompletion = useCallback(
+      (
+        targetView: EditorView,
+        opts: {
+          anchorPos: number;
+          instruction?: string;
+          steeringOpen?: boolean;
+          previousCandidate?: string;
+          instructionHistory?: string[];
+        }
+      ) => {
+        cancelAiInFlight();
+        const meta = aiMetaRef.current;
+        const pos = Math.max(0, Math.min(opts.anchorPos, targetView.state.doc.length));
+        const fullDoc = targetView.state.doc.toString();
+        const prefix = fullDoc.slice(Math.max(0, pos - 3600), pos);
+        const suffix = fullDoc.slice(pos, Math.min(fullDoc.length, pos + 1200));
+
+        const coords = targetView.coordsAtPos(pos);
+        if (coords) {
+          setAiAnchorCoords({
+            top: coords.top,
+            bottom: coords.bottom,
+            left: coords.left,
+          });
+        }
+
+        const nextHistory = opts.instruction?.trim()
+          ? [...(opts.instructionHistory ?? []), opts.instruction.trim()].slice(-6)
+          : (opts.instructionHistory ?? []);
+
+        targetView.dispatch({
+          effects: setAiGhostStateEffect.of({
+            phase: 'loading',
+            anchorPos: pos,
+            steeringOpen: Boolean(opts.steeringOpen),
+            instructionHistory: nextHistory,
+            errorMessage: null,
+          }),
+        });
+
+        const controller = new AbortController();
+        aiAbortRef.current = controller;
+        const requestedDocLen = targetView.state.doc.length;
+
+        void aiApi
+          .streamInlineCompletion(
+            {
+              docId: meta.docId,
+              docTitle: meta.docTitle,
+              folder: meta.folder,
+              tags: meta.tags,
+              prefix,
+              suffix,
+              candidateCount: meta.aiCandidateCount,
+              instruction: opts.instruction,
+              previousCandidate: opts.previousCandidate,
+              instructionHistory: opts.instructionHistory,
+              useKnowledgeBase: meta.aiUseKnowledgeBase,
+            },
+            {
+              onMeta: ({ sources, modelLabel }) => {
+                if (controller.signal.aborted || viewRef.current !== targetView) return;
+                targetView.dispatch({
+                  effects: setAiGhostStateEffect.of({
+                    sources,
+                    modelLabel,
+                  }),
+                });
+              },
+              onCandidates: ({ candidates }) => {
+                if (controller.signal.aborted || viewRef.current !== targetView) return;
+                if (targetView.state.doc.length !== requestedDocLen) return;
+                targetView.dispatch({
+                  effects: setAiGhostStateEffect.of({
+                    phase: 'streaming',
+                    anchorPos: pos,
+                    candidates,
+                  }),
+                });
+              },
+              onDone: ({ candidates, sources, modelLabel }) => {
+                if (controller.signal.aborted || viewRef.current !== targetView) return;
+                if (aiAbortRef.current === controller) {
+                  aiAbortRef.current = null;
+                }
+                if (targetView.state.doc.length !== requestedDocLen) return;
+                if (candidates.length === 0) {
+                  if (opts.steeringOpen) {
+                    targetView.dispatch({
+                      effects: setAiGhostStateEffect.of({
+                        phase: 'error',
+                        errorMessage: '模型未返回可用续写内容，请换个提示方向重试',
+                      }),
+                    });
+                  } else {
+                    targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
+                  }
+                  return;
+                }
+                targetView.dispatch({
+                  effects: setAiGhostStateEffect.of({
+                    phase: 'ready',
+                    anchorPos: pos,
+                    candidates,
+                    activeIndex: 0,
+                    sources,
+                    modelLabel,
+                    errorMessage: null,
+                  }),
+                });
+              },
+              onError: (message) => {
+                if (controller.signal.aborted || viewRef.current !== targetView) return;
+                if (aiAbortRef.current === controller) {
+                  aiAbortRef.current = null;
+                }
+                // Show error explicitly only when triggered interactively via Steering; stay silent on auto-trigger
+                if (opts.steeringOpen || opts.instruction) {
+                  targetView.dispatch({
+                    effects: setAiGhostStateEffect.of({
+                      phase: 'error',
+                      errorMessage: message,
+                      steeringOpen: true,
+                    }),
+                  });
+                } else {
+                  targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
+                }
+              },
+            },
+            controller.signal
+          )
+          .catch(() => {
+            if (aiAbortRef.current === controller) {
+              aiAbortRef.current = null;
+            }
+          });
+      },
+      [cancelAiInFlight]
+    );
+
+    const openAiSteeringAtCursor = useCallback(
+      (targetView?: EditorView | null) => {
+        const v = targetView ?? viewRef.current;
+        if (!v) return;
+        const curState = v.state.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
+        const pos =
+          curState.candidates.length > 0 ? curState.anchorPos : v.state.selection.main.head;
+        const coords = v.coordsAtPos(pos);
+        if (coords) {
+          setAiAnchorCoords({
+            top: coords.top,
+            bottom: coords.bottom,
+            left: coords.left,
+          });
+        }
+        v.dispatch({
+          effects: setAiGhostStateEffect.of({
+            anchorPos: pos,
+            steeringOpen: true,
+            errorMessage:
+              aiStatusRef.current && !aiStatusRef.current.available
+                ? '管理员尚未配置或启用 AI 模型，请先在「账户 → AI 模型」中配置供应商'
+                : null,
+            phase:
+              aiStatusRef.current && !aiStatusRef.current.available
+                ? 'error'
+                : curState.phase,
+          }),
+        });
+      },
+      []
+    );
+
+    // Clear AI ghost & cancel stream on document switch or unmount
+    useEffect(() => {
+      dismissAiGhost();
+      return () => {
+        cancelAiInFlight();
+      };
+    }, [docId, dismissAiGhost, cancelAiInFlight]);
 
     // Feishu-style floating selection bubble state (Desktop + 100% Touch/Mobile)
     const [selectionBubble, setSelectionBubble] = useState<{
@@ -726,6 +1004,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       const onViewportChange = () => {
         if (selectionBubbleVisibleRef.current) {
           measureSelectionBubbleNow();
+        }
+        const curView = viewRef.current;
+        const activeAi = curView?.state.field(aiGhostStateField, false);
+        if (curView && activeAi && (activeAi.phase !== 'idle' || activeAi.steeringOpen)) {
+          const c = curView.coordsAtPos(
+            Math.max(0, Math.min(activeAi.anchorPos, curView.state.doc.length))
+          );
+          if (c) {
+            setAiAnchorCoords({ top: c.top, bottom: c.bottom, left: c.left });
+          }
         }
       };
 
@@ -1255,6 +1543,76 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         ) {
           scheduleRecomputeMarginLayout();
         }
+
+        // Sync AI Ghost Text FSM state -> React floating switcher & schedule smart auto-trigger
+        const nextAi = update.state.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
+        const prevAi = update.startState.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
+        if (nextAi !== prevAi) {
+          setAiGhostUi(nextAi);
+          if (nextAi.phase === 'idle' && !nextAi.steeringOpen) {
+            setAiAnchorCoords(null);
+            if (prevAi.phase === 'loading' || prevAi.phase === 'streaming') {
+              cancelAiInFlight();
+            }
+          } else {
+            const c = update.view.coordsAtPos(
+              Math.max(0, Math.min(nextAi.anchorPos, update.state.doc.length))
+            );
+            if (c) {
+              setAiAnchorCoords({ top: c.top, bottom: c.bottom, left: c.left });
+            }
+          }
+        }
+
+        if (update.docChanged) {
+          const meta = aiMetaRef.current;
+          const status = aiStatusRef.current;
+          const isUserTyping = update.transactions.some((tr) =>
+            tr.isUserEvent('input.type')
+          );
+          const sel = update.state.selection.main;
+          if (
+            isUserTyping &&
+            !update.view.composing &&
+            sel.empty &&
+            meta.aiEnabled &&
+            meta.aiTriggerMode === 'auto' &&
+            status?.available &&
+            !slashStateRef.current &&
+            nextAi.phase === 'idle' &&
+            !nextAi.steeringOpen
+          ) {
+            const structure = update.state.field(documentStructureField, false);
+            const inFrontmatter =
+              Boolean(structure?.structure?.frontmatter) &&
+              sel.head <= (structure?.structure?.frontmatter?.to ?? 0);
+            const docLen = update.state.doc.length;
+            const suffixHead = update.state.doc.sliceString(sel.head, Math.min(docLen, sel.head + 2));
+            const atCleanBoundary =
+              suffixHead === '' || /^[\s\n\r.,;:!?，。；：！？)\]}》」”']/.test(suffixHead);
+            const prefixSample = update.state.doc.sliceString(
+              Math.max(0, sel.head - 40),
+              sel.head
+            );
+            if (!inFrontmatter && atCleanBoundary && prefixSample.trim().length >= 4) {
+              if (aiDebounceTimerRef.current !== null) {
+                clearTimeout(aiDebounceTimerRef.current);
+              }
+              const targetPos = sel.head;
+              const targetView = update.view;
+              aiDebounceTimerRef.current = setTimeout(() => {
+                aiDebounceTimerRef.current = null;
+                if (viewRef.current !== targetView || targetView.composing) return;
+                const curSel = targetView.state.selection.main;
+                if (!curSel.empty || curSel.head !== targetPos) return;
+                requestAiCompletion(targetView, { anchorPos: targetPos });
+              }, meta.aiDebounceMs);
+            }
+          } else if (aiDebounceTimerRef.current !== null && !isUserTyping) {
+            clearTimeout(aiDebounceTimerRef.current);
+            aiDebounceTimerRef.current = null;
+          }
+        }
       });
 
       const savedInitial = loadSavedCursor(docId);
@@ -1289,6 +1647,15 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             settings.typewriterMode ? createTypewriterExtension() : []
           ),
           comp.emacsMode.of(buildEmacsExtension(settings.emacsMode)),
+          createAiInlineCompletionExtension({
+            onOpenSteering: (v) => openAiSteeringAtCursor(v),
+            onDismiss: (v) => dismissAiGhost(v),
+            onAccepted: () => {
+              cancelAiInFlight();
+              setAiGhostUi(INITIAL_AI_GHOST_STATE);
+              setAiAnchorCoords(null);
+            },
+          }),
           comp.typoraKeymap.of(
             createTyporaKeymapExtension({
               onAction: (action) => callbacksRef.current.onAction(action),
@@ -1330,6 +1697,15 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
         if (selectionBubbleVisibleRef.current) {
           measureSelectionBubbleNow();
+        }
+        const activeAi = view.state.field(aiGhostStateField, false);
+        if (activeAi && (activeAi.phase !== 'idle' || activeAi.steeringOpen)) {
+          const c = view.coordsAtPos(
+            Math.max(0, Math.min(activeAi.anchorPos, view.state.doc.length))
+          );
+          if (c) {
+            setAiAnchorCoords({ top: c.top, bottom: c.bottom, left: c.left });
+          }
         }
         if (scrollSpyRaf === null) {
           scrollSpyRaf = requestAnimationFrame(() => {
@@ -2352,6 +2728,46 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             </button>
           </div>
         ) : null}
+        <AiSteeringFloatingBar
+          state={aiGhostUi}
+          coords={aiAnchorCoords}
+          onSelectCandidate={(idx) => {
+            const v = viewRef.current;
+            if (!v) return;
+            v.dispatch({ effects: selectAiCandidateEffect.of(idx) });
+          }}
+          onAcceptActive={() => {
+            const v = viewRef.current;
+            if (!v) return;
+            if (acceptActiveAiCandidate(v)) {
+              cancelAiInFlight();
+              setAiGhostUi(INITIAL_AI_GHOST_STATE);
+              setAiAnchorCoords(null);
+              v.focus();
+            }
+          }}
+          onOpenSteering={() => openAiSteeringAtCursor()}
+          onSubmitSteering={(instruction) => {
+            const v = viewRef.current;
+            if (!v) return;
+            const cur = v.state.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
+            const activeCand = cur.candidates[cur.activeIndex];
+            requestAiCompletion(v, {
+              anchorPos: cur.candidates.length > 0 ? cur.anchorPos : v.state.selection.main.head,
+              instruction,
+              steeringOpen: true,
+              previousCandidate: activeCand?.text,
+              instructionHistory: cur.instructionHistory,
+            });
+          }}
+          onDismiss={() => {
+            dismissAiGhost();
+            viewRef.current?.focus();
+          }}
+          onOpenSourceDoc={(sourceDocId) => {
+            onOpenWikiLinkFull?.(sourceDocId);
+          }}
+        />
         {isDraggingFiles ? (
           <div
             className="pointer-events-none absolute inset-3 z-30 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 transition-opacity"

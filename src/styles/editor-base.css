@@ -194,6 +194,16 @@
   font-style: italic;
 }
 
+/* AI Inline Completion Ghost Text (Cursor / Copilot style, zero layout jump) */
+.cm-ai-ghost-text {
+  color: var(--muted-text-color);
+  opacity: 0.52;
+  white-space: pre-wrap;
+  pointer-events: none;
+  user-select: none;
+  font-weight: 400;
+}
+
 /* Search panel (CodeMirror native fallback styled cleanly to match theme) */
 .cm-editor .cm-panels {
   background-color: var(--panel-bg-color);

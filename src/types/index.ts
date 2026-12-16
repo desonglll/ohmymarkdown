@@ -230,6 +230,16 @@ export interface EditorSettings {
   customFontCssUrl: string;
   /** Optional font-family name declared by customFontCssUrl */
   customFontFamily: string;
+  /** Enable AI inline continuation suggestions */
+  aiEnabled: boolean;
+  /** Trigger inline suggestions automatically after typing pause or only via Option+Enter */
+  aiTriggerMode: 'auto' | 'manual';
+  /** Pause duration (ms) before auto-triggering AI inline completion */
+  aiDebounceMs: number;
+  /** Number of alternative continuation candidates (1..3) */
+  aiCandidateCount: 1 | 2 | 3;
+  /** Ground AI continuations in user's own workspace notes & Concept Vault via Hybrid RAG */
+  aiUseKnowledgeBase: boolean;
 }
 
 export interface EditorBridge {

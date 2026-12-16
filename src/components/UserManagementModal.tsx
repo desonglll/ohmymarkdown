@@ -12,6 +12,7 @@ import {
   Plus,
   ShieldCheck,
   SignOut,
+  Sparkle,
   Trash,
   UserCheck,
   UserCircle,
@@ -43,6 +44,7 @@ import {
 } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { authApi, type AuthUser, type UserRole } from '@/store/authApi';
+import { AdminAiPanel } from './AdminAiPanel';
 import { AdminBackupPanel } from './AdminBackupPanel';
 import { McpTokensPanel } from './McpTokensPanel';
 
@@ -54,7 +56,7 @@ export interface UserManagementModalProps {
   onLogout: () => Promise<void>;
 }
 
-type ModalTab = 'account' | 'mcp' | 'users' | 'backups';
+type ModalTab = 'account' | 'mcp' | 'users' | 'backups' | 'ai';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
 
@@ -544,6 +546,13 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
                 <TabsTrigger value="backups" className="text-[12.5px]">
                   <CloudCheck size={14} weight={activeTab === 'backups' ? 'duotone' : 'regular'} />
                   <span>定期备份</span>
+                </TabsTrigger>
+              )}
+
+              {isAdmin && (
+                <TabsTrigger value="ai" className="text-[12.5px]">
+                  <Sparkle size={14} weight={activeTab === 'ai' ? 'duotone' : 'regular'} />
+                  <span>AI 模型</span>
                 </TabsTrigger>
               )}
             </TabsList>
@@ -1733,6 +1742,16 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
               className="flex-1 min-h-0 overflow-y-auto p-[18px] data-[state=inactive]:hidden"
             >
               <AdminBackupPanel />
+            </TabsContent>
+          )}
+
+          {/* Tab 5: Admin AI Provider, Model & Slot Routing Configuration */}
+          {isAdmin && (
+            <TabsContent
+              value="ai"
+              className="flex-1 min-h-0 overflow-y-auto p-[18px] data-[state=inactive]:hidden"
+            >
+              <AdminAiPanel />
             </TabsContent>
           )}
         </Tabs>
