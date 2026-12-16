@@ -623,7 +623,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     );
 
     const scheduleAiAutoTrigger = useCallback(
-      (targetView: EditorView) => {
+      (targetView: EditorView, delayOverrideMs?: number) => {
         const meta = aiMetaRef.current;
         const status = aiStatusRef.current;
         const curAi = targetView.state.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
@@ -662,13 +662,14 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           clearTimeout(aiDebounceTimerRef.current);
         }
         const targetPos = sel.head;
+        const delayMs = delayOverrideMs ?? meta.aiDebounceMs;
         aiDebounceTimerRef.current = setTimeout(() => {
           aiDebounceTimerRef.current = null;
           if (viewRef.current !== targetView || targetView.composing) return;
           const curSel = targetView.state.selection.main;
           if (!curSel.empty || curSel.head !== targetPos) return;
           requestAiCompletion(targetView, { anchorPos: targetPos });
-        }, meta.aiDebounceMs);
+        }, delayMs);
       },
       [requestAiCompletion]
     );
@@ -1668,10 +1669,22 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
 
         if (update.docChanged) {
+          const isAcceptedCompletion = update.transactions.some((tr) =>
+            tr.isUserEvent('input.complete')
+          );
           const isUserInput = update.transactions.some(
             (tr) => tr.isUserEvent('input') && !tr.isUserEvent('input.complete')
           );
-          if (isUserInput) {
+          if (isAcceptedCompletion) {
+            // Cursor-Tab style continuous flow: immediately chain next round of suggestions
+            // after a crisp 220ms pause so users can Tab -> Tab -> Tab effortlessly!
+            aiPendingAfterComposeRef.current = false;
+            if (aiAbortRef.current) {
+              aiAbortRef.current.abort();
+              aiAbortRef.current = null;
+            }
+            scheduleAiAutoTrigger(update.view, 220);
+          } else if (isUserInput) {
             if (update.view.composing) {
               // Defer until compositionend fires so Chinese/Japanese IME commits trigger smoothly
               aiPendingAfterComposeRef.current = true;
@@ -1690,6 +1703,9 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
               aiDebounceTimerRef.current = null;
             }
           }
+        } else if (update.selectionSet && aiDebounceTimerRef.current !== null) {
+          clearTimeout(aiDebounceTimerRef.current);
+          aiDebounceTimerRef.current = null;
         }
       });
 
@@ -1729,7 +1745,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             onOpenSteering: (v) => openAiSteeringAtCursor(v),
             onDismiss: (v) => dismissAiGhost(v),
             onAccepted: () => {
-              cancelAiInFlight();
+              // Do NOT cancel aiDebounceTimerRef here — updateListener just scheduled the
+              // 220ms chained next-completion for continuous Tab -> Tab -> Tab writing!
+              if (aiAbortRef.current) {
+                aiAbortRef.current.abort();
+                aiAbortRef.current = null;
+              }
               setAiGhostUi(INITIAL_AI_GHOST_STATE);
               setAiAnchorCoords(null);
             },
@@ -2813,7 +2834,10 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             const v = viewRef.current;
             if (!v) return;
             if (acceptActiveAiCandidate(v)) {
-              cancelAiInFlight();
+              if (aiAbortRef.current) {
+                aiAbortRef.current.abort();
+                aiAbortRef.current = null;
+              }
               setAiGhostUi(INITIAL_AI_GHOST_STATE);
               setAiAnchorCoords(null);
               v.focus();
