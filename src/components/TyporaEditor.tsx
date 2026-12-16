@@ -101,6 +101,7 @@ const DROP_OVERLAY_COPY = {
 export interface TyporaEditorProps {
   docId: string;
   docTitle?: string;
+  onRenameTitle?: (nextTitle: string) => void;
   content: string;
   remoteUpdateSeq: number;
   settings: EditorSettings;
@@ -245,6 +246,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     {
       docId,
       docTitle = '',
+      onRenameTitle,
       content,
       remoteUpdateSeq,
       settings,
@@ -365,6 +367,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       theme: settings.theme,
       showLineNumbersInCode: settings.showLineNumbersInCode,
       docTitle,
+      onRenameTitle,
     });
     callbacksRef.current = {
       onChange,
@@ -385,6 +388,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       theme: settings.theme,
       showLineNumbersInCode: settings.showLineNumbersInCode,
       docTitle,
+      onRenameTitle,
     };
 
     const getEditorScrollTop = useCallback(
@@ -689,6 +693,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         theme: callbacksRef.current.theme,
         showLineNumbersInCode: callbacksRef.current.showLineNumbersInCode,
         documentTitle: callbacksRef.current.docTitle,
+        onRenameDocumentTitle: (nextTitle: string) =>
+          callbacksRef.current.onRenameTitle?.(nextTitle),
         getImageUrl: async (src: string) => {
           if (src.startsWith('idb://')) {
             return await resolveImageUrl(src);

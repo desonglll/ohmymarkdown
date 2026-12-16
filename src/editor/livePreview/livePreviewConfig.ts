@@ -12,8 +12,10 @@ export interface LivePreviewOptions {
   onJumpToLine?: (line: number) => void;
   /** Whether to show line numbers in code blocks */
   showLineNumbersInCode?: boolean;
-  /** Filename / document title rendered as default read-only H1 at top of document */
+  /** Filename / document title rendered as editable H1 at top of document */
   documentTitle?: string;
+  /** Optional callback when user edits the top H1 document title inline */
+  onRenameDocumentTitle?: (nextTitle: string) => void;
 }
 
 export interface ResolvedLivePreviewOptions {
@@ -23,6 +25,7 @@ export interface ResolvedLivePreviewOptions {
   onJumpToLine?: (line: number) => void;
   showLineNumbersInCode: boolean;
   documentTitle: string;
+  onRenameDocumentTitle?: (nextTitle: string) => void;
 }
 
 export const livePreviewOptionsFacet = Facet.define<
@@ -36,6 +39,7 @@ export const livePreviewOptionsFacet = Facet.define<
     let onJumpToLine: LivePreviewOptions['onJumpToLine'];
     let showLineNumbersInCode = false;
     let documentTitle = '';
+    let onRenameDocumentTitle: LivePreviewOptions['onRenameDocumentTitle'];
 
     for (const v of values) {
       if (v.theme !== undefined) theme = v.theme;
@@ -48,6 +52,9 @@ export const livePreviewOptionsFacet = Facet.define<
       if (v.documentTitle !== undefined) {
         documentTitle = v.documentTitle;
       }
+      if (v.onRenameDocumentTitle !== undefined) {
+        onRenameDocumentTitle = v.onRenameDocumentTitle;
+      }
     }
 
     return {
@@ -57,6 +64,7 @@ export const livePreviewOptionsFacet = Facet.define<
       onJumpToLine,
       showLineNumbersInCode,
       documentTitle,
+      onRenameDocumentTitle,
     };
   },
 });

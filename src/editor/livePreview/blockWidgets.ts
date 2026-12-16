@@ -341,28 +341,146 @@ export function formatDocumentDisplayTitle(rawTitle: string): string {
 class DocumentTitleWidget extends WidgetType {
   constructor(
     private readonly titleText: string,
-    private readonly hasLeadingBlankLine: boolean
+    private readonly bodyStartPos: number,
+    private readonly onRename?: (nextTitle: string) => void
   ) {
     super();
   }
 
   eq(other: DocumentTitleWidget): boolean {
-    return other.titleText === this.titleText;
+    return (
+      other.titleText === this.titleText &&
+      other.bodyStartPos === this.bodyStartPos &&
+      Boolean(other.onRename) === Boolean(this.onRename)
+    );
   }
 
-  toDOM(): HTMLElement {
+  private resizeTextarea(el: HTMLTextAreaElement): void {
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }
+
+  updateDOM(dom: HTMLElement): boolean {
+    const input = dom.querySelector('textarea.cm-md-doc-title-input') as HTMLTextAreaElement | null;
+    if (!input) return false;
+    input.dataset.committedTitle = this.titleText;
+    input.dataset.bodyStartPos = String(this.bodyStartPos);
+    // Update displayed title when changed externally (e.g. from Sidebar or MenuBar),
+    // without interrupting the user if they are currently typing inside the title.
+    if (document.activeElement !== input && input.value !== this.titleText) {
+      input.value = this.titleText;
+      this.resizeTextarea(input);
+    }
+    return true;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
     const header = document.createElement('header');
     header.className = 'cm-md-doc-title';
     header.setAttribute('contenteditable', 'false');
-    header.setAttribute('data-readonly-title', 'true');
-    header.setAttribute('aria-readonly', 'true');
-    header.title = '默认一级标题（由文件名自动生成，修改文件名可同步更新）';
+    header.setAttribute('data-doc-title', 'true');
 
-    const h1 = document.createElement('h1');
-    h1.className = 'cm-md-doc-title-heading';
-    h1.textContent = this.titleText;
+    if (!this.onRename) {
+      const h1 = document.createElement('h1');
+      h1.className = 'cm-md-doc-title-heading';
+      h1.textContent = this.titleText;
+      header.appendChild(h1);
+      return header;
+    }
 
-    header.appendChild(h1);
+    const input = document.createElement('textarea');
+    input.className = 'cm-md-doc-title-heading cm-md-doc-title-input';
+    input.rows = 1;
+    input.value = this.titleText;
+    input.placeholder = '无标题文档';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', '文档一级标题（编辑后自动同步文件名）');
+    input.title = '点击直接编辑标题（编辑后自动同步文件名）';
+
+    input.dataset.committedTitle = this.titleText;
+    input.dataset.bodyStartPos = String(this.bodyStartPos);
+    let isComposing = false;
+
+    const syncHeight = () => this.resizeTextarea(input);
+    const focusBodyStart = () => {
+      const startPos = Number(input.dataset.bodyStartPos ?? this.bodyStartPos) || 0;
+      const targetPos = Math.max(0, Math.min(startPos, view.state.doc.length));
+      placeCursorAndFocus(view, targetPos);
+    };
+
+    const commitTitle = () => {
+      const currentCommitted = input.dataset.committedTitle ?? this.titleText;
+      const cleaned = input.value.replace(/[\r\n]+/g, ' ').trim();
+      if (!cleaned) {
+        input.value = currentCommitted;
+        syncHeight();
+        return;
+      }
+      if (cleaned !== input.value) {
+        input.value = cleaned;
+        syncHeight();
+      }
+      if (cleaned !== currentCommitted) {
+        input.dataset.committedTitle = cleaned;
+        this.onRename?.(cleaned);
+      }
+    };
+
+    input.addEventListener('compositionstart', (e) => {
+      isComposing = true;
+      e.stopPropagation();
+    });
+    input.addEventListener('compositionend', (e) => {
+      isComposing = false;
+      e.stopPropagation();
+      syncHeight();
+    });
+    input.addEventListener('input', (e) => {
+      e.stopPropagation();
+      // Strip accidental newlines from paste while preserving IME composition
+      if (!isComposing && /[\r\n]/.test(input.value)) {
+        const pos = input.selectionStart ?? input.value.length;
+        input.value = input.value.replace(/[\r\n]+/g, ' ');
+        input.setSelectionRange(Math.min(pos, input.value.length), Math.min(pos, input.value.length));
+      }
+      syncHeight();
+    });
+    input.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (isComposing || e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitTitle();
+        input.blur();
+        focusBodyStart();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        input.value = input.dataset.committedTitle ?? this.titleText;
+        syncHeight();
+        input.blur();
+        focusBodyStart();
+      } else if (
+        e.key === 'ArrowDown' &&
+        (input.selectionStart ?? 0) === input.value.length &&
+        (input.selectionEnd ?? 0) === input.value.length
+      ) {
+        e.preventDefault();
+        commitTitle();
+        input.blur();
+        focusBodyStart();
+      }
+    });
+    input.addEventListener('blur', () => {
+      commitTitle();
+    });
+
+    header.appendChild(input);
+    requestAnimationFrame(syncHeight);
     return header;
   }
 
@@ -1399,22 +1517,26 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
       ? scanDocumentStructure(docText)
       : null;
 
-  // Detect whether a real blank first line already sits right beneath the read-only H1 title
-  const hasLeadingBlankLine = (() => {
-    if (!docText) return false;
-    if (structure?.frontmatter) {
-      const afterFm = docText.slice(structure.frontmatter.to);
-      return /^\r?\n[ \t]*(\r?\n|$)/.test(afterFm);
+  // Compute first editable body offset (skipping hidden YAML frontmatter if present)
+  const bodyStartPos = (() => {
+    if (!structure?.frontmatter) return 0;
+    const afterFm = structure.frontmatter.to;
+    if (afterFm < docText.length && docText.charCodeAt(afterFm) === 10) {
+      return afterFm + 1;
     }
-    return /^[ \t]*\r?\n/.test(docText);
+    return afterFm;
   })();
 
-  // 0. Auto-generated Read-Only H1 Title from Markdown filename (always visible at top, non-editable)
+  // 0. Inline-editable H1 Title synchronized bidirectionally with Markdown filename & frontmatter
   const displayTitle = formatDocumentDisplayTitle(options.documentTitle ?? '');
-  if (displayTitle) {
+  if (displayTitle || options.onRenameDocumentTitle) {
     decos.push(
       Decoration.widget({
-        widget: new DocumentTitleWidget(displayTitle, hasLeadingBlankLine),
+        widget: new DocumentTitleWidget(
+          displayTitle,
+          bodyStartPos,
+          options.onRenameDocumentTitle
+        ),
         block: true,
         side: -1,
       }).range(0)

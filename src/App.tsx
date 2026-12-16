@@ -1248,6 +1248,14 @@ export function App() {
                 ref={editorRef}
                 docId={activeDoc.id}
                 docTitle={activeDoc.title}
+                onRenameTitle={(nextTitle) => {
+                  const trimmed = nextTitle.trim();
+                  if (!trimmed) return;
+                  const nextFileTitle = trimmed.endsWith('.md') ? trimmed : `${trimmed}.md`;
+                  if (nextFileTitle !== activeDoc.title) {
+                    renameDocument(activeDoc.id, nextFileTitle);
+                  }
+                }}
                 content={activeDoc.content}
                 remoteUpdateSeq={remoteUpdateSeq}
                 settings={settings}

@@ -313,6 +313,33 @@
   word-break: break-word;
 }
 
+.cm-md-doc-title-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-bottom: var(--h1-border);
+  outline: none;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  padding-left: 0;
+  padding-right: 0;
+  cursor: text;
+  caret-color: var(--caret-color, var(--accent-color));
+  transition: border-color 140ms ease;
+}
+
+.cm-md-doc-title-input::placeholder {
+  color: var(--muted-text-color);
+  opacity: 0.45;
+  font-weight: 600;
+}
+
+.cm-md-doc-title-input:focus {
+  border-bottom-color: var(--accent-color);
+}
+
 .cm-editor.cm-focus-mode .cm-md-doc-title {
   opacity: 0.55;
   transition: opacity 180ms ease;
