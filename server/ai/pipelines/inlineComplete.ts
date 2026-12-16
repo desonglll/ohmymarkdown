@@ -280,10 +280,12 @@ export async function* runInlineCompletionStream(params: {
     instructionHistory: request.instructionHistory,
   });
 
-  // Scale maxTokens sensibly for multi-candidate generation while keeping latency fast
-  const baseMaxTokens = targets[0].maxTokens ?? (isSteering ? 480 : 340);
+  // Scale maxTokens sensibly for multi-candidate generation (including headroom for fast hybrid/reasoning models)
+  const baseMaxTokens = targets[0].maxTokens ?? (isSteering ? 520 : 380);
   const maxTokens =
-    candidateCount > 1 ? Math.min(1100, Math.max(baseMaxTokens, candidateCount * 220)) : baseMaxTokens;
+    candidateCount > 1
+      ? Math.min(1800, Math.max(baseMaxTokens, candidateCount * 420))
+      : Math.max(baseMaxTokens, 420);
 
   let modelLabel = targets[0].model.label;
   yield { type: 'meta', sources, modelLabel };
@@ -325,9 +327,11 @@ export async function* runInlineCompletionStream(params: {
     }
   } catch (err) {
     if (signal?.aborted) return;
+    const message = err instanceof Error ? err.message : 'AI 生成失败，请稍后重试';
+    console.warn(`[ai] inline completion error (${modelLabel}):`, message);
     yield {
       type: 'error',
-      message: err instanceof Error ? err.message : 'AI 生成失败，请稍后重试',
+      message,
     };
     return;
   }

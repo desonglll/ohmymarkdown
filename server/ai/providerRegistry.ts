@@ -183,6 +183,16 @@ export async function* streamChatCompletion(
       if (!res.ok) throw new Error(await readErrorSummary(res));
       if (!res.body) return;
 
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        const parsed = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string }; text?: string }>;
+        };
+        const text = parsed.choices?.[0]?.message?.content ?? parsed.choices?.[0]?.text;
+        if (text) yield text;
+        return;
+      }
+
       for await (const data of parseSseDataStream(res.body)) {
         if (data === '[DONE]') break;
         try {
@@ -224,6 +234,19 @@ export async function* streamChatCompletion(
       });
       if (!res.ok) throw new Error(await readErrorSummary(res));
       if (!res.body) return;
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        const parsed = (await res.json()) as {
+          content?: Array<{ type?: string; text?: string }>;
+        };
+        const text = (parsed.content ?? [])
+          .filter((b) => b.type === 'text' && b.text)
+          .map((b) => b.text)
+          .join('');
+        if (text) yield text;
+        return;
+      }
 
       for await (const data of parseSseDataStream(res.body)) {
         try {
@@ -271,6 +294,17 @@ export async function* streamChatCompletion(
       });
       if (!res.ok) throw new Error(await readErrorSummary(res));
       if (!res.body) return;
+
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('application/json')) {
+        const parsed = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const parts = parsed.candidates?.[0]?.content?.parts ?? [];
+        const text = parts.map((p) => p.text ?? '').join('');
+        if (text) yield text;
+        return;
+      }
 
       for await (const data of parseSseDataStream(res.body)) {
         try {

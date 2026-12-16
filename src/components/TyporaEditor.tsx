@@ -366,6 +366,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     } | null>(null);
     const aiAbortRef = useRef<AbortController | null>(null);
     const aiDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const aiPendingAfterComposeRef = useRef<boolean>(false);
     const aiStatusRef = useRef<AiUserStatus | null>(null);
     const aiMetaRef = useRef({
       docId,
@@ -556,17 +557,23 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
                 if (aiAbortRef.current === controller) {
                   aiAbortRef.current = null;
                 }
-                // Show error explicitly only when triggered interactively via Steering; stay silent on auto-trigger
-                if (opts.steeringOpen || opts.instruction) {
-                  targetView.dispatch({
-                    effects: setAiGhostStateEffect.of({
-                      phase: 'error',
-                      errorMessage: message,
-                      steeringOpen: true,
-                    }),
-                  });
-                } else {
-                  targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
+                targetView.dispatch({
+                  effects: setAiGhostStateEffect.of({
+                    phase: 'error',
+                    anchorPos: pos,
+                    errorMessage: message,
+                    steeringOpen: Boolean(opts.steeringOpen),
+                  }),
+                });
+                // Auto-clear transient non-steering errors after 5s so editor stays calm
+                if (!opts.steeringOpen && !opts.instruction) {
+                  window.setTimeout(() => {
+                    if (viewRef.current !== targetView) return;
+                    const cur = targetView.state.field(aiGhostStateField, false);
+                    if (cur && cur.phase === 'error' && !cur.steeringOpen) {
+                      targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
+                    }
+                  }, 5000);
                 }
               },
             },
@@ -579,6 +586,57 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           });
       },
       [cancelAiInFlight]
+    );
+
+    const scheduleAiAutoTrigger = useCallback(
+      (targetView: EditorView) => {
+        const meta = aiMetaRef.current;
+        const status = aiStatusRef.current;
+        const curAi = targetView.state.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
+        const sel = targetView.state.selection.main;
+        if (
+          targetView.composing ||
+          !sel.empty ||
+          !meta.aiEnabled ||
+          meta.aiTriggerMode !== 'auto' ||
+          !status?.available ||
+          slashStateRef.current ||
+          curAi.phase !== 'idle' ||
+          curAi.steeringOpen
+        ) {
+          return;
+        }
+        const structure = targetView.state.field(documentStructureField, false);
+        const inFrontmatter =
+          Boolean(structure?.structure?.frontmatter) &&
+          sel.head <= (structure?.structure?.frontmatter?.to ?? 0);
+        const docLen = targetView.state.doc.length;
+        const suffixHead = targetView.state.doc.sliceString(
+          sel.head,
+          Math.min(docLen, sel.head + 2)
+        );
+        const atCleanBoundary =
+          suffixHead === '' || /^[\s\n\r.,;:!?，。；：！？)\]}》」”']/.test(suffixHead);
+        const prefixSample = targetView.state.doc.sliceString(
+          Math.max(0, sel.head - 240),
+          sel.head
+        );
+        if (inFrontmatter || !atCleanBoundary || prefixSample.trim().length < 2) {
+          return;
+        }
+        if (aiDebounceTimerRef.current !== null) {
+          clearTimeout(aiDebounceTimerRef.current);
+        }
+        const targetPos = sel.head;
+        aiDebounceTimerRef.current = setTimeout(() => {
+          aiDebounceTimerRef.current = null;
+          if (viewRef.current !== targetView || targetView.composing) return;
+          const curSel = targetView.state.selection.main;
+          if (!curSel.empty || curSel.head !== targetPos) return;
+          requestAiCompletion(targetView, { anchorPos: targetPos });
+        }, meta.aiDebounceMs);
+      },
+      [requestAiCompletion]
     );
 
     const openAiSteeringAtCursor = useCallback(
@@ -1264,6 +1322,19 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       const comp = compartmentsRef.current;
 
       const domHandlers = EditorView.domEventHandlers({
+        compositionend(_event, view) {
+          // Chinese / Japanese / Korean IME commits often dispatch docChanged while
+          // view.composing is still true; schedule auto-trigger once composition finishes.
+          if (aiPendingAfterComposeRef.current) {
+            aiPendingAfterComposeRef.current = false;
+            window.requestAnimationFrame(() => {
+              if (viewRef.current === view) {
+                scheduleAiAutoTrigger(view);
+              }
+            });
+          }
+          return false;
+        },
         keydown(event) {
           const activeSlash = slashStateRef.current;
           if (!activeSlash) return false;
@@ -1565,52 +1636,27 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
 
         if (update.docChanged) {
-          const meta = aiMetaRef.current;
-          const status = aiStatusRef.current;
-          const isUserTyping = update.transactions.some((tr) =>
-            tr.isUserEvent('input.type')
+          const isUserInput = update.transactions.some(
+            (tr) => tr.isUserEvent('input') && !tr.isUserEvent('input.complete')
           );
-          const sel = update.state.selection.main;
-          if (
-            isUserTyping &&
-            !update.view.composing &&
-            sel.empty &&
-            meta.aiEnabled &&
-            meta.aiTriggerMode === 'auto' &&
-            status?.available &&
-            !slashStateRef.current &&
-            nextAi.phase === 'idle' &&
-            !nextAi.steeringOpen
-          ) {
-            const structure = update.state.field(documentStructureField, false);
-            const inFrontmatter =
-              Boolean(structure?.structure?.frontmatter) &&
-              sel.head <= (structure?.structure?.frontmatter?.to ?? 0);
-            const docLen = update.state.doc.length;
-            const suffixHead = update.state.doc.sliceString(sel.head, Math.min(docLen, sel.head + 2));
-            const atCleanBoundary =
-              suffixHead === '' || /^[\s\n\r.,;:!?，。；：！？)\]}》」”']/.test(suffixHead);
-            const prefixSample = update.state.doc.sliceString(
-              Math.max(0, sel.head - 40),
-              sel.head
-            );
-            if (!inFrontmatter && atCleanBoundary && prefixSample.trim().length >= 4) {
+          if (isUserInput) {
+            if (update.view.composing) {
+              // Defer until compositionend fires so Chinese/Japanese IME commits trigger smoothly
+              aiPendingAfterComposeRef.current = true;
               if (aiDebounceTimerRef.current !== null) {
                 clearTimeout(aiDebounceTimerRef.current);
-              }
-              const targetPos = sel.head;
-              const targetView = update.view;
-              aiDebounceTimerRef.current = setTimeout(() => {
                 aiDebounceTimerRef.current = null;
-                if (viewRef.current !== targetView || targetView.composing) return;
-                const curSel = targetView.state.selection.main;
-                if (!curSel.empty || curSel.head !== targetPos) return;
-                requestAiCompletion(targetView, { anchorPos: targetPos });
-              }, meta.aiDebounceMs);
+              }
+            } else {
+              aiPendingAfterComposeRef.current = false;
+              scheduleAiAutoTrigger(update.view);
             }
-          } else if (aiDebounceTimerRef.current !== null && !isUserTyping) {
-            clearTimeout(aiDebounceTimerRef.current);
-            aiDebounceTimerRef.current = null;
+          } else {
+            aiPendingAfterComposeRef.current = false;
+            if (aiDebounceTimerRef.current !== null) {
+              clearTimeout(aiDebounceTimerRef.current);
+              aiDebounceTimerRef.current = null;
+            }
           }
         }
       });
