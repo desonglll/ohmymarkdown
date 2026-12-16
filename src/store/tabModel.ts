@@ -87,7 +87,8 @@ export function openTabInList(
 
 /**
  * Closes a single tab and computes the next active document ID.
- * If closing the last open tab, falls back to `fallbackDocId` (keeps at least 1 active doc).
+ * When closing the last open tab, returns an empty tab list and `nextActiveDocId: ''`
+ * (returning to the Workspace Home Dashboard), unless an explicit `fallbackDocId` is supplied.
  */
 export function closeTabInList(
   openTabIds: readonly string[],
@@ -108,11 +109,17 @@ export function closeTabInList(
   const nextPinned = pinnedTabIds.filter((id) => id !== targetId);
 
   if (remaining.length === 0) {
-    const fallback = fallbackDocId && fallbackDocId !== targetId ? fallbackDocId : targetId;
+    if (fallbackDocId && fallbackDocId !== targetId) {
+      return {
+        openTabIds: [fallbackDocId],
+        pinnedTabIds: [],
+        nextActiveDocId: fallbackDocId,
+      };
+    }
     return {
-      openTabIds: fallback ? [fallback] : [],
+      openTabIds: [],
       pinnedTabIds: [],
-      nextActiveDocId: fallback || '',
+      nextActiveDocId: '',
     };
   }
 
@@ -126,6 +133,31 @@ export function closeTabInList(
   return {
     ...normalizeTabOrder(remaining, nextPinned),
     nextActiveDocId,
+  };
+}
+
+/**
+ * Closes all open tabs (returning cleanly to the Workspace Home Dashboard).
+ * When `preservePinned` is true, keeps pinned tabs open and focuses the first pinned tab.
+ */
+export function closeAllTabsInList(
+  openTabIds: readonly string[],
+  pinnedTabIds: readonly string[],
+  preservePinned = false
+): { openTabIds: string[]; pinnedTabIds: string[]; nextActiveDocId: string } {
+  if (!preservePinned) {
+    return {
+      openTabIds: [],
+      pinnedTabIds: [],
+      nextActiveDocId: '',
+    };
+  }
+  const pinnedSet = new Set(pinnedTabIds);
+  const remaining = openTabIds.filter((id) => pinnedSet.has(id));
+  const normalized = normalizeTabOrder(remaining, pinnedTabIds);
+  return {
+    ...normalized,
+    nextActiveDocId: normalized.openTabIds[0] ?? '',
   };
 }
 

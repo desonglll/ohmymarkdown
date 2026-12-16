@@ -19,6 +19,7 @@ import {
   DailyConceptPushBanner,
   type DailyPushCardItem,
 } from './components/DailyConceptPushBanner';
+import { WorkspaceHomeView } from './components/WorkspaceHomeView';
 import { MenuBar } from './components/MenuBar';
 import { MobileToolbar } from './components/MobileToolbar';
 import { Sidebar } from './components/Sidebar';
@@ -183,7 +184,9 @@ export function App() {
     initWorkspace,
     resetWorkspace,
     setActiveDoc,
+    goHome,
     closeTab,
+    closeAllTabs,
     closeOtherTabs,
     closeTabsToRight,
     togglePinTab,
@@ -396,7 +399,7 @@ export function App() {
   }, [settings.emacsMode]);
 
   const activeDoc = useMemo(
-    () => documents.find((d) => d.id === activeDocId) ?? documents[0] ?? null,
+    () => (activeDocId ? documents.find((d) => d.id === activeDocId) ?? null : null),
     [documents, activeDocId]
   );
 
@@ -1307,12 +1310,11 @@ export function App() {
       const nextSkipped = prev.skippedIds.includes(docId)
         ? prev.skippedIds
         : [...prev.skippedIds, docId];
-      // If all due cards have been skipped, cycle cleanly from the beginning
+      // Cycle cleanly back to the first card once every card in the active pool has been visited
+      const poolSize =
+        dailyPushInfo.totalQueueCount > 0 ? dailyPushInfo.totalQueueCount : conceptCount;
       const resetIfExhausted =
-        dailyPushInfo.totalQueueCount > 0 &&
-        nextSkipped.length >= dailyPushInfo.totalQueueCount
-          ? []
-          : nextSkipped;
+        poolSize > 0 && nextSkipped.length >= poolSize ? [] : nextSkipped;
       const next: DailyConceptPushState = {
         ...prev,
         skippedIds: resetIfExhausted,
@@ -1320,7 +1322,7 @@ export function App() {
       saveDailyPushState(next);
       return next;
     });
-  }, [dailyPushInfo.totalQueueCount]);
+  }, [conceptCount, dailyPushInfo.totalQueueCount]);
 
   const handleOpenWikiLink = useCallback(
     (target: string, pushToStack = false) => {
@@ -1890,20 +1892,29 @@ export function App() {
                 />
               </Suspense>
             </AppErrorBoundary>
-          ) : activeDoc ? (
+          ) : (
             <>
               {!settings.focusMode && !isKeyboardOpen ? (
                 <DocumentTabBar
                   documents={documents}
                   openTabIds={openTabIds}
                   pinnedTabIds={pinnedTabIds}
-                  activeDocId={activeDoc.id}
+                  activeDocId={activeDoc?.id ?? ''}
                   isDirty={isDirty}
                   canGoBack={canNavigateBack(navHistory)}
                   canGoForward={canNavigateForward(navHistory)}
                   isMobile={isMobile}
                   onSelectTab={setActiveDoc}
+                  onGoHome={() => {
+                    setSubpageStack([]);
+                    goHome();
+                  }}
                   onCloseTab={closeTab}
+                  onCloseAllTabs={() => {
+                    setSubpageStack([]);
+                    closeAllTabs();
+                    echoMessage('已关闭全部标签页，回到首页');
+                  }}
                   onCloseOtherTabs={closeOtherTabs}
                   onCloseTabsToRight={closeTabsToRight}
                   onTogglePinTab={(id) => {
@@ -1921,8 +1932,10 @@ export function App() {
                   onDockConceptToDrawer={handleDockConceptToDrawer}
                 />
               ) : null}
-              {!settings.focusMode && !isKeyboardOpen ? (
-                <FrontmatterPanel
+              {activeDoc ? (
+                <>
+                  {!settings.focusMode && !isKeyboardOpen ? (
+                    <FrontmatterPanel
                   doc={activeDoc}
                   allFolders={allFolders}
                   allTags={allTags}
@@ -2114,8 +2127,29 @@ export function App() {
                   }}
                 />
               </AppErrorBoundary>
+                </>
+              ) : (
+                <WorkspaceHomeView
+                  documents={documents}
+                  pinnedDocIds={pinnedDocIds}
+                  favoriteDocIds={favoriteDocIds}
+                  reviewedTodayCount={dailyPushState.reviewedIds.length}
+                  skippedPushIds={dailyPushState.skippedIds}
+                  userDisplayName={currentUser?.displayName || currentUser?.username}
+                  onOpenDocumentInTab={(docId) => {
+                    setSubpageStack([]);
+                    setActiveDoc(docId);
+                  }}
+                  onOpenConceptInDrawer={(docId) => openSubpageIdInDrawer(docId, false)}
+                  onStartConceptReview={handleOpenConceptReview}
+                  onSkipDailyConcept={handleSkipDailyPushCard}
+                  onCreateNewDoc={() => createDocument()}
+                  onCreateNewConcept={(title) => handleOpenWikiLinkInTab(title)}
+                  onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
+                />
+              )}
             </>
-          ) : null}
+          )}
         </main>
 
         {/* Right-Side Atomic Concept Card / Subpage Editor Drawer (lazy-loaded on demand) */}

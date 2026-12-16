@@ -43,6 +43,7 @@ import {
   SUBPAGES_FOLDER,
 } from '../editor/subpages/subpageModel';
 import {
+  closeAllTabsInList,
   closeOtherTabsInList,
   closeTabInList,
   closeTabsToRightInList,
@@ -60,6 +61,7 @@ import {
 
 const SETTINGS_STORAGE_KEY = 'typomark-settings';
 const ACTIVE_DOC_STORAGE_KEY = 'typomark-active-doc-id';
+const HOME_ACTIVE_SENTINEL = '__home__';
 const CUSTOM_MOTTO_STORAGE_KEY = 'typomark-custom-motto';
 const LIVE_PPT_WIDTH_STORAGE_KEY = 'typomark-live-ppt-width';
 const PINNED_DOCS_STORAGE_KEY = 'typomark-pinned-doc-ids';
@@ -355,7 +357,9 @@ export interface WorkspaceState {
   initWorkspace: (ownerUserId?: string) => Promise<void>;
   resetWorkspace: () => Promise<void>;
   setActiveDoc: (id: string) => void;
+  goHome: () => void;
   closeTab: (id: string) => void;
+  closeAllTabs: () => void;
   closeOtherTabs: (keepId: string) => void;
   closeTabsToRight: (pivotId: string) => void;
   togglePinTab: (id: string) => boolean;
@@ -924,15 +928,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       }
 
       const savedActiveId = loadPersistedActiveDocId();
+      const explicitlyHome = savedActiveId === HOME_ACTIVE_SENTINEL;
       const firstRegularLocal = localDocs.find((d) => !isSubpageDocument(d));
-      const initialActiveId =
-        (savedActiveId && localDocs.some((d) => d.id === savedActiveId) && savedActiveId) ||
-        (localDocs.some((d) => d.id === STARTER_WELCOME_ID)
-          ? STARTER_WELCOME_ID
-          : firstRegularLocal?.id ?? localDocs[0]?.id ?? '');
+      const initialActiveId = explicitlyHome
+        ? ''
+        : (savedActiveId && localDocs.some((d) => d.id === savedActiveId) && savedActiveId) ||
+          (localDocs.some((d) => d.id === STARTER_WELCOME_ID)
+            ? STARTER_WELCOME_ID
+            : firstRegularLocal?.id ?? localDocs[0]?.id ?? '');
 
       if (initialActiveId) {
         persistActiveDocId(initialActiveId);
+      } else if (explicitlyHome) {
+        persistActiveDocId(HOME_ACTIVE_SENTINEL);
       }
 
       const localDocIds = new Set(localDocs.map((d) => d.id));
@@ -1093,14 +1101,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           if (remoteDocs.length > 0) {
             remoteDocs.sort((a, b) => b.updatedAt - a.updatedAt);
             const currentActive = get().activeDocId;
+            const stayedHome =
+              currentActive === '' &&
+              loadPersistedActiveDocId() === HOME_ACTIVE_SENTINEL;
             const firstRegularRemote = remoteDocs.find((d) => !isSubpageDocument(d));
-            const resolvedActive =
-              (remoteDocs.some((d) => d.id === currentActive) && currentActive) ||
-              (remoteDocs.some((d) => d.id === STARTER_WELCOME_ID)
-                ? STARTER_WELCOME_ID
-                : firstRegularRemote?.id ?? remoteDocs[0].id);
+            const resolvedActive = stayedHome
+              ? ''
+              : (remoteDocs.some((d) => d.id === currentActive) && currentActive) ||
+                (remoteDocs.some((d) => d.id === STARTER_WELCOME_ID)
+                  ? STARTER_WELCOME_ID
+                  : firstRegularRemote?.id ?? remoteDocs[0].id);
 
-            persistActiveDocId(resolvedActive);
+            persistActiveDocId(resolvedActive || HOME_ACTIVE_SENTINEL);
             const remoteDocIds = new Set(remoteDocs.map((d) => d.id));
             const remoteTabs = reconcileTabsWithDocuments(
               get().openTabIds,
@@ -1184,23 +1196,95 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       });
     },
 
+    goHome: () => {
+      if (pendingSaveDoc) {
+        const docToSave = pendingSaveDoc;
+        pendingSaveDoc = null;
+        if (autoSaveTimer !== null) {
+          clearTimeout(autoSaveTimer);
+          autoSaveTimer = null;
+        }
+        void saveDocumentToDb(docToSave);
+      }
+      if (pendingCloudDoc) {
+        const docToPush = pendingCloudDoc;
+        pendingCloudDoc = null;
+        if (cloudSyncTimer !== null) {
+          clearTimeout(cloudSyncTimer);
+          cloudSyncTimer = null;
+        }
+        void pushDocToCloud(docToPush, false);
+      }
+      persistActiveDocId(HOME_ACTIVE_SENTINEL);
+      set({ activeDocId: '', isDirty: false });
+    },
+
     closeTab: (id: string) => {
-      const { documents, activeDocId, openTabIds, pinnedTabIds, navHistory } = get();
-      const fallback = documents.find((d) => d.id !== id && !isSubpageDocument(d))?.id ?? documents[0]?.id ?? '';
-      const result = closeTabInList(openTabIds, pinnedTabIds, id, activeDocId, fallback);
+      const { activeDocId, openTabIds, pinnedTabIds, navHistory } = get();
+      if (id === activeDocId) {
+        if (pendingSaveDoc) {
+          const docToSave = pendingSaveDoc;
+          pendingSaveDoc = null;
+          if (autoSaveTimer !== null) {
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = null;
+          }
+          void saveDocumentToDb(docToSave);
+        }
+        if (pendingCloudDoc) {
+          const docToPush = pendingCloudDoc;
+          pendingCloudDoc = null;
+          if (cloudSyncTimer !== null) {
+            clearTimeout(cloudSyncTimer);
+            cloudSyncTimer = null;
+          }
+          void pushDocToCloud(docToPush, false);
+        }
+      }
+      const result = closeTabInList(openTabIds, pinnedTabIds, id, activeDocId, null);
       persistIdList(OPEN_TABS_STORAGE_KEY, result.openTabIds);
       persistIdList(PINNED_TABS_STORAGE_KEY, result.pinnedTabIds);
-      if (result.nextActiveDocId && result.nextActiveDocId !== activeDocId) {
-        persistActiveDocId(result.nextActiveDocId);
-      }
+      persistActiveDocId(result.nextActiveDocId || HOME_ACTIVE_SENTINEL);
       set({
         openTabIds: result.openTabIds,
         pinnedTabIds: result.pinnedTabIds,
-        activeDocId: result.nextActiveDocId || activeDocId,
+        activeDocId: result.nextActiveDocId,
         navHistory:
           result.nextActiveDocId && result.nextActiveDocId !== activeDocId
             ? pushNavHistory(navHistory, result.nextActiveDocId)
             : navHistory,
+        isDirty: false,
+      });
+    },
+
+    closeAllTabs: () => {
+      if (pendingSaveDoc) {
+        const docToSave = pendingSaveDoc;
+        pendingSaveDoc = null;
+        if (autoSaveTimer !== null) {
+          clearTimeout(autoSaveTimer);
+          autoSaveTimer = null;
+        }
+        void saveDocumentToDb(docToSave);
+      }
+      if (pendingCloudDoc) {
+        const docToPush = pendingCloudDoc;
+        pendingCloudDoc = null;
+        if (cloudSyncTimer !== null) {
+          clearTimeout(cloudSyncTimer);
+          cloudSyncTimer = null;
+        }
+        void pushDocToCloud(docToPush, false);
+      }
+      const { openTabIds, pinnedTabIds } = get();
+      const result = closeAllTabsInList(openTabIds, pinnedTabIds, false);
+      persistIdList(OPEN_TABS_STORAGE_KEY, result.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, result.pinnedTabIds);
+      persistActiveDocId(HOME_ACTIVE_SENTINEL);
+      set({
+        openTabIds: result.openTabIds,
+        pinnedTabIds: result.pinnedTabIds,
+        activeDocId: '',
         isDirty: false,
       });
     },

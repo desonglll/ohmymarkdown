@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   canNavigateBack,
   canNavigateForward,
+  closeAllTabsInList,
   closeOtherTabsInList,
   closeTabInList,
   closeTabsToRightInList,
@@ -56,6 +57,17 @@ describe('Workbench Document Tabs & Navigation History Model', () => {
     );
     expect(right.openTabIds).toEqual(['doc-pin', 'doc-a']);
     expect(right.nextActiveDocId).toBe('doc-a');
+
+    // Closing the last open tab returns cleanly to Home (empty openTabIds & activeDocId '')
+    const closedLast = closeTabInList(['doc-only'], [], 'doc-only', 'doc-only');
+    expect(closedLast.openTabIds).toEqual([]);
+    expect(closedLast.nextActiveDocId).toBe('');
+
+    // Closing all tabs returns cleanly to Home
+    const closedAll = closeAllTabsInList(['doc-pin', 'doc-a', 'doc-b'], ['doc-pin'], false);
+    expect(closedAll.openTabIds).toEqual([]);
+    expect(closedAll.pinnedTabIds).toEqual([]);
+    expect(closedAll.nextActiveDocId).toBe('');
   });
 
   it('reconciles tabs against deleted documents while keeping activeDocId open', () => {

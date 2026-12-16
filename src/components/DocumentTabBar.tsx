@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Article,
   FileText,
+  House,
   Plus,
   PushPin,
   SidebarSimple,
@@ -27,7 +28,9 @@ export interface DocumentTabBarProps {
   canGoForward: boolean;
   isMobile?: boolean;
   onSelectTab: (docId: string) => void;
+  onGoHome: () => void;
   onCloseTab: (docId: string) => void;
+  onCloseAllTabs: () => void;
   onCloseOtherTabs: (docId: string) => void;
   onCloseTabsToRight: (docId: string) => void;
   onTogglePinTab: (docId: string) => void;
@@ -57,7 +60,9 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
   canGoForward,
   isMobile = false,
   onSelectTab,
+  onGoHome,
   onCloseTab,
+  onCloseAllTabs,
   onCloseOtherTabs,
   onCloseTabsToRight,
   onTogglePinTab,
@@ -121,7 +126,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
     };
   }, [tabMenu]);
 
-  if (tabDocs.length === 0) return null;
+  const isHomeActive = !activeDocId;
 
   return (
     <div
@@ -133,8 +138,29 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
       role="tablist"
       aria-label={pick('已打开文档标签栏', 'Open Document Tabs', 'ドキュメントタブ')}
     >
-      {/* Back / Forward Navigation History Buttons */}
+      {/* Home + Back / Forward Navigation History Buttons */}
       <div className="flex items-center gap-0.5 shrink-0 pr-1 border-r" style={{ borderColor: 'var(--subtle-border-color)' }}>
+        <button
+          type="button"
+          onClick={onGoHome}
+          title={pick('首页 · 每日概念记忆与工作台', 'Home · Daily Concept Recall', 'ホーム · 毎日の概念復習')}
+          aria-label={pick('首页', 'Home', 'ホーム')}
+          aria-pressed={isHomeActive}
+          className="h-[24px] px-1.5 rounded-md flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] text-[11.5px]"
+          style={{
+            backgroundColor: isHomeActive ? 'var(--bg-color)' : 'transparent',
+            color: isHomeActive ? 'var(--accent-color)' : 'var(--muted-text-color)',
+            fontWeight: isHomeActive ? 600 : 400,
+            boxShadow: isHomeActive
+              ? '0 1px 2px rgba(0, 0, 0, 0.06), inset 0 0 0 1px var(--subtle-border-color)'
+              : undefined,
+          }}
+        >
+          <House size={13} weight={isHomeActive ? 'duotone' : 'regular'} />
+          {tabDocs.length === 0 ? (
+            <span>{pick('首页', 'Home', 'ホーム')}</span>
+          ) : null}
+        </button>
         <button
           type="button"
           disabled={!canGoBack}
@@ -205,7 +231,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
               }}
               onClick={() => onSelectTab(doc.id)}
               onAuxClick={(e) => {
-                if (e.button === 1 && !isPinned && tabDocs.length > 1) {
+                if (e.button === 1 && !isPinned) {
                   e.preventDefault();
                   onCloseTab(doc.id);
                 }
@@ -293,7 +319,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                 >
                   <PushPin size={10.5} weight="fill" />
                 </button>
-              ) : tabDocs.length > 1 ? (
+              ) : (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -311,23 +337,38 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                 >
                   <X size={10.5} weight="bold" />
                 </button>
-              ) : null}
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* Quick New Document Tab Button */}
-      <button
-        type="button"
-        onClick={onCreateNewDoc}
-        title={pick('新建文档标签页', 'New document tab', '新規ドキュメント')}
-        aria-label={pick('新建文档', 'New document', '新規ドキュメント')}
-        className="w-[24px] h-[24px] rounded-md flex items-center justify-center shrink-0 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-        style={{ color: 'var(--muted-text-color)' }}
-      >
-        <Plus size={13} weight="bold" />
-      </button>
+      {/* Quick New Document Tab & Close All Tabs Buttons */}
+      <div className="flex items-center gap-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={onCreateNewDoc}
+          title={pick('新建文档标签页', 'New document tab', '新規ドキュメント')}
+          aria-label={pick('新建文档', 'New document', '新規ドキュメント')}
+          className="w-[24px] h-[24px] rounded-md flex items-center justify-center shrink-0 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+          style={{ color: 'var(--muted-text-color)' }}
+        >
+          <Plus size={13} weight="bold" />
+        </button>
+        {tabDocs.length > 0 ? (
+          <button
+            type="button"
+            onClick={onCloseAllTabs}
+            title={pick('关闭全部标签页并返回首页', 'Close all tabs & go Home', 'すべてのタブを閉じてホームへ')}
+            aria-label={pick('关闭全部标签页', 'Close all tabs', 'すべてのタブを閉じる')}
+            className="h-[24px] px-1.5 rounded-md flex items-center gap-1 shrink-0 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] text-[11px]"
+            style={{ color: 'var(--muted-text-color)' }}
+          >
+            <X size={11.5} weight="bold" />
+            <span className="hidden lg:inline">{pick('全部关闭', 'Close All', '全閉じる')}</span>
+          </button>
+        ) : null}
+      </div>
 
       {/* Right-Click Tab Context Menu */}
       {tabMenu && typeof document !== 'undefined'
@@ -391,7 +432,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                 style={{ borderColor: 'var(--subtle-border-color)' }}
               />
 
-              {!tabMenu.isPinned && tabDocs.length > 1 ? (
+              {!tabMenu.isPinned ? (
                 <button
                   type="button"
                   role="menuitem"
@@ -428,6 +469,18 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                 className="w-full px-3 py-1.5 text-left hover:bg-[var(--hover-bg)] cursor-pointer pl-7"
               >
                 {pick('关闭右侧标签页', 'Close to the Right', '右側のタブを閉じる')}
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCloseAllTabs();
+                  setTabMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[var(--hover-bg)] cursor-pointer pl-7"
+              >
+                {pick('关闭全部标签页（回到首页）', 'Close All Tabs (Home)', 'すべて閉じる（ホーム）')}
               </button>
             </div>,
             document.body
