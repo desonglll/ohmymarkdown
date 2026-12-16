@@ -502,7 +502,39 @@ class InlineImageWidget extends WidgetType {
       wrap.appendChild(caption);
     }
 
+    img.style.cursor = 'zoom-in';
+    img.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (!img.src) return;
+      e.preventDefault();
+      e.stopPropagation();
+      view.dom.dispatchEvent(
+        new CustomEvent('typomark:image-lightbox', {
+          bubbles: true,
+          detail: {
+            src: img.currentSrc || img.src,
+            alt: this.alt,
+            title: this.title,
+            from: this.from,
+          },
+        })
+      );
+    });
+
     wrap.addEventListener('mousedown', (e) => {
+      const target = e.target as HTMLElement | null;
+      // Clicking the image itself opens Lightbox on click; Alt/Cmd+click or clicking caption edits Markdown source
+      if (
+        target === img &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       view.dispatch({

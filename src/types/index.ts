@@ -113,6 +113,7 @@ export type EditorActionId =
   | 'edit.undo'
   | 'edit.redo'
   | 'edit.find'
+  | 'edit.searchWorkspace'
   | 'edit.replace'
   | 'edit.copyHtml'
   | 'edit.copyMarkdown'

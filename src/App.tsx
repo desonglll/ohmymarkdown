@@ -47,6 +47,11 @@ const AuthScreen = lazy(() =>
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
+const GlobalSearchModal = lazy(() =>
+  import('./components/GlobalSearchModal').then((m) => ({
+    default: m.GlobalSearchModal,
+  }))
+);
 const ExportModal = lazy(() =>
   import('./components/ExportModal').then((m) => ({ default: m.ExportModal }))
 );
@@ -180,6 +185,13 @@ export function App() {
     enabled: settings.emacsMode,
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const pendingSearchJumpRef = useRef<{
+    docId: string;
+    from: number;
+    to: number;
+    line: number;
+  } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -695,6 +707,9 @@ export function App() {
         case 'view.toggleWordWrap':
           updateSettings({ wordWrap: !settings.wordWrap });
           return;
+        case 'edit.searchWorkspace':
+          setGlobalSearchOpen(true);
+          return;
         case 'view.commandPalette':
           setPaletteOpen(true);
           return;
@@ -764,6 +779,10 @@ export function App() {
       e.preventDefault();
       if (action === 'view.commandPalette') {
         setPaletteOpen((v) => !v);
+        return;
+      }
+      if (action === 'edit.searchWorkspace') {
+        setGlobalSearchOpen((v) => !v);
         return;
       }
       void handleAction(action);
@@ -998,6 +1017,37 @@ export function App() {
   const handleJumpToHeading = useCallback((item: OutlineItem) => {
     editorRef.current?.jumpToLine(item.line, item.id.startsWith('__doc_title__'));
   }, []);
+
+  // Execute cross-document jump after activeDoc switches from GlobalSearchModal
+  useEffect(() => {
+    const pending = pendingSearchJumpRef.current;
+    if (!pending || !activeDoc || activeDoc.id !== pending.docId) return;
+    pendingSearchJumpRef.current = null;
+    const raf = requestAnimationFrame(() => {
+      if (pending.to > pending.from) {
+        editorRef.current?.selectRangeAndScroll(pending.from, pending.to);
+      } else {
+        editorRef.current?.jumpToLine(pending.line);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeDoc?.id]);
+
+  const handleGlobalSearchJump = useCallback(
+    (docId: string, from: number, to: number, line: number) => {
+      if (activeDoc?.id === docId) {
+        if (to > from) {
+          editorRef.current?.selectRangeAndScroll(from, to);
+        } else {
+          editorRef.current?.jumpToLine(line);
+        }
+        return;
+      }
+      pendingSearchJumpRef.current = { docId, from, to, line };
+      setActiveDoc(docId);
+    },
+    [activeDoc?.id, setActiveDoc]
+  );
 
   // Notify user gently when a new offline Service Worker version is ready
   useEffect(() => {
@@ -1540,6 +1590,24 @@ export function App() {
       ) : null}
 
       {/* On-Demand Lazy Modals & Palettes (mounted & fetched only when opened) */}
+      {globalSearchOpen ? (
+        <AppErrorBoundary level="panel" title="全局全文搜索加载异常">
+          <Suspense fallback={null}>
+            <GlobalSearchModal
+              open={globalSearchOpen}
+              documents={documents}
+              folders={allFolders}
+              activeDocId={activeDoc?.id ?? ''}
+              onClose={() => {
+                setGlobalSearchOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+              onJumpToMatch={handleGlobalSearchJump}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
+
       {paletteOpen ? (
         <AppErrorBoundary level="panel" title="命令面板加载异常">
           <Suspense fallback={null}>

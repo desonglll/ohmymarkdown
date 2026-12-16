@@ -112,6 +112,14 @@ export const COMMAND_REGISTRY: CommandDescriptor[] = [
     description: 'Search forward incrementally in the current buffer',
   },
   {
+    id: 'edit.searchWorkspace',
+    title: 'Search in Workspace (Full-Text)',
+    emacsName: 'search-workspace',
+    category: 'Edit',
+    shortcut: '⌘⇧F',
+    description: 'Full-text search across all Markdown documents with regex & folder filters',
+  },
+  {
     id: 'edit.replace',
     title: 'Find and Replace',
     emacsName: 'query-replace',

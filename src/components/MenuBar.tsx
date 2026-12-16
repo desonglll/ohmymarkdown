@@ -192,6 +192,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         { type: 'item', label: t('menu.redo'), action: 'edit.redo', shortcut: sc('edit.redo') },
         { type: 'separator' },
         { type: 'item', label: t('menu.find'), action: 'edit.find', shortcut: `C-s / ${sc('edit.find')}` },
+        {
+          type: 'item',
+          label: pick('全局全文搜索', 'Search in Workspace', 'ワークスペース検索'),
+          action: 'edit.searchWorkspace',
+          shortcut: sc('edit.searchWorkspace'),
+        },
         { type: 'item', label: t('menu.replace'), action: 'edit.replace', shortcut: `M-% / ${sc('edit.replace')}` },
         { type: 'separator' },
         { type: 'item', label: t('menu.copyMd'), action: 'edit.copyMarkdown' },

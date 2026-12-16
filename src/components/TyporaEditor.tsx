@@ -1,4 +1,13 @@
-import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { CloudArrowUp, Flag } from '@phosphor-icons/react';
 import { Compartment, EditorState } from '@codemirror/state';
 import {
@@ -38,6 +47,18 @@ import {
   scrollEditorToLine,
   scrollEditorToRange,
 } from '../editor/livePreview/scrollNavigation';
+import { buildPasteUrlLink } from '../editor/keymaps/smartPaste';
+import {
+  detectSlashTrigger,
+  filterSlashCommands,
+  type SlashCommandItem,
+} from '../editor/slashCommand/slashCommands';
+import { SlashCommandMenu } from './SlashCommandMenu';
+import type { LightboxImagePayload } from './ImageLightbox';
+
+const ImageLightbox = lazy(() =>
+  import('./ImageLightbox').then((m) => ({ default: m.ImageLightbox }))
+);
 import { computeMinimalTextChanges } from '../editor/format';
 import { createSmartWordSelectionExtension } from '../editor/wordSegmentation';
 import {
@@ -322,6 +343,26 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       isExistingBreak: boolean;
     } | null>(null);
     const [flagHovered, setFlagHovered] = useState(false);
+    const [scrollSpyLine, setScrollSpyLine] = useState<number | null>(null);
+    const [lightboxImage, setLightboxImage] = useState<LightboxImagePayload | null>(null);
+    const slashUploadInputRef = useRef<HTMLInputElement>(null);
+    const [slashState, setSlashState] = useState<{
+      from: number;
+      to: number;
+      query: string;
+      rect: SelectionRectBox;
+    } | null>(null);
+    const [slashSelectedIdx, setSlashSelectedIdx] = useState(0);
+    const slashItems = useMemo(
+      () => (slashState ? filterSlashCommands(slashState.query) : []),
+      [slashState?.query]
+    );
+    const slashStateRef = useRef(slashState);
+    slashStateRef.current = slashState;
+    const slashItemsRef = useRef(slashItems);
+    slashItemsRef.current = slashItems;
+    const slashIdxRef = useRef(slashSelectedIdx);
+    slashIdxRef.current = slashSelectedIdx;
     const isSelectingPointerRef = useRef(false);
     const lastPointerTouchRef = useRef(isMobile);
     const selectionBubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -784,6 +825,61 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       }
     };
 
+    const executeSlashCommand = useCallback((item: SlashCommandItem) => {
+      const view = viewRef.current;
+      const trigger = slashStateRef.current;
+      if (!view || !trigger) return;
+
+      const docLen = view.state.doc.length;
+      const safeFrom = Math.max(0, Math.min(trigger.from, docLen));
+      const safeTo = Math.max(safeFrom, Math.min(trigger.to, docLen));
+
+      setSlashState(null);
+      setSlashSelectedIdx(0);
+
+      if (item.exec.kind === 'snippet') {
+        const offset = item.exec.cursorOffset ?? item.exec.insert.length;
+        view.dispatch({
+          changes: { from: safeFrom, to: safeTo, insert: item.exec.insert },
+          selection: { anchor: safeFrom + offset },
+          scrollIntoView: true,
+        });
+        view.contentDOM.focus({ preventScroll: true });
+        return;
+      }
+
+      if (item.exec.kind === 'date') {
+        const now = new Date();
+        const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+          now.getDate()
+        ).padStart(2, '0')}`;
+        view.dispatch({
+          changes: { from: safeFrom, to: safeTo, insert: iso },
+          selection: { anchor: safeFrom + iso.length },
+          scrollIntoView: true,
+        });
+        view.contentDOM.focus({ preventScroll: true });
+        return;
+      }
+
+      // First strip `/query` trigger text
+      view.dispatch({
+        changes: { from: safeFrom, to: safeTo, insert: '' },
+        selection: { anchor: safeFrom },
+      });
+
+      if (item.exec.kind === 'uploadImage') {
+        slashUploadInputRef.current?.click();
+        return;
+      }
+
+      if (item.exec.kind === 'action') {
+        callbacksRef.current.onAction(item.exec.action);
+      }
+    }, []);
+    const executeSlashCommandRef = useRef(executeSlashCommand);
+    executeSlashCommandRef.current = executeSlashCommand;
+
     // Mount CodeMirror 6 once
     useEffect(() => {
       const host = hostRef.current;
@@ -792,6 +888,36 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       const comp = compartmentsRef.current;
 
       const domHandlers = EditorView.domEventHandlers({
+        keydown(event) {
+          const activeSlash = slashStateRef.current;
+          if (!activeSlash) return false;
+          const items = slashItemsRef.current;
+
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setSlashState(null);
+            return true;
+          }
+          if (event.key === 'ArrowDown' && items.length > 0) {
+            event.preventDefault();
+            setSlashSelectedIdx((i) => (i + 1) % items.length);
+            return true;
+          }
+          if (event.key === 'ArrowUp' && items.length > 0) {
+            event.preventDefault();
+            setSlashSelectedIdx((i) => (i - 1 + items.length) % items.length);
+            return true;
+          }
+          if ((event.key === 'Enter' || event.key === 'Tab') && items.length > 0) {
+            event.preventDefault();
+            const chosen = items[Math.min(slashIdxRef.current, items.length - 1)];
+            if (chosen) {
+              executeSlashCommandRef.current(chosen);
+            }
+            return true;
+          }
+          return false;
+        },
         mousedown(event, view) {
           const target = event.target as HTMLElement | null;
           // Clicking normal document text outside a note anchor gently clears active note card focus
@@ -875,17 +1001,36 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         },
         paste(event, view) {
           const items = event.clipboardData?.items;
-          if (!items) return false;
-          for (const item of Array.from(items)) {
-            if (item.kind === 'file') {
-              const file = item.getAsFile();
-              if (file) {
-                event.preventDefault();
-                void insertUploadedMedia(view, file);
-                return true;
+          if (items) {
+            for (const item of Array.from(items)) {
+              if (item.kind === 'file') {
+                const file = item.getAsFile();
+                if (file) {
+                  event.preventDefault();
+                  void insertUploadedMedia(view, file);
+                  return true;
+                }
               }
             }
           }
+
+          // Smart Paste URL over Selection -> automatically wraps as [selectedText](url)
+          const sel = view.state.selection.main;
+          if (sel.from !== sel.to) {
+            const pastedText = event.clipboardData?.getData('text/plain') || '';
+            const selectedText = view.state.sliceDoc(sel.from, sel.to);
+            const wrapped = buildPasteUrlLink(selectedText, pastedText);
+            if (wrapped) {
+              event.preventDefault();
+              view.dispatch({
+                changes: { from: sel.from, to: sel.to, insert: wrapped },
+                selection: { anchor: sel.from + wrapped.length },
+                scrollIntoView: true,
+              });
+              return true;
+            }
+          }
+
           return false;
         },
         drop(event, view) {
@@ -958,7 +1103,48 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           const sel = update.state.selection.main;
           const lineNum = update.state.doc.lineAt(sel.head).number;
           callbacksRef.current.onActiveLineChange(lineNum);
+          setScrollSpyLine(null);
           schedulePersistCursor(update.view);
+
+          // Slash command menu detection (`/`) on collapsed caret
+          if (sel.from === sel.to && !callbacksRef.current.sourceMode) {
+            const structure = update.state.field(documentStructureField, false);
+            const trigger = detectSlashTrigger(
+              update.state.doc.toString(),
+              sel.head,
+              structure?.structure?.protectedLines
+            );
+            if (trigger) {
+              const coords =
+                update.view.coordsAtPos(trigger.from) ??
+                update.view.coordsAtPos(sel.head);
+              if (coords) {
+                setSlashState((prev) => {
+                  if (!prev || prev.query !== trigger.query) {
+                    setSlashSelectedIdx(0);
+                  }
+                  return {
+                    from: trigger.from,
+                    to: trigger.to,
+                    query: trigger.query,
+                    rect: {
+                      left: coords.left,
+                      right: coords.right,
+                      top: coords.top,
+                      bottom: coords.bottom,
+                    },
+                  };
+                });
+              } else {
+                setSlashState(null);
+              }
+            } else if (slashStateRef.current) {
+              setSlashState(null);
+            }
+          } else if (slashStateRef.current) {
+            setSlashState(null);
+          }
+
           if (update.selectionSet && !update.docChanged) {
             if (sel.from === sel.to) {
               clearSelectionBubbleTimer();
@@ -1039,16 +1225,39 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       currentDocIdRef.current = docId;
       lastEmittedContentRef.current = content;
 
-      // Persist scroll position as user scrolls & keep right-margin notes locked at 120fps
+      // Persist scroll position as user scrolls, drive Outline Scroll-Spy & keep margin notes locked at 120fps
+      let scrollSpyRaf: number | null = null;
       const onScroll = () => {
         syncMarginScrollTransform();
         setOlMarkerPopover(null);
         setHoverSlideBreak(null);
         setFlagHovered(false);
+        if (slashStateRef.current) {
+          setSlashState(null);
+        }
         if (selectionBubbleVisibleRef.current) {
           measureSelectionBubbleNow();
         }
+        if (scrollSpyRaf === null) {
+          scrollSpyRaf = requestAnimationFrame(() => {
+            scrollSpyRaf = null;
+            if (viewRef.current !== view) return;
+            try {
+              const topBlock = view.lineBlockAtHeight(view.scrollDOM.scrollTop + 48);
+              const topLine = view.state.doc.lineAt(topBlock.from).number;
+              setScrollSpyLine((prev) => (prev === topLine ? prev : topLine));
+            } catch {
+              // Ignore during unmount
+            }
+          });
+        }
         schedulePersistCursor(view);
+      };
+      const onImageLightbox = (event: Event) => {
+        const custom = event as CustomEvent<LightboxImagePayload>;
+        if (custom.detail?.src) {
+          setLightboxImage(custom.detail);
+        }
       };
       const onOlMarkerClick = (event: Event) => {
         const custom = event as CustomEvent<{ lineNumber: number; rect: DOMRect }>;
@@ -1074,6 +1283,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       };
       view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
+      view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
       window.addEventListener('beforeunload', onBeforeUnload);
       window.addEventListener('pagehide', onBeforeUnload);
       if (typeof document !== 'undefined' && document.fonts) {
@@ -1105,10 +1315,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
       return () => {
         cancelAnimationFrame(restoreRaf1);
+        if (scrollSpyRaf !== null) cancelAnimationFrame(scrollSpyRaf);
         if (saveCursorTimer !== null) clearTimeout(saveCursorTimer);
         persistCurrentCursorNow(view, currentDocIdRef.current);
         view.scrollDOM.removeEventListener('scroll', onScroll);
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
+        view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
         window.removeEventListener('beforeunload', onBeforeUnload);
         window.removeEventListener('pagehide', onBeforeUnload);
         if (typeof document !== 'undefined' && document.fonts) {
@@ -1353,6 +1565,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         jumpToLine(line: number, isDocTitle = false) {
           const view = viewRef.current;
           if (!view) return;
+          setScrollSpyLine(null);
           const bodyStart = isDocTitle
             ? computeBodyStartOffset(view.state.doc.toString())
             : undefined;
@@ -1711,6 +1924,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             unknownItems={unknownItems}
             activeUnknownId={activeNoteId}
             activeLine={activeLine}
+            scrollSpyLine={scrollSpyLine}
             inlineMode={canDockInlineOutline}
             onJumpToHeading={onJumpToHeading}
             onJumpToUnknown={onJumpToUnknown}
@@ -1786,6 +2000,47 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             view.contentDOM.focus({ preventScroll: true });
           }}
         />
+        <SlashCommandMenu
+          open={Boolean(slashState) && !contextMenuOpen}
+          anchorRect={slashState?.rect ?? null}
+          query={slashState?.query ?? ''}
+          items={slashItems}
+          selectedIndex={slashSelectedIdx}
+          onSelectIndex={setSlashSelectedIdx}
+          onExecute={executeSlashCommand}
+          onDismiss={() => setSlashState(null)}
+        />
+        <input
+          ref={slashUploadInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && viewRef.current) {
+              void insertUploadedMedia(viewRef.current, file);
+            }
+            e.target.value = '';
+          }}
+        />
+        {lightboxImage ? (
+          <Suspense fallback={null}>
+            <ImageLightbox
+              image={lightboxImage}
+              onClose={() => setLightboxImage(null)}
+              onEditSource={(from) => {
+                const view = viewRef.current;
+                if (!view) return;
+                const safePos = Math.max(0, Math.min(from, view.state.doc.length));
+                view.dispatch({
+                  selection: { anchor: safePos },
+                  scrollIntoView: true,
+                });
+                view.contentDOM.focus({ preventScroll: true });
+              }}
+            />
+          </Suspense>
+        ) : null}
         {/* Hover Between-Lines Right-Edge PPT Slide-Break Flag Indicator */}
         {hoverSlideBreak && !settings.sourceMode && !isMobile ? (
           <div

@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle,
   ListBullets,
   MagnifyingGlass,
   Question,
+  Sparkle,
   Trash,
   X,
 } from '@phosphor-icons/react';
@@ -26,6 +28,49 @@ export interface UnknownBookmarkItem {
 
 export type LeftRailMode = 'outline' | 'unknowns';
 
+export type StudySearchEngineId = 'google' | 'perplexity' | 'metaso' | 'baidu';
+
+const STUDY_SEARCH_ENGINES: ReadonlyArray<{
+  id: StudySearchEngineId;
+  label: string;
+  buildUrl: (q: string) => string;
+}> = [
+  {
+    id: 'google',
+    label: 'Google',
+    buildUrl: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    id: 'perplexity',
+    label: 'Perplexity',
+    buildUrl: (q) => `https://www.perplexity.ai/search?q=${encodeURIComponent(q)}`,
+  },
+  {
+    id: 'metaso',
+    label: '秘塔 AI',
+    buildUrl: (q) => `https://metaso.cn/?q=${encodeURIComponent(q)}`,
+  },
+  {
+    id: 'baidu',
+    label: '百度',
+    buildUrl: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`,
+  },
+];
+
+const STUDY_ENGINE_STORAGE_KEY = 'ohmymarkdown-study-search-engine';
+
+function loadStudySearchEngine(): StudySearchEngineId {
+  try {
+    const raw = window.localStorage.getItem(STUDY_ENGINE_STORAGE_KEY);
+    if (raw === 'google' || raw === 'perplexity' || raw === 'metaso' || raw === 'baidu') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'google';
+}
+
 export interface DocumentOutlineRailProps {
   open: boolean;
   mode?: LeftRailMode;
@@ -33,6 +78,8 @@ export interface DocumentOutlineRailProps {
   unknownItems?: UnknownBookmarkItem[];
   activeUnknownId?: string | null;
   activeLine: number;
+  /** Optional scroll-spy visible top line (takes precedence while user scrolls manually) */
+  scrollSpyLine?: number | null;
   /** When true, floats cleanly inside the left blank margin; when false (narrow screens), renders as a Vaul bottom sheet */
   inlineMode: boolean;
   railWidth?: number;
@@ -55,6 +102,7 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   unknownItems = [],
   activeUnknownId = null,
   activeLine,
+  scrollSpyLine = null,
   inlineMode,
   railWidth = 212,
   onJumpToHeading,
@@ -69,19 +117,25 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   const pick = (zh: string, en: string, ja: string) =>
     isZh ? zh : isJa ? ja : en;
   const activeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [searchEngine, setSearchEngine] = useState<StudySearchEngineId>(() =>
+    typeof window !== 'undefined' ? loadStudySearchEngine() : 'google'
+  );
+  const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
+
+  const effectiveActiveLine = scrollSpyLine ?? activeLine;
 
   const activeOutlineId = useMemo(() => {
     if (outline.length === 0) return null;
     let current: OutlineItem | null = null;
     for (const item of outline) {
-      if (item.line <= activeLine) {
+      if (item.line <= effectiveActiveLine) {
         current = item;
       } else {
         break;
       }
     }
     return current?.id ?? outline[0]?.id ?? null;
-  }, [outline, activeLine]);
+  }, [outline, effectiveActiveLine]);
 
   const minOutlineLevel = useMemo(() => {
     if (outline.length === 0) return 1;
@@ -115,12 +169,40 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
     : pick('收起目录', 'Hide outline', '目次を閉じる');
   const headerCount = isUnknownsMode ? pendingUnknowns.length : outline.length;
 
+  const handleChangeEngine = (next: StudySearchEngineId) => {
+    setSearchEngine(next);
+    try {
+      window.localStorage.setItem(STUDY_ENGINE_STORAGE_KEY, next);
+    } catch {
+      // Ignore
+    }
+  };
+
   const openWebSearch = (e: React.MouseEvent, query: string) => {
     e.stopPropagation();
     const cleaned = query.trim();
     if (!cleaned) return;
-    const url = `https://www.google.com/search?q=${encodeURIComponent(cleaned)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const engine =
+      STUDY_SEARCH_ENGINES.find((item) => item.id === searchEngine) ??
+      STUDY_SEARCH_ENGINES[0];
+    window.open(engine.buildUrl(cleaned), '_blank', 'noopener,noreferrer');
+  };
+
+  const copyAiPrompt = (e: React.MouseEvent, noteId: string, quote: string) => {
+    e.stopPropagation();
+    const cleaned = quote.trim();
+    if (!cleaned) return;
+    const prompt = isZh
+      ? `请用清晰易懂且专业的方式解释以下概念，给出核心原理、常见误区和实际应用场景：「${cleaned}」`
+      : isJa
+        ? `次の概念について、基本原理と実践的な具体例を交えて分かりやすく解説してください：「${cleaned}」`
+        : `Please explain the following concept clearly and concisely, including core principles, common pitfalls, and a practical example: "${cleaned}"`;
+    void navigator.clipboard?.writeText(prompt).then(() => {
+      setCopiedPromptId(noteId);
+      setTimeout(() => {
+        setCopiedPromptId((prev) => (prev === noteId ? null : prev));
+      }, 1500);
+    });
   };
 
   const renderUnknownRow = (item: UnknownBookmarkItem) => {
@@ -191,13 +273,46 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
           <button
             type="button"
             onClick={(e) => openWebSearch(e, item.note.quote)}
-            title={pick('联网搜索此概念', 'Search online', 'Web で検索')}
+            title={pick(
+              `使用 ${STUDY_SEARCH_ENGINES.find((s) => s.id === searchEngine)?.label ?? 'Google'} 搜索`,
+              `Search with ${STUDY_SEARCH_ENGINES.find((s) => s.id === searchEngine)?.label ?? 'Google'}`,
+              'Web で検索'
+            )}
             aria-label={pick('联网搜索', 'Search online', 'Web で検索')}
             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10.5px] hover:bg-[var(--bg-color)] cursor-pointer"
             style={{ color: 'var(--accent-color)' }}
           >
             <MagnifyingGlass size={11} weight="bold" />
             <span>{pick('搜索', 'Search', '検索')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => copyAiPrompt(e, item.note.id, item.note.quote)}
+            title={pick(
+              '复制 AI 深度学习提问 Prompt',
+              'Copy AI learning prompt',
+              'AI 質問プロンプトをコピー'
+            )}
+            aria-label={pick('复制 AI 提问', 'Copy AI prompt', 'AI 質問コピー')}
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10.5px] hover:bg-[var(--bg-color)] cursor-pointer"
+            style={{
+              color:
+                copiedPromptId === item.note.id
+                  ? 'var(--success-color, #059669)'
+                  : '#7c3aed',
+            }}
+          >
+            {copiedPromptId === item.note.id ? (
+              <Check size={11} weight="bold" />
+            ) : (
+              <Sparkle size={11} weight="duotone" />
+            )}
+            <span>
+              {copiedPromptId === item.note.id
+                ? pick('已复制', 'Copied', 'コピー済')
+                : pick('问 AI', 'Ask AI', 'AI')}
+            </span>
           </button>
 
           {onToggleUnknownResolved ? (
@@ -275,10 +390,33 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
         </p>
       </div>
     ) : (
-      <nav
-        aria-label={titleLabel}
-        className="flex-1 overflow-y-auto pr-1 space-y-2 relative"
-      >
+      <div className="flex flex-col flex-1 min-h-0">
+        {/* Compact Search Engine Switcher */}
+        <div className="flex items-center gap-1 px-1.5 pb-2 flex-wrap">
+          {STUDY_SEARCH_ENGINES.map((engine) => {
+            const active = engine.id === searchEngine;
+            return (
+              <button
+                key={engine.id}
+                type="button"
+                onClick={() => handleChangeEngine(engine.id)}
+                className="px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: active
+                    ? 'rgba(139, 92, 246, 0.14)'
+                    : 'transparent',
+                  color: active ? '#7c3aed' : 'var(--muted-text-color)',
+                }}
+              >
+                {engine.label}
+              </button>
+            );
+          })}
+        </div>
+        <nav
+          aria-label={titleLabel}
+          className="flex-1 overflow-y-auto pr-1 space-y-2 relative"
+        >
         {pendingUnknowns.length > 0 ? (
           <div
             className="border-l-[1.5px] ml-1.5 pl-1 space-y-1"
@@ -315,7 +453,8 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
             </div>
           </div>
         ) : null}
-      </nav>
+        </nav>
+      </div>
     );
 
   const headingsBody =

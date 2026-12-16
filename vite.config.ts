@@ -41,7 +41,10 @@ export default defineConfig({
             {
               name: 'codemirror-vendor',
               priority: 35,
-              test: /node_modules\/(@codemirror|@lezer|style-mod|w3c-keyname|crelt)\//,
+              // Keep ONLY core CodeMirror + Markdown parser in initial bundle;
+              // allow @codemirror/language-data's 100+ fenced code block grammars
+              // (@codemirror/lang-*, @codemirror/legacy-modes, @lezer/*) to stay lazy!
+              test: /node_modules\/(@codemirror\/(state|view|commands|language|language-data|lang-markdown|autocomplete|search)|@lezer\/(common|highlight|markdown|lr)|style-mod|w3c-keyname|crelt)\//,
             },
             {
               name: 'katex-vendor',

@@ -54,6 +54,7 @@ export const ACTION_SHORTCUT_SPECS: Partial<Record<EditorActionId, string>> = {
   'edit.undo': 'Mod-z',
   'edit.redo': 'Mod-Shift-z',
   'edit.find': 'Mod-f',
+  'edit.searchWorkspace': 'Mod-Shift-f',
   'edit.replace': 'Mod-Alt-r',
   'edit.selectAll': 'Mod-a',
 
@@ -324,6 +325,7 @@ export function matchTyporaDomShortcut(
   // --- Mod + Shift (⌘⇧ on macOS, Ctrl+Shift on Windows) ---
   if (mod && shift && !alt) {
     if (code === 'KeyP') return 'view.commandPalette';
+    if (code === 'KeyF') return 'edit.searchWorkspace';
     if (code === 'KeyL') return 'view.toggleSidebar';
 
     if (!globalOnly) {
