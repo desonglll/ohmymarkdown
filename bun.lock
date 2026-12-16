@@ -13,6 +13,8 @@
         "@codemirror/search": "^6.5.0",
         "@codemirror/state": "^6.5.0",
         "@codemirror/view": "^6.36.0",
+        "@headless-tree/core": "^1.8.1",
+        "@headless-tree/react": "^1.8.1",
         "@lezer/common": "^1.2.0",
         "@lezer/highlight": "^1.2.0",
         "@lezer/markdown": "^1.4.0",
@@ -173,6 +175,10 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.9", "", { "dependencies": { "@floating-ui/dom": "^1.8.0" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-JDjEFGCpImxDCA7JJKviA0M9+RtmJdj0m/NVU5IMgBK+AmZouAQQ7/+2GLH0GXXY0YMw9oXPB8hKdbPYg5QLYg=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
+
+    "@headless-tree/core": ["@headless-tree/core@1.8.1", "", {}, "sha512-SdHt9wuKpdenb4HT3d07alT3lor/8qStUNnCx1uw9z4ATghfnpC6JkpBeziWWtB7r/d0DC04oVcrVS/aq17h2Q=="],
+
+    "@headless-tree/react": ["@headless-tree/react@1.8.1", "", { "peerDependencies": { "@headless-tree/core": "*", "react": "*", "react-dom": "*" } }, "sha512-ascPdEgb/oDpbPJond1ptBkXQw3BlYtlOR3v+VO2J+YiR+Iqq3evaKJoea7+hFebfjBCoUaCYuKF8z4iA1ONjg=="],
 
     "@iconify/types": ["@iconify/types@2.0.0", "", {}, "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg=="],
 

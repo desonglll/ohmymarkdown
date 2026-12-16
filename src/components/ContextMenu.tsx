@@ -32,6 +32,7 @@ import {
   FileText,
   FolderOpen,
   FolderSimple,
+  FolderSimplePlus,
   Function as FunctionIcon,
   Highlighter,
   Keyboard,
@@ -119,6 +120,7 @@ export interface ContextMenuProps {
   onMoveDocsToFolder?: (docIds: string[], folder: string) => void;
   onClearSelection?: () => void;
   onExportDocMarkdown: (docId: string) => void;
+  onCreateSubfolder?: (parentFolder: string) => void;
   onRenameFolder: (folder: string) => void;
   onDeleteFolder: (folder: string) => void;
   onOpenHistory: () => void;
@@ -195,6 +197,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onMoveDocsToFolder,
   onClearSelection,
   onExportDocMarkdown,
+  onCreateSubfolder,
   onRenameFolder,
   onDeleteFolder,
   onOpenHistory,
@@ -955,6 +958,22 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onSelect: () =>
             runAndClose(() => onCreateDocInFolder(target.folderName)),
         },
+        ...(onCreateSubfolder
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'folder.newSubfolder',
+                label: pickLocale(locale, {
+                  en: 'New Subfolder',
+                  zh: '新建子文件夹',
+                  ja: '新規サブフォルダ',
+                }),
+                icon: <FolderSimplePlus size={15} weight="duotone" />,
+                onSelect: () =>
+                  runAndClose(() => onCreateSubfolder(target.folderName)),
+              },
+            ]
+          : []),
         {
           kind: 'action',
           id: 'folder.rename',
@@ -1056,6 +1075,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     onMoveDocsToFolder,
     onClearSelection,
     onExportDocMarkdown,
+    onCreateSubfolder,
     onRenameFolder,
     onDeleteFolder,
     onOpenHistory,

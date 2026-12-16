@@ -1,10 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  dragAndDropFeature,
+  expandAllFeature,
+  hotkeysCoreFeature,
+  renamingFeature,
+  selectionFeature,
+  syncDataLoaderFeature,
+  type ItemInstance,
+} from '@headless-tree/core';
+import { useTree } from '@headless-tree/react';
+import {
+  ArrowsInSimple,
   CaretDown,
   CaretRight,
   Check,
-  CheckSquare,
-  CopySimple,
   FilePlus,
   FileText,
   FolderOpen,
@@ -12,7 +21,6 @@ import {
   FolderSimplePlus,
   MagnifyingGlass,
   PencilSimple,
-  Plus,
   Tag,
   Trash,
   UploadSimple,
@@ -21,6 +29,19 @@ import {
 import type { MarkdownDocument } from '../types';
 import type { ContextMenuTarget } from './ContextMenu';
 import { useI18n } from '../i18n';
+import {
+  buildWorkspaceFileTree,
+  computeMovedFolderPath,
+  computeRenamedFolderPath,
+  docNodeId,
+  folderNodeId,
+  getAncestorFolderPaths,
+  isSameOrDescendantFolder,
+  joinFolderPath,
+  normalizeFolderPath,
+  TREE_ROOT_ID,
+  type FileTreeNode,
+} from '../utils/fileTreeModel';
 import {
   Drawer,
   DrawerContent,
@@ -32,10 +53,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui';
-
-const DOC_DRAG_MIME = 'application/x-typomark-doc-id';
-const DOC_MULTI_DRAG_MIME = 'application/x-typomark-doc-ids';
-const AUTO_EXPAND_DELAY_MS = 460;
 
 export interface SidebarProps {
   open: boolean;
@@ -67,31 +84,17 @@ export interface SidebarProps {
   onExternalRenameHandled?: () => void;
   externalRenameFolder?: string | null;
   onExternalRenameFolderHandled?: () => void;
+  externalCreateSubfolderParent?: string | null;
+  onExternalCreateSubfolderHandled?: () => void;
 }
 
-function formatRelativeTime(timestamp: number, locale: string): string {
-  const isZh = locale === 'zh-CN';
-  const isJa = locale === 'ja';
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 45) return isZh ? '刚刚' : isJa ? 'たった今' : 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) {
-    return isZh ? `${diffMin} 分钟前` : isJa ? `${diffMin}分前` : `${diffMin}m ago`;
-  }
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) {
-    return isZh ? `${diffHours} 小时前` : isJa ? `${diffHours}時間前` : `${diffHours}h ago`;
-  }
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays === 1) return isZh ? '昨天' : isJa ? '昨日' : 'Yesterday';
-  if (diffDays < 7) {
-    return isZh ? `${diffDays} 天前` : isJa ? `${diffDays}日前` : `${diffDays}d ago`;
-  }
-  return new Date(timestamp).toLocaleDateString(locale, {
-    month: 'short',
-    day: 'numeric',
-  });
+interface InlineFolderCreateState {
+  /** Parent folder path, or "" for workspace root */
+  parentPath: string;
+  draft: string;
 }
+
+const INDENT_STEP_PX = 14;
 
 export const Sidebar: React.FC<SidebarProps> = ({
   open,
@@ -109,7 +112,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDeleteFolder,
   onImportDocs,
   onRenameDoc,
-  onDuplicateDoc,
   onDeleteDoc,
   onDeleteDocs,
   onMoveDocToFolder,
@@ -120,496 +122,585 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onExternalRenameHandled,
   externalRenameFolder,
   onExternalRenameFolderHandled,
+  externalCreateSubfolderParent,
+  onExternalCreateSubfolderHandled,
 }) => {
   const { locale, t } = useI18n();
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
-  const [creatingFolder, setCreatingFolder] = useState(false);
-  const [newFolderDraft, setNewFolderDraft] = useState('');
-  const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
-  const [folderRenameDraft, setFolderRenameDraft] = useState('');
-  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
-  const [isDragging, setIsDragging] = useState(false);
-
-  // Multi-select & drag-and-drop file movement state
-  const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(() => new Set());
-  const [selectionMode, setSelectionMode] = useState(false);
-  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(null);
-  const [draggingDocIds, setDraggingDocIds] = useState<string[]>([]);
-  const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
-  const autoExpandRef = useRef<{
-    folder: string;
-    timer: ReturnType<typeof setTimeout>;
-  } | null>(null);
-
-  const renameInputRef = useRef<HTMLInputElement>(null);
-
   const isZh = locale === 'zh-CN';
   const isJa = locale === 'ja';
-  const pick = (zh: string, en: string, ja: string) =>
-    isZh ? zh : isJa ? ja : en;
-
-  const dropHereLabel = pick('松开移入', 'Drop to move here', 'ここに移動');
-
-  const emptyFolderLabel = pick(
-    '空文件夹 · 可拖入文档',
-    'Empty folder',
-    '空のフォルダ'
+  const pick = useCallback(
+    (zh: string, en: string, ja: string) => (isZh ? zh : isJa ? ja : en),
+    [isZh, isJa]
   );
 
-  const clearSelection = useCallback(() => {
-    setSelectedDocIds((prev) => (prev.size > 0 ? new Set() : prev));
-    setSelectionMode(false);
-  }, []);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [inlineCreate, setInlineCreate] = useState<InlineFolderCreateState | null>(null);
+  const [batchMoveTarget, setBatchMoveTarget] = useState('');
+  const [rootDropActive, setRootDropActive] = useState(false);
 
-  const clearAutoExpandTimer = useCallback(() => {
-    if (autoExpandRef.current) {
-      clearTimeout(autoExpandRef.current.timer);
-      autoExpandRef.current = null;
-    }
-  }, []);
-
-  const clearDragState = useCallback(() => {
-    clearAutoExpandTimer();
-    setDraggingDocIds([]);
-    setDragOverFolder(null);
-  }, [clearAutoExpandTimer]);
-
-  useEffect(() => {
-    return () => clearAutoExpandTimer();
-  }, [clearAutoExpandTimer]);
-
-  // Prune deleted / missing documents from selection
-  useEffect(() => {
-    const validIds = new Set(documents.map((d) => d.id));
-    setSelectedDocIds((prev) => {
-      if (prev.size === 0) return prev;
-      let changed = false;
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (validIds.has(id)) next.add(id);
-        else changed = true;
-      }
-      return changed ? next : prev;
-    });
-  }, [documents]);
-
-  // Allow external actions (e.g., ContextMenu "Clear Selection") to reset selection
-  useEffect(() => {
-    if (clearSelectionSeq && clearSelectionSeq > 0) {
-      clearSelection();
-    }
-  }, [clearSelectionSeq, clearSelection]);
-
-  // Escape clears file multi-selection when focus is not inside editor/inputs
-  useEffect(() => {
-    if (selectedDocIds.size === 0 && !selectionMode) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || renamingId || renamingFolder || creatingFolder) return;
-      const active = document.activeElement;
-      if (
-        active instanceof HTMLElement &&
-        (active.closest('.cm-editor') ||
-          active.tagName === 'INPUT' ||
-          active.tagName === 'TEXTAREA')
-      ) {
-        return;
-      }
-      clearSelection();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedDocIds.size, selectionMode, renamingId, renamingFolder, creatingFolder, clearSelection]);
-
-  // Allow global context menu to trigger inline document rename seamlessly
-  useEffect(() => {
-    if (!externalRenameDocId) return;
-    const targetDoc = documents.find((d) => d.id === externalRenameDocId);
-    if (targetDoc) {
-      setCollapsedFolders((prev) =>
-        prev[targetDoc.folder] ? { ...prev, [targetDoc.folder]: false } : prev
-      );
-      setRenameDraft(targetDoc.title);
-      setRenamingId(targetDoc.id);
-    }
-    onExternalRenameHandled?.();
-  }, [externalRenameDocId, documents, onExternalRenameHandled]);
-
-  // Allow global context menu to trigger inline folder rename seamlessly
-  useEffect(() => {
-    if (!externalRenameFolder) return;
-    setFolderRenameDraft(externalRenameFolder);
-    setRenamingFolder(externalRenameFolder);
-    onExternalRenameFolderHandled?.();
-  }, [externalRenameFolder, onExternalRenameFolderHandled]);
-
-  useEffect(() => {
-    if (renamingId && renameInputRef.current) {
-      renameInputRef.current.focus();
-      renameInputRef.current.select();
-    }
-  }, [renamingId]);
-
-  useEffect(() => {
-    if (!isDragging) return;
-    const handleMouseMove = (event: MouseEvent) => {
-      const clamped = Math.min(460, Math.max(180, event.clientX));
-      onResizeWidth(clamped);
-    };
-    const handleMouseUp = () => {
-      setIsDragging(false);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-  }, [isDragging, onResizeWidth]);
-
-  const tagCounts = useMemo(() => {
-    const map = new Map<string, { tag: string; count: number }>();
-    for (const doc of documents) {
-      for (const raw of doc.tags ?? []) {
-        const key = raw.toLowerCase();
-        const prev = map.get(key);
-        if (prev) prev.count += 1;
-        else map.set(key, { tag: raw, count: 1 });
-      }
-    }
-    return Array.from(map.values()).sort(
-      (a, b) => b.count - a.count || a.tag.localeCompare(b.tag)
-    );
-  }, [documents]);
-
-  const groupedDocs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = documents.filter((doc) => {
-      if (
-        activeTagFilter &&
-        !(doc.tags ?? []).some((tg) => tg.toLowerCase() === activeTagFilter.toLowerCase())
-      ) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        doc.title.toLowerCase().includes(q) ||
-        doc.folder.toLowerCase().includes(q) ||
-        (doc.tags ?? []).some((tg) => tg.toLowerCase().includes(q))
-      );
-    });
-
-    const groups = new Map<string, MarkdownDocument[]>();
-    // Include explicitly created empty folders when not filtering by search/tag
-    if (!q && !activeTagFilter) {
-      for (const folder of folders) {
-        const clean = folder.trim();
-        if (clean && !groups.has(clean)) {
-          groups.set(clean, []);
-        }
-      }
-    }
-
-    for (const doc of filtered) {
-      const folderName = doc.folder || 'Notes';
-      const existing = groups.get(folderName);
-      if (existing) {
-        existing.push(doc);
-      } else {
-        groups.set(folderName, [doc]);
-      }
-    }
-
-    return Array.from(groups.entries()).sort(([a], [b]) => {
-      if (a === 'Guides') return -1;
-      if (b === 'Guides') return 1;
-      return a.localeCompare(b);
-    });
-  }, [documents, folders, searchQuery, activeTagFilter]);
-
-  const visibleDocIds = useMemo(() => {
-    const ids: string[] = [];
-    for (const [folder, docs] of groupedDocs) {
-      if (collapsedFolders[folder]) continue;
-      for (const d of docs) ids.push(d.id);
-    }
-    return ids;
-  }, [groupedDocs, collapsedFolders]);
-
-  const allFilteredDocIds = useMemo(
-    () => groupedDocs.flatMap(([, docs]) => docs.map((d) => d.id)),
-    [groupedDocs]
-  );
-
-  const allTargetFolders = useMemo(() => {
-    const set = new Set<string>(['Notes']);
+  // Controlled @headless-tree state
+  const [expandedItems, setExpandedItems] = useState<string[]>(() => {
+    const initial = new Set<string>();
     for (const f of folders) {
-      const clean = f.trim();
-      if (clean) set.add(clean);
+      const top = getAncestorFolderPaths(f)[0];
+      if (top) initial.add(folderNodeId(top));
     }
     for (const d of documents) {
-      if (d.folder?.trim()) set.add(d.folder.trim());
+      for (const anc of getAncestorFolderPaths(d.folder)) {
+        initial.add(folderNodeId(anc));
+      }
     }
-    return Array.from(set).sort((a, b) => {
-      if (a === 'Guides') return -1;
-      if (b === 'Guides') return 1;
-      return a.localeCompare(b);
-    });
-  }, [folders, documents]);
+    return Array.from(initial);
+  });
+  const [selectedItems, setSelectedItems] = useState<string[]>(() =>
+    activeDocId ? [docNodeId(activeDocId)] : []
+  );
+  const [focusedItem, setFocusedItem] = useState<string | null>(() =>
+    activeDocId ? docNodeId(activeDocId) : null
+  );
 
-  const draggingDocIdSet = useMemo(() => new Set(draggingDocIds), [draggingDocIds]);
+  const resizingRef = useRef(false);
+  const inlineCreateInputRef = useRef<HTMLInputElement | null>(null);
+  const hasInitializedExpandedRef = useRef(false);
 
-  const draggingDocs = useMemo(() => {
-    if (draggingDocIds.length === 0) return [];
-    return documents.filter((d) => draggingDocIdSet.has(d.id));
-  }, [draggingDocIds.length, draggingDocIdSet, documents]);
+  // Collect all tags across workspace for quick tag filter pills
+  const allTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const doc of documents) {
+      for (const tag of doc.tags ?? []) {
+        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([tag, count]) => ({ tag, count }));
+  }, [documents]);
 
-  const hasMultiSelection = selectedDocIds.size > 0;
-  const showSelectionCheckboxes = hasMultiSelection || selectionMode;
+  // Build canonical nested tree model
+  const treeModel = useMemo(
+    () =>
+      buildWorkspaceFileTree(documents, folders, {
+        searchQuery,
+        activeTag,
+      }),
+    [documents, folders, searchQuery, activeTag]
+  );
 
-  if (!open && !isMobile) {
-    return null;
-  }
+  const treeModelRef = useRef(treeModel);
+  treeModelRef.current = treeModel;
 
-  const applyRangeSelect = (targetId: string, additive: boolean) => {
-    const orderedIds = visibleDocIds.includes(targetId)
-      ? visibleDocIds
-      : allFilteredDocIds;
-    const anchor = selectionAnchorId ?? (orderedIds.includes(activeDocId) ? activeDocId : targetId);
-    const startIdx = orderedIds.indexOf(anchor);
-    const endIdx = orderedIds.indexOf(targetId);
-    if (startIdx === -1 || endIdx === -1) {
-      setSelectedDocIds((prev) => {
-        const next = additive ? new Set(prev) : new Set<string>();
-        next.add(targetId);
-        return next;
+  // Keep latest callbacks in ref so @headless-tree handlers never hold stale closures
+  const callbacksRef = useRef({
+    onSelectDoc,
+    onCreateDoc,
+    onCreateFolder,
+    onRenameDoc,
+    onRenameFolder,
+    onDeleteDoc,
+    onDeleteDocs,
+    onDeleteFolder,
+    onMoveDocToFolder,
+    onMoveDocsToFolder,
+    onClose,
+    isMobile,
+  });
+  callbacksRef.current = {
+    onSelectDoc,
+    onCreateDoc,
+    onCreateFolder,
+    onRenameDoc,
+    onRenameFolder,
+    onDeleteDoc,
+    onDeleteDocs,
+    onDeleteFolder,
+    onMoveDocToFolder,
+    onMoveDocsToFolder,
+    onClose,
+    isMobile,
+  };
+
+  // Auto-expand top-level folders once when workspace first hydrates
+  useEffect(() => {
+    if (hasInitializedExpandedRef.current) return;
+    if (treeModel.allFolderPaths.length === 0) return;
+    hasInitializedExpandedRef.current = true;
+    const toExpand = new Set<string>(expandedItems);
+    for (const fp of treeModel.allFolderPaths) {
+      const top = getAncestorFolderPaths(fp)[0];
+      if (top) toExpand.add(folderNodeId(top));
+    }
+    setExpandedItems(Array.from(toExpand));
+  }, [treeModel.allFolderPaths]);
+
+  // Auto-reveal active document's ancestor folders (VSCode Auto-Reveal behavior)
+  useEffect(() => {
+    if (!activeDocId) return;
+    const activeDoc = documents.find((d) => d.id === activeDocId);
+    if (!activeDoc) return;
+    const ancestors = getAncestorFolderPaths(activeDoc.folder).map(folderNodeId);
+    if (ancestors.length > 0) {
+      setExpandedItems((prev) => {
+        const missing = ancestors.filter((id) => !prev.includes(id));
+        return missing.length > 0 ? [...prev, ...missing] : prev;
       });
-      setSelectionAnchorId(targetId);
-      return;
     }
-    const lo = Math.min(startIdx, endIdx);
-    const hi = Math.max(startIdx, endIdx);
-    const rangeSlice = orderedIds.slice(lo, hi + 1);
-    setSelectedDocIds((prev) => {
-      const next = additive ? new Set(prev) : new Set<string>();
-      for (const id of rangeSlice) next.add(id);
-      return next;
-    });
-    if (!selectionAnchorId) {
-      setSelectionAnchorId(anchor);
-    }
-  };
+  }, [activeDocId, documents]);
 
-  const toggleDocSelection = (
-    docId: string,
-    opts?: { shiftKey?: boolean; seedActive?: boolean }
-  ) => {
-    if (opts?.shiftKey) {
-      applyRangeSelect(docId, true);
+  // Effective expanded list merges auto-expanded filter ancestors when searching/filtering
+  const effectiveExpandedItems = useMemo(() => {
+    if (treeModel.filterExpandedIds.length === 0) return expandedItems;
+    const merged = new Set(expandedItems);
+    for (const id of treeModel.filterExpandedIds) {
+      merged.add(id);
+    }
+    return Array.from(merged);
+  }, [expandedItems, treeModel.filterExpandedIds]);
+
+  const resolveDropTargetFolder = useCallback((targetItem: ItemInstance<FileTreeNode>): string => {
+    const data = targetItem.getItemData();
+    if (!data || data.kind === 'root') return '';
+    return data.folderPath;
+  }, []);
+
+  // Official @headless-tree/react VSCode Explorer engine
+  const tree = useTree<FileTreeNode>({
+    rootItemId: TREE_ROOT_ID,
+    indent: INDENT_STEP_PX,
+    canReorder: false,
+    openOnDropDelay: 450,
+    draggedItemOverwritesSelection: true,
+    state: {
+      expandedItems: effectiveExpandedItems,
+      selectedItems,
+      focusedItem,
+    },
+    setExpandedItems,
+    setSelectedItems,
+    setFocusedItem,
+    getItemName: (item) => item.getItemData()?.name ?? '',
+    isItemFolder: (item) => {
+      const data = item.getItemData();
+      return data?.kind === 'root' || data?.kind === 'folder';
+    },
+    dataLoader: {
+      getItem: (itemId) =>
+        treeModelRef.current.nodes[itemId] ?? {
+          id: TREE_ROOT_ID,
+          kind: 'root',
+          name: 'Workspace',
+          children: [],
+        },
+      getChildren: (itemId) => {
+        const node = treeModelRef.current.nodes[itemId];
+        if (!node || node.kind === 'doc') return [];
+        return node.children;
+      },
+    },
+    canRename: (item) => {
+      const data = item.getItemData();
+      return data?.kind === 'doc' || data?.kind === 'folder';
+    },
+    onRename: (item, value) => {
+      const data = item.getItemData();
+      const trimmed = value.trim();
+      if (!data || !trimmed) return;
+      if (data.kind === 'doc') {
+        const nextTitle = trimmed.endsWith('.md') ? trimmed : `${trimmed}.md`;
+        if (nextTitle !== data.doc.title) {
+          callbacksRef.current.onRenameDoc(data.docId, nextTitle);
+        }
+      } else if (data.kind === 'folder') {
+        const nextPath = computeRenamedFolderPath(data.folderPath, trimmed);
+        if (nextPath && nextPath !== data.folderPath) {
+          callbacksRef.current.onRenameFolder?.(data.folderPath, nextPath);
+          setExpandedItems((prev) =>
+            prev.map((id) => {
+              if (id === folderNodeId(data.folderPath)) return folderNodeId(nextPath);
+              const prefix = `${folderNodeId(data.folderPath)}/`;
+              if (id.startsWith(prefix)) {
+                return `${folderNodeId(nextPath)}/${id.slice(prefix.length)}`;
+              }
+              return id;
+            })
+          );
+        }
+      }
+    },
+    onPrimaryAction: (item) => {
+      const data = item.getItemData();
+      if (!data) return;
+      if (data.kind === 'doc') {
+        callbacksRef.current.onSelectDoc(data.docId);
+        if (callbacksRef.current.isMobile) {
+          callbacksRef.current.onClose?.();
+        }
+      } else if (data.kind === 'folder') {
+        if (item.isExpanded()) item.collapse();
+        else item.expand();
+      }
+    },
+    canDrag: (items) =>
+      items.length > 0 && items.every((item) => item.getId() !== TREE_ROOT_ID),
+    canDrop: (items, target) => {
+      if (items.length === 0) return false;
+      const targetFolder = resolveDropTargetFolder(target.item);
+      let hasValidMove = false;
+      for (const item of items) {
+        const data = item.getItemData();
+        if (!data || data.kind === 'root') return false;
+        if (data.kind === 'folder') {
+          if (targetFolder && isSameOrDescendantFolder(targetFolder, data.folderPath)) {
+            return false;
+          }
+          if (computeMovedFolderPath(data.folderPath, targetFolder)) {
+            hasValidMove = true;
+          }
+        } else if (data.kind === 'doc') {
+          if (normalizeFolderPath(data.folderPath) !== targetFolder) {
+            hasValidMove = true;
+          }
+        }
+      }
+      return hasValidMove;
+    },
+    onDrop: (items, target) => {
+      const targetFolder = resolveDropTargetFolder(target.item);
+      const docIds: string[] = [];
+      const folderPaths: string[] = [];
+
+      for (const item of items) {
+        const data = item.getItemData();
+        if (!data) continue;
+        if (data.kind === 'doc') {
+          if (normalizeFolderPath(data.folderPath) !== targetFolder) {
+            docIds.push(data.docId);
+          }
+        } else if (data.kind === 'folder') {
+          folderPaths.push(data.folderPath);
+        }
+      }
+
+      // Move documents
+      if (docIds.length === 1) {
+        callbacksRef.current.onMoveDocToFolder?.(docIds[0], targetFolder);
+      } else if (docIds.length > 1) {
+        if (callbacksRef.current.onMoveDocsToFolder) {
+          callbacksRef.current.onMoveDocsToFolder(docIds, targetFolder);
+        } else {
+          for (const id of docIds) {
+            callbacksRef.current.onMoveDocToFolder?.(id, targetFolder);
+          }
+        }
+      }
+
+      // Move folders (skip nested child folders whose ancestor is already being moved)
+      const topFolders = folderPaths.filter(
+        (fp) =>
+          !folderPaths.some(
+            (other) => other !== fp && isSameOrDescendantFolder(fp, other)
+          )
+      );
+      for (const srcPath of topFolders) {
+        const nextPath = computeMovedFolderPath(srcPath, targetFolder);
+        if (nextPath) {
+          callbacksRef.current.onRenameFolder?.(srcPath, nextPath);
+        }
+      }
+
+      if (targetFolder) {
+        const targetId = folderNodeId(targetFolder);
+        setExpandedItems((prev) =>
+          prev.includes(targetId) ? prev : [...prev, targetId]
+        );
+      }
+    },
+    hotkeys: {
+      customDeleteSelected: {
+        hotkey: 'Delete',
+        handler: (_e, treeInstance) => {
+          const sel = treeInstance.getSelectedItems();
+          const selectedDocIds = sel
+            .map((i) => i.getItemData())
+            .filter((d): d is Extract<FileTreeNode, { kind: 'doc' }> => d?.kind === 'doc')
+            .map((d) => d.docId);
+          if (selectedDocIds.length > 1) {
+            if (
+              window.confirm(
+                pick(
+                  `确定删除选中的 ${selectedDocIds.length} 篇文档吗？（可在回收站恢复）`,
+                  `Delete ${selectedDocIds.length} selected documents?`,
+                  `選択した ${selectedDocIds.length} 件のドキュメントを削除しますか？`
+                )
+              )
+            ) {
+              callbacksRef.current.onDeleteDocs?.(selectedDocIds);
+              setSelectedItems([]);
+            }
+            return;
+          }
+          if (selectedDocIds.length === 1) {
+            callbacksRef.current.onDeleteDoc(selectedDocIds[0]);
+          }
+        },
+      },
+    },
+    features: [
+      syncDataLoaderFeature,
+      selectionFeature,
+      hotkeysCoreFeature,
+      dragAndDropFeature,
+      renamingFeature,
+      expandAllFeature,
+    ],
+  });
+
+  // Rebuild @headless-tree structure whenever workspace docs/folders/filters change
+  useEffect(() => {
+    tree.rebuildTree();
+  }, [tree, treeModel]);
+
+  // Clear multi-selection when requested by parent (e.g. after batch delete/move via context menu)
+  useEffect(() => {
+    if (clearSelectionSeq === undefined || clearSelectionSeq === 0) return;
+    setSelectedItems(activeDocId ? [docNodeId(activeDocId)] : []);
+  }, [clearSelectionSeq, activeDocId]);
+
+  // External rename triggers from ContextMenu
+  useEffect(() => {
+    if (!externalRenameDocId) return;
+    const id = docNodeId(externalRenameDocId);
+    const item = tree.getItemInstance(id);
+    if (item && treeModelRef.current.nodes[id]) {
+      item.startRenaming();
+    }
+    onExternalRenameHandled?.();
+  }, [externalRenameDocId, onExternalRenameHandled, tree]);
+
+  useEffect(() => {
+    if (!externalRenameFolder) return;
+    const id = folderNodeId(normalizeFolderPath(externalRenameFolder));
+    const item = tree.getItemInstance(id);
+    if (item && treeModelRef.current.nodes[id]) {
+      item.startRenaming();
+    }
+    onExternalRenameFolderHandled?.();
+  }, [externalRenameFolder, onExternalRenameFolderHandled, tree]);
+
+  // External "New Subfolder" trigger from ContextMenu
+  const startInlineSubfolder = useCallback((parentPath: string) => {
+    const cleanParent = normalizeFolderPath(parentPath);
+    if (cleanParent) {
+      const ancestors = getAncestorFolderPaths(cleanParent).map(folderNodeId);
+      setExpandedItems((prev) => {
+        const next = new Set(prev);
+        for (const a of ancestors) next.add(a);
+        return Array.from(next);
+      });
+    }
+    setInlineCreate({ parentPath: cleanParent, draft: '' });
+  }, []);
+
+  useEffect(() => {
+    if (externalCreateSubfolderParent === null || externalCreateSubfolderParent === undefined) {
       return;
     }
-    setSelectedDocIds((prev) => {
+    startInlineSubfolder(externalCreateSubfolderParent);
+    onExternalCreateSubfolderHandled?.();
+  }, [
+    externalCreateSubfolderParent,
+    onExternalCreateSubfolderHandled,
+    startInlineSubfolder,
+  ]);
+
+  useEffect(() => {
+    if (inlineCreate) {
+      setTimeout(() => inlineCreateInputRef.current?.focus(), 0);
+    }
+  }, [inlineCreate?.parentPath]);
+
+  const commitInlineFolderCreate = useCallback(() => {
+    if (!inlineCreate) return;
+    const fullPath = joinFolderPath(inlineCreate.parentPath, inlineCreate.draft);
+    setInlineCreate(null);
+    if (!fullPath) return;
+    onCreateFolder?.(fullPath);
+    const ancestors = getAncestorFolderPaths(fullPath).map(folderNodeId);
+    setExpandedItems((prev) => {
       const next = new Set(prev);
-      if (
-        opts?.seedActive &&
-        prev.size === 0 &&
-        activeDocId &&
-        activeDocId !== docId &&
-        visibleDocIds.includes(activeDocId)
-      ) {
-        next.add(activeDocId);
-      }
-      if (next.has(docId)) {
-        next.delete(docId);
-      } else {
-        next.add(docId);
-      }
-      return next;
+      for (const a of ancestors) next.add(a);
+      return Array.from(next);
     });
-    setSelectionAnchorId(docId);
-  };
+  }, [inlineCreate, onCreateFolder]);
 
-  const handleBatchMove = (ids: string[], folder: string) => {
-    const validSet = new Set(documents.map((d) => d.id));
-    const uniqueIds = Array.from(new Set(ids)).filter((id) => validSet.has(id));
-    const movableIds = uniqueIds.filter((id) => {
-      const d = documents.find((item) => item.id === id);
-      return !d || d.folder !== folder;
-    });
-    if (movableIds.length === 0) return;
+  // Resolve target folder for top-toolbar "New File" / "New Folder" buttons (exact VSCode behavior!)
+  const resolveFocusedFolderPath = useCallback((): string => {
+    const candidateId = focusedItem ?? selectedItems[0] ?? (activeDocId ? docNodeId(activeDocId) : null);
+    if (candidateId) {
+      const node = treeModelRef.current.nodes[candidateId];
+      if (node && node.kind === 'folder') return node.folderPath;
+      if (node && node.kind === 'doc') return node.folderPath;
+    }
+    return '';
+  }, [activeDocId, focusedItem, selectedItems]);
 
+  // Selected document IDs for multi-select batch bar
+  const selectedDocIds = useMemo(() => {
+    const out: string[] = [];
+    for (const id of selectedItems) {
+      const node = treeModel.nodes[id];
+      if (node && node.kind === 'doc') out.push(node.docId);
+    }
+    return out;
+  }, [selectedItems, treeModel.nodes]);
+
+  const isMultiSelectingDocs = selectedDocIds.length >= 2;
+
+  const handleBatchMove = (targetFolder: string) => {
+    if (selectedDocIds.length === 0) return;
     if (onMoveDocsToFolder) {
-      onMoveDocsToFolder(movableIds, folder);
-    } else if (onMoveDocToFolder) {
-      for (const id of movableIds) {
-        onMoveDocToFolder(id, folder);
+      onMoveDocsToFolder(selectedDocIds, targetFolder);
+    } else {
+      for (const id of selectedDocIds) {
+        onMoveDocToFolder?.(id, targetFolder);
       }
     }
-    setCollapsedFolders((prev) =>
-      prev[folder] ? { ...prev, [folder]: false } : prev
-    );
-    clearSelection();
+    setBatchMoveTarget('');
+    setSelectedItems(activeDocId ? [docNodeId(activeDocId)] : []);
   };
 
-  const handleBatchDelete = (ids: string[]) => {
-    const validSet = new Set(documents.map((d) => d.id));
-    const uniqueIds = Array.from(new Set(ids)).filter((id) => validSet.has(id));
-    if (uniqueIds.length === 0) return;
-
+  const handleBatchDelete = () => {
+    if (selectedDocIds.length === 0) return;
+    if (
+      !window.confirm(
+        pick(
+          `确定将选中的 ${selectedDocIds.length} 篇文档移至回收站吗？`,
+          `Move ${selectedDocIds.length} selected documents to Trash?`,
+          `選択した ${selectedDocIds.length} 件のドキュメントをゴミ箱へ移動しますか？`
+        )
+      )
+    ) {
+      return;
+    }
     if (onDeleteDocs) {
-      onDeleteDocs(uniqueIds);
+      onDeleteDocs(selectedDocIds);
     } else {
-      for (const id of uniqueIds) {
+      for (const id of selectedDocIds) {
         onDeleteDoc(id);
       }
     }
-    clearSelection();
+    setSelectedItems([]);
   };
 
-  const toggleFolder = (folder: string) => {
-    setCollapsedFolders((prev) => ({
-      ...prev,
-      [folder]: !prev[folder],
-    }));
-  };
-
-  const commitRename = (id: string) => {
-    if (renameDraft.trim()) {
-      onRenameDoc(id, renameDraft.trim());
-    }
-    setRenamingId(null);
-  };
-
-  const isDocDragEvent = (e: React.DragEvent): boolean => {
-    if (draggingDocIds.length > 0) return true;
-    const types = Array.from(e.dataTransfer?.types ?? []);
-    return types.includes(DOC_MULTI_DRAG_MIME) || types.includes(DOC_DRAG_MIME);
-  };
-
-  const handleFolderDragOver = (e: React.DragEvent, folder: string) => {
-    if (!isDocDragEvent(e)) return;
+  // Drag-resize sidebar width handle (desktop only)
+  const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = 'move';
-
-    const hasMovableDoc =
-      draggingDocs.length === 0 || draggingDocs.some((d) => d.folder !== folder);
-    if (hasMovableDoc && dragOverFolder !== folder) {
-      setDragOverFolder(folder);
-    } else if (!hasMovableDoc && dragOverFolder === folder) {
-      setDragOverFolder(null);
-    }
-
-    // Auto-expand collapsed folder after hovering >450ms while dragging
-    if (collapsedFolders[folder]) {
-      if (autoExpandRef.current?.folder !== folder) {
-        clearAutoExpandTimer();
-        autoExpandRef.current = {
-          folder,
-          timer: setTimeout(() => {
-            setCollapsedFolders((prev) => ({
-              ...prev,
-              [folder]: false,
-            }));
-            autoExpandRef.current = null;
-          }, AUTO_EXPAND_DELAY_MS),
-        };
-      }
-    } else if (autoExpandRef.current?.folder === folder) {
-      clearAutoExpandTimer();
-    }
+    resizingRef.current = true;
+    const onMove = (ev: MouseEvent) => {
+      if (!resizingRef.current) return;
+      onResizeWidth(Math.min(460, Math.max(196, ev.clientX)));
+    };
+    const onUp = () => {
+      resizingRef.current = false;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   };
 
-  const handleFolderDragLeave = (e: React.DragEvent, folder: string) => {
-    if (!isDocDragEvent(e)) return;
-    const related = e.relatedTarget as Node | null;
-    if (related && e.currentTarget.contains(related)) {
-      return;
-    }
-    if (dragOverFolder === folder) {
-      setDragOverFolder(null);
-    }
-    if (autoExpandRef.current?.folder === folder) {
-      clearAutoExpandTimer();
-    }
-  };
-
-  const handleFolderDrop = (e: React.DragEvent, folder: string) => {
-    if (!isDocDragEvent(e)) return;
+  // Root-zone drop handler so users can drag nested folders or files back to workspace root
+  const handleRootZoneDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    e.stopPropagation();
-
-    let droppedIds: string[] = [];
-    const multiRaw = e.dataTransfer.getData(DOC_MULTI_DRAG_MIME);
-    if (multiRaw) {
-      try {
-        const parsed = JSON.parse(multiRaw);
-        if (Array.isArray(parsed)) {
-          droppedIds = parsed.filter((v): v is string => typeof v === 'string' && v.length > 0);
-        }
-      } catch {
-        // Fallback below
-      }
+    setRootDropActive(false);
+    const dragged = tree.getState().dnd?.draggedItems ?? [];
+    if (dragged.length === 0) return;
+    const docIds: string[] = [];
+    const folderPaths: string[] = [];
+    for (const item of dragged) {
+      const data = item.getItemData();
+      if (!data) continue;
+      if (data.kind === 'doc' && data.folderPath !== '') docIds.push(data.docId);
+      if (data.kind === 'folder' && data.parentPath !== '') folderPaths.push(data.folderPath);
     }
-    if (droppedIds.length === 0 && draggingDocIds.length > 0) {
-      droppedIds = [...draggingDocIds];
+    if (docIds.length === 1) onMoveDocToFolder?.(docIds[0], '');
+    else if (docIds.length > 1) onMoveDocsToFolder?.(docIds, '');
+    for (const src of folderPaths) {
+      const next = computeMovedFolderPath(src, '');
+      if (next) onRenameFolder?.(src, next);
     }
-    if (droppedIds.length === 0) {
-      const single =
-        e.dataTransfer.getData(DOC_DRAG_MIME) ||
-        e.dataTransfer.getData('text/plain');
-      if (single) droppedIds = [single];
-    }
-
-    clearDragState();
-
-    if (droppedIds.length === 0) return;
-    handleBatchMove(droppedIds, folder);
   };
 
-  const asideNode = (
-    <aside
-      className={
-        isMobile
-          ? 'typomark-sidebar w-full h-full flex flex-col relative select-none'
-          : 'typomark-sidebar shrink-0 h-full flex flex-col border-r relative select-none'
-      }
+  const renderInlineFolderInput = (parentPath: string, depth: number) => (
+    <div
+      key={`inline-create-${parentPath || '__root__'}`}
+      className="flex items-center gap-1.5 pr-2 py-0.5"
       style={{
-        width: isMobile ? undefined : `${width}px`,
-        backgroundColor: 'var(--side-bar-bg-color)',
-        borderColor: 'var(--border-color)',
-        color: 'var(--text-color)',
+        height: isMobile ? '36px' : '26px',
+        paddingLeft: `${10 + depth * INDENT_STEP_PX}px`,
       }}
-      aria-label={pick('工作区侧边栏', 'Workspace sidebar', 'ワークスペースサイドバー')}
     >
-      {/* Dedicated Workspace Files Header (Outline now lives inside the document canvas!) */}
+      <FolderSimple
+        size={14}
+        weight="duotone"
+        className="shrink-0"
+        style={{ color: 'var(--accent-color)' }}
+      />
+      <input
+        ref={inlineCreateInputRef}
+        type="text"
+        value={inlineCreate?.draft ?? ''}
+        onChange={(e) =>
+          setInlineCreate((prev) => (prev ? { ...prev, draft: e.target.value } : null))
+        }
+        onBlur={commitInlineFolderCreate}
+        onKeyDown={(e) => {
+          if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitInlineFolderCreate();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setInlineCreate(null);
+          }
+        }}
+        placeholder={
+          parentPath
+            ? pick('子文件夹名称（支持 a/b）…', 'Subfolder name…', 'サブフォルダ名…')
+            : pick('文件夹名称（支持 a/b）…', 'Folder name…', 'フォルダ名…')
+        }
+        className="flex-1 min-w-0 h-[22px] px-1.5 text-[16px] md:text-[12px] rounded border outline-none"
+        style={{
+          backgroundColor: 'var(--bg-color)',
+          borderColor: 'var(--accent-color)',
+          color: 'var(--text-color)',
+        }}
+        aria-label={pick('新建文件夹名称', 'New folder name', '新規フォルダ名')}
+      />
+    </div>
+  );
+
+  const visibleItems = tree.getItems();
+  const isDragging = Boolean(tree.getState().dnd?.draggedItems?.length);
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full min-h-0">
+      {/* =================================================================== */}
+      {/* VSCode-Standard Explorer Header + 4 Uniform Action Icon Buttons     */}
+      {/* =================================================================== */}
       <div
-        className="flex items-center justify-between border-b shrink-0 px-3 py-2"
+        className="h-[36px] px-2.5 flex items-center justify-between gap-1 border-b shrink-0"
         style={{ borderColor: 'var(--subtle-border-color)' }}
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          <FolderSimple
-            size={15}
-            weight="duotone"
-            style={{ color: 'var(--accent-color)' }}
-            className="shrink-0"
-          />
           <span
-            className="text-[12.5px] font-semibold truncate"
-            style={{ color: 'var(--heading-color)' }}
+            className="text-[11px] font-semibold uppercase tracking-[0.06em] truncate"
+            style={{ color: 'var(--muted-text-color)' }}
           >
-            {t('sidebar.files')}
+            {pick('资源管理器', 'Explorer', 'エクスプローラー')}
           </span>
           <span
-            className="text-[10.5px] px-1.5 py-0.2 rounded-full tabular-nums"
+            className="text-[10px] px-1.5 py-0 rounded-full tabular-nums font-medium"
             style={{
               backgroundColor: 'var(--hover-bg)',
               color: 'var(--muted-text-color)',
@@ -619,952 +710,627 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </div>
 
-        {isMobile && onClose ? (
+        {/* Standardized VSCode Explorer Toolbar (uniform 26x26 icon buttons) */}
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 active:bg-[var(--hover-bg)]"
+            onClick={() => {
+              const targetFolder = resolveFocusedFolderPath() || 'Notes';
+              onCreateDoc(targetFolder);
+            }}
+            className="w-[26px] h-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
             style={{ color: 'var(--muted-text-color)' }}
-            aria-label={pick('关闭侧边栏', 'Close sidebar', 'サイドバーを閉じる')}
+            title={pick(
+              '新建文档（在当前选中文件夹内）',
+              'New File (in selected folder)',
+              '新規ファイル'
+            )}
+            aria-label={t('menu.newDoc')}
           >
-            <X size={16} weight="regular" />
+            <FilePlus size={15} weight="regular" />
           </button>
+
+          {onCreateFolder ? (
+            <button
+              type="button"
+              onClick={() => startInlineSubfolder(resolveFocusedFolderPath())}
+              className="w-[26px] h-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+              style={{
+                color: inlineCreate ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                backgroundColor: inlineCreate ? 'var(--active-item-bg)' : undefined,
+              }}
+              title={pick(
+                '新建文件夹 / 子文件夹（在当前选中目录下）',
+                'New Folder / Subfolder',
+                '新規フォルダ / サブフォルダ'
+              )}
+              aria-label={pick('新建文件夹', 'New Folder', '新規フォルダ')}
+            >
+              <FolderSimplePlus size={15} weight="regular" />
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onImportDocs}
+            className="w-[26px] h-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+            style={{ color: 'var(--muted-text-color)' }}
+            title={t('sidebar.import')}
+            aria-label={t('sidebar.import')}
+          >
+            <UploadSimple size={15} weight="regular" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => tree.collapseAll()}
+            className="w-[26px] h-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+            style={{ color: 'var(--muted-text-color)' }}
+            title={pick('折叠所有文件夹', 'Collapse All Folders', 'すべて折りたたむ')}
+            aria-label={pick('折叠所有文件夹', 'Collapse All Folders', 'すべて折りたたむ')}
+          >
+            <ArrowsInSimple size={15} weight="regular" />
+          </button>
+
+          {isMobile && onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-7 h-7 rounded-md flex items-center justify-center ml-0.5 active:bg-[var(--hover-bg)]"
+              style={{ color: 'var(--muted-text-color)' }}
+              aria-label={pick('关闭侧边栏', 'Close sidebar', 'サイドバーを閉じる')}
+            >
+              <X size={16} weight="regular" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Compact Search & Tag Filter Strip */}
+      <div
+        className="px-2 py-1.5 space-y-1.5 border-b shrink-0"
+        style={{ borderColor: 'var(--subtle-border-color)' }}
+      >
+        <div
+          className="flex items-center gap-1.5 px-2 h-[28px] md:h-[26px] rounded-md border transition-colors focus-within:border-[var(--accent-color)]"
+          style={{
+            backgroundColor: 'var(--bg-color)',
+            borderColor: 'var(--border-color)',
+          }}
+        >
+          <MagnifyingGlass
+            size={13}
+            weight="regular"
+            className="shrink-0 opacity-65"
+            style={{ color: 'var(--muted-text-color)' }}
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t('sidebar.searchFiles')}
+            className="w-full bg-transparent text-[16px] md:text-[12px] outline-none placeholder:opacity-55"
+            style={{ color: 'var(--text-color)' }}
+            aria-label={t('sidebar.searchFiles')}
+          />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="p-0.5 rounded hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
+              style={{ color: 'var(--muted-text-color)' }}
+              aria-label={pick('清除搜索', 'Clear search', '検索をクリア')}
+            >
+              <X size={11} weight="bold" />
+            </button>
+          ) : null}
+        </div>
+
+        {/* Compact Tag Filter Pills (only shown when workspace has tags) */}
+        {allTags.length > 0 ? (
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
+            {activeTag ? (
+              <button
+                type="button"
+                onClick={() => setActiveTag(null)}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-medium shrink-0 cursor-pointer border"
+                style={{
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--muted-text-color)',
+                }}
+              >
+                <X size={10} weight="bold" />
+                <span>{pick('全部', 'All', 'すべて')}</span>
+              </button>
+            ) : null}
+            {allTags.slice(0, 12).map(({ tag, count }) => {
+              const selected = activeTag?.toLowerCase() === tag.toLowerCase();
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setActiveTag(selected ? null : tag)}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] shrink-0 transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: selected
+                      ? 'var(--active-item-bg)'
+                      : 'var(--hover-bg)',
+                    color: selected
+                      ? 'var(--accent-color)'
+                      : 'var(--muted-text-color)',
+                    fontWeight: selected ? 600 : 400,
+                  }}
+                >
+                  <Tag size={10} weight="duotone" className="opacity-75" />
+                  <span>{tag}</span>
+                  <span className="opacity-60 tabular-nums">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {/* Multi-Select Batch Action Bar (appears automatically when >=2 docs selected) */}
+        {isMultiSelectingDocs ? (
+          <div
+            className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-md border text-[11px]"
+            style={{
+              backgroundColor: 'var(--active-item-bg)',
+              borderColor: 'color-mix(in srgb, var(--accent-color) 35%, transparent)',
+              color: 'var(--heading-color)',
+            }}
+          >
+            <span className="font-semibold tabular-nums shrink-0">
+              {pick(
+                `已选 ${selectedDocIds.length} 篇`,
+                `${selectedDocIds.length} selected`,
+                `${selectedDocIds.length} 件選択`
+              )}
+            </span>
+            <div className="flex items-center gap-1 min-w-0">
+              <Select
+                value={batchMoveTarget}
+                onValueChange={(val) => {
+                  setBatchMoveTarget(val);
+                  handleBatchMove(val === '__root__' ? '' : val);
+                }}
+              >
+                <SelectTrigger className="h-[22px] w-[104px] px-1.5 text-[11px] bg-[var(--bg-color)]">
+                  <SelectValue placeholder={pick('移动到…', 'Move to…', '移動先…')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__root__">
+                    / ({pick('根目录', 'Root', 'ルート')})
+                  </SelectItem>
+                  {treeModel.allFolderPaths.map((fp) => (
+                    <SelectItem key={fp} value={fp}>
+                      {fp}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <button
+                type="button"
+                onClick={handleBatchDelete}
+                className="p-1 rounded hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
+                style={{ color: 'var(--danger-color, #dc2626)' }}
+                title={pick('批量删除选中文档', 'Delete selected', '一括削除')}
+                aria-label={pick('批量删除', 'Delete selected', '一括削除')}
+              >
+                <Trash size={13} weight="regular" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedItems(activeDocId ? [docNodeId(activeDocId)] : [])
+                }
+                className="p-1 rounded hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
+                style={{ color: 'var(--muted-text-color)' }}
+                title={pick('取消多选', 'Clear selection', '選択解除')}
+                aria-label={pick('取消多选', 'Clear selection', '選択解除')}
+              >
+                <X size={12} weight="bold" />
+              </button>
+            </div>
+          </div>
         ) : null}
       </div>
 
-      {/* Workspace Files Body */}
-      <div className="flex-1 flex flex-col min-h-0">
-          {/* Search + New / Import Controls */}
+      {/* =================================================================== */}
+      {/* @headless-tree VSCode Hierarchical Tree Canvas                      */}
+      {/* =================================================================== */}
+      <div
+        {...tree.getContainerProps(pick('工作区文件树', 'Workspace File Explorer', 'ファイルツリー'))}
+        className="flex-1 overflow-y-auto overflow-x-hidden py-1 flex flex-col outline-none"
+        onContextMenu={(e) => {
+          if (e.defaultPrevented || e.shiftKey) return;
+          if (!onContextMenuTarget) return;
+          onContextMenuTarget(e, { kind: 'global' });
+        }}
+      >
+        {/* Root-level inline folder creation input */}
+        {inlineCreate && inlineCreate.parentPath === ''
+          ? renderInlineFolderInput('', 0)
+          : null}
+
+        {visibleItems.length === 0 && !inlineCreate ? (
           <div
-            className="p-2 space-y-2 border-b shrink-0"
-            style={{ borderColor: 'var(--subtle-border-color)' }}
+            className="px-4 py-8 text-center text-[12px] space-y-1"
+            style={{ color: 'var(--muted-text-color)' }}
           >
-            <div
-              className="flex items-center gap-1.5 px-2 py-1 rounded border"
-              style={{
-                backgroundColor: 'var(--bg-color)',
-                borderColor: 'var(--border-color)',
-              }}
-            >
-              <MagnifyingGlass
-                size={14}
-                weight="regular"
-                className="shrink-0"
-                style={{ color: 'var(--muted-text-color)' }}
-              />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('sidebar.searchFiles')}
-                className="w-full bg-transparent text-[16px] md:text-[12px] outline-none placeholder:opacity-60"
-                style={{ color: 'var(--text-color)' }}
-                aria-label={t('sidebar.searchFiles')}
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="p-0.5 rounded hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
-                  style={{ color: 'var(--muted-text-color)' }}
-                  aria-label={pick('清除搜索', 'Clear search', '検索をクリア')}
-                >
-                  <X size={12} weight="regular" />
-                </button>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onCreateDoc()}
-                className="flex-1 px-2 py-1.5 md:py-1 rounded text-[11.5px] font-medium flex items-center justify-center gap-1 border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                style={{
-                  borderColor: 'var(--border-color)',
-                  color: 'var(--heading-color)',
-                  backgroundColor: 'var(--bg-color)',
-                }}
-                title={t('menu.newDoc')}
-              >
-                <FilePlus
-                  size={14}
-                  weight="duotone"
-                  style={{ color: 'var(--accent-color)' }}
-                />
-                <span>{pick('新建', 'New', '新規')}</span>
-              </button>
-              {onCreateFolder ? (
-                <button
-                  type="button"
-                  onClick={() => setCreatingFolder((v) => !v)}
-                  className="px-2 py-1.5 md:py-1 rounded text-[11.5px] font-medium flex items-center justify-center gap-1 border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                  style={{
-                    borderColor: creatingFolder ? 'var(--accent-color)' : 'var(--border-color)',
-                    color: creatingFolder ? 'var(--accent-color)' : 'var(--text-color)',
-                    backgroundColor: 'var(--bg-color)',
-                  }}
-                  title={pick('新建文件夹', 'New Folder', '新規フォルダ')}
-                  aria-label={pick('新建文件夹', 'New Folder', '新規フォルダ')}
-                >
-                  <FolderSimplePlus size={15} weight="regular" />
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={onImportDocs}
-                className="flex-1 px-2 py-1.5 md:py-1 rounded text-[11.5px] font-medium flex items-center justify-center gap-1 border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                style={{
-                  borderColor: 'var(--border-color)',
-                  color: 'var(--text-color)',
-                  backgroundColor: 'var(--bg-color)',
-                }}
-                title={t('sidebar.import')}
-              >
-                <UploadSimple
-                  size={14}
-                  weight="regular"
-                  style={{ color: 'var(--muted-text-color)' }}
-                />
-                <span>{pick('导入', 'Import', 'インポート')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (showSelectionCheckboxes) {
-                    clearSelection();
-                  } else {
-                    setSelectionMode(true);
-                  }
-                }}
-                className="px-2 py-1.5 md:py-1 rounded text-[11.5px] font-medium flex items-center justify-center border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                style={{
-                  borderColor: showSelectionCheckboxes
-                    ? 'var(--accent-color)'
-                    : 'var(--border-color)',
-                  color: showSelectionCheckboxes
-                    ? 'var(--accent-color)'
-                    : 'var(--muted-text-color)',
-                  backgroundColor: showSelectionCheckboxes
-                    ? 'var(--active-item-bg)'
-                    : 'var(--bg-color)',
-                }}
-                title={pick(
-                  '批量选择文件 (也支持 ⌘/Ctrl 点击、Shift 范围选择)',
-                  'Multi-select files (also Cmd/Ctrl-click or Shift-click)',
-                  '複数選択 (⌘/Ctrl・Shift クリック対応)'
-                )}
-                aria-label={pick('批量选择', 'Multi-select', '複数選択')}
-                aria-pressed={showSelectionCheckboxes}
-              >
-                <CheckSquare
-                  size={15}
-                  weight={showSelectionCheckboxes ? 'fill' : 'regular'}
-                />
-              </button>
-            </div>
-
-            {/* Inline Create Folder Bar */}
-            {creatingFolder && onCreateFolder ? (
-              <form
-                className="flex items-center gap-1.5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const name = newFolderDraft.trim();
-                  if (name) {
-                    onCreateFolder(name);
-                  }
-                  setNewFolderDraft('');
-                  setCreatingFolder(false);
-                }}
-              >
-                <input
-                  type="text"
-                  autoFocus
-                  value={newFolderDraft}
-                  onChange={(e) => setNewFolderDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Escape') {
-                      setNewFolderDraft('');
-                      setCreatingFolder(false);
-                    }
-                  }}
-                  placeholder={pick(
-                    '文件夹名称 (如 Work/AI)…',
-                    'Folder name (e.g. Work/AI)…',
-                    'フォルダ名 (例: Work/AI)…'
-                  )}
-                  aria-label={pick('新建文件夹名称', 'New folder name', '新規フォルダ名')}
-                  className="flex-1 min-w-0 px-2 py-1 rounded border outline-none text-[16px] md:text-[12px]"
-                  style={{
-                    backgroundColor: 'var(--bg-color)',
-                    borderColor: 'var(--accent-color)',
-                    color: 'var(--text-color)',
-                  }}
-                />
-                <button
-                  type="submit"
-                  className="px-2 py-1 rounded text-[11.5px] font-medium cursor-pointer shrink-0"
-                  style={{
-                    backgroundColor: 'var(--accent-color)',
-                    color: 'var(--accent-fg, #ffffff)',
-                  }}
-                >
-                  {pick('确定', 'OK', '作成')}
-                </button>
-              </form>
-            ) : null}
-
-            {/* Interactive Tag Filter Pills */}
-            {tagCounts.length > 0 ? (
-              <div className="flex items-center flex-wrap gap-1 pt-0.5">
-                {tagCounts.map(({ tag, count }) => {
-                  const active =
-                    activeTagFilter?.toLowerCase() === tag.toLowerCase();
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() =>
-                        setActiveTagFilter(active ? null : tag)
-                      }
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-medium border transition-colors cursor-pointer"
-                      style={{
-                        backgroundColor: active
-                          ? 'var(--accent-color)'
-                          : 'var(--bg-color)',
-                        borderColor: active
-                          ? 'var(--accent-color)'
-                          : 'var(--subtle-border-color)',
-                        color: active
-                          ? 'var(--accent-fg, #ffffff)'
-                          : 'var(--muted-text-color)',
-                      }}
-                    >
-                      <Tag size={10} weight="regular" className="opacity-75" />
-                      <span>{tag}</span>
-                      <span className="opacity-70 ml-0.5">{count}</span>
-                    </button>
-                  );
-                })}
-                {activeTagFilter ? (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTagFilter(null)}
-                    className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] cursor-pointer hover:bg-[var(--hover-bg)]"
-                    style={{ color: 'var(--muted-text-color)' }}
-                    title={pick('清除标签筛选', 'Clear tag filter', 'タグフィルターを解除')}
-                    aria-label={pick('清除标签筛选', 'Clear tag filter', 'タグフィルターを解除')}
-                  >
-                    <X size={11} weight="regular" />
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+            <p className="opacity-80">
+              {searchQuery || activeTag
+                ? pick('未找到匹配的文档或文件夹', 'No matching files or folders', '一致するファイルがありません')
+                : pick('暂无文档，点击上方图标新建', 'No files yet', 'ファイルがありません')}
+            </p>
           </div>
+        ) : (
+          <div className="relative">
+            {visibleItems.map((item) => {
+              const data = item.getItemData();
+              if (!data || data.kind === 'root') return null;
 
-          {/* Compact Batch Selection Action Bar */}
-          {showSelectionCheckboxes ? (
-            <div
-              className="px-2 py-1.5 border-b flex flex-col gap-1.5 shrink-0"
-              style={{
-                borderColor: 'var(--subtle-border-color)',
-                backgroundColor: 'var(--active-item-bg)',
-              }}
-            >
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className="text-[11.5px] font-semibold truncate"
-                    style={{ color: 'var(--accent-color)' }}
-                  >
-                    {isZh
-                      ? `已选 ${selectedDocIds.size} 项`
-                      : isJa
-                        ? `${selectedDocIds.size} 件選択中`
-                        : `${selectedDocIds.size} selected`}
-                  </span>
-                  {allFilteredDocIds.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (selectedDocIds.size >= allFilteredDocIds.length) {
-                          setSelectedDocIds(new Set());
+              const meta = item.getItemMeta();
+              const level = meta.level;
+              const isFolder = data.kind === 'folder';
+              const isExpanded = isFolder && item.isExpanded();
+              const isRenaming = item.isRenaming();
+              const isSelected = item.isSelected();
+              const isFocused = item.isFocused();
+              const isActiveDoc = data.kind === 'doc' && data.docId === activeDocId;
+              const isDropTarget = item.isDragTarget();
+
+              const itemProps = item.getProps();
+              const rowBg = isDropTarget
+                ? 'var(--active-item-bg)'
+                : isSelected && isMultiSelectingDocs
+                  ? 'var(--active-item-bg)'
+                  : isActiveDoc
+                    ? 'var(--active-item-bg)'
+                    : isFocused
+                      ? 'var(--hover-bg)'
+                      : undefined;
+
+              return (
+                <React.Fragment key={item.getKey()}>
+                  <div
+                    {...itemProps}
+                    onContextMenu={(e) => {
+                      if (e.shiftKey || !onContextMenuTarget) return;
+                      if (data.kind === 'folder') {
+                        onContextMenuTarget(e, {
+                          kind: 'folder',
+                          folderName: data.folderPath,
+                        });
+                      } else if (data.kind === 'doc') {
+                        if (isMultiSelectingDocs && selectedDocIds.includes(data.docId)) {
+                          onContextMenuTarget(e, {
+                            kind: 'files-batch',
+                            docIds: selectedDocIds,
+                          });
                         } else {
-                          setSelectedDocIds(new Set(allFilteredDocIds));
+                          onContextMenuTarget(e, {
+                            kind: 'file',
+                            docId: data.docId,
+                            docTitle: data.doc.title,
+                            docFolder: data.folderPath || 'Notes',
+                          });
                         }
-                      }}
-                      className="text-[10.5px] px-1.5 py-0.5 rounded hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
-                      style={{ color: 'var(--muted-text-color)' }}
-                    >
-                      {selectedDocIds.size >= allFilteredDocIds.length
-                        ? isZh
-                          ? '清空'
-                          : isJa
-                            ? '解除'
-                            : 'None'
-                        : isZh
-                          ? '全选'
-                          : isJa
-                            ? '全選択'
-                            : 'All'}
-                    </button>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={clearSelection}
-                  className="p-0.5 rounded hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
-                  style={{ color: 'var(--muted-text-color)' }}
-                  title={pick('退出多选 (Esc)', 'Exit selection (Esc)', '選択を終了 (Esc)')}
-                  aria-label={pick('退出多选', 'Exit selection', '選択を終了')}
-                >
-                  <X size={13} weight="regular" />
-                </button>
-              </div>
-
-              {selectedDocIds.size > 0 ? (
-                <div className="flex items-center gap-1.5">
-                  <Select
-                    value=""
-                    onValueChange={(target) => {
-                      if (target) {
-                        handleBatchMove(Array.from(selectedDocIds), target);
                       }
                     }}
-                  >
-                    <SelectTrigger
-                      className="h-7 flex-1 min-w-0 px-2 text-[11px]"
-                      aria-label={pick(
-                        '批量移动到文件夹',
-                        'Move selected files to folder',
-                        '選択したファイルをフォルダへ移動'
-                      )}
-                    >
-                      <SelectValue
-                        placeholder={pick('移动到文件夹…', 'Move to folder…', 'フォルダへ移動…')}
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {allTargetFolders.filter(Boolean).map((folderName) => (
-                        <SelectItem key={folderName} value={folderName} className="text-[12px]">
-                          {folderName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <button
-                    type="button"
-                    onClick={() => handleBatchDelete(Array.from(selectedDocIds))}
-                    className="px-2 py-1 rounded border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors hover:opacity-90 shrink-0"
+                    className="group relative flex items-center gap-1 pr-1.5 cursor-pointer transition-colors hover:bg-[var(--hover-bg)] focus-visible:outline-none"
                     style={{
-                      borderColor: 'color-mix(in srgb, var(--danger-color, #dc2626) 35%, transparent)',
-                      backgroundColor: 'color-mix(in srgb, var(--danger-color, #dc2626) 12%, transparent)',
-                      color: 'var(--danger-color, #dc2626)',
-                    }}
-                    title={pick(
-                      `批量删除已选的 ${selectedDocIds.size} 个文件`,
-                      `Delete ${selectedDocIds.size} selected file(s)`,
-                      `選択した ${selectedDocIds.size} 件のファイルを削除`
-                    )}
-                  >
-                    <Trash size={12} weight="regular" />
-                    <span>{t('sidebar.delete')}</span>
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className="text-[10.5px]"
-                  style={{ color: 'var(--muted-text-color)' }}
-                >
-                  {isZh
-                    ? '点击文件勾选，支持拖拽批量移动或批量删除'
-                    : isJa
-                      ? 'ファイルを選択して一括移動・削除できます'
-                      : 'Click files to select, then drag to a folder or delete'}
-                </div>
-              )}
-            </div>
-          ) : null}
-
-          {/* Grouped Folder List */}
-          <div className="flex-1 overflow-y-auto py-2 px-1.5 space-y-2">
-            {groupedDocs.length === 0 ? (
-              <div
-                className="px-3 py-6 text-center text-[12px]"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                {t('sidebar.noMatchingFiles')}
-              </div>
-            ) : (
-              groupedDocs.map(([folder, docs]) => {
-                const isCollapsed = !!collapsedFolders[folder];
-                const isRenamingThisFolder = renamingFolder === folder;
-                const isDropTarget = dragOverFolder === folder;
-
-                return (
-                  <div
-                    key={folder}
-                    onDragOver={(e) => handleFolderDragOver(e, folder)}
-                    onDragLeave={(e) => handleFolderDragLeave(e, folder)}
-                    onDrop={(e) => handleFolderDrop(e, folder)}
-                    className="rounded-lg transition-all duration-150"
-                    style={{
-                      backgroundColor: isDropTarget
-                        ? 'var(--active-item-bg)'
-                        : undefined,
+                      height: isMobile ? '38px' : '26px',
+                      paddingLeft: `${8 + level * INDENT_STEP_PX}px`,
+                      backgroundColor: rowBg,
                       boxShadow: isDropTarget
                         ? 'inset 0 0 0 1.5px var(--accent-color)'
                         : undefined,
-                      padding: isDropTarget ? '2px' : undefined,
+                      color:
+                        isActiveDoc || (isSelected && isMultiSelectingDocs)
+                          ? 'var(--accent-color)'
+                          : isFolder
+                            ? 'var(--heading-color)'
+                            : 'var(--text-color)',
                     }}
                   >
-                    <div
-                      onContextMenu={(e) => {
-                        if (!onContextMenuTarget) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onContextMenuTarget(e, {
-                          kind: 'folder',
-                          folderName: folder,
-                        });
-                      }}
-                      className="group/folder flex items-center gap-1 px-1.5 py-1 rounded hover:bg-[var(--hover-bg)]"
-                    >
-                      {isRenamingThisFolder && onRenameFolder ? (
-                        <input
-                          type="text"
-                          autoFocus
-                          value={folderRenameDraft}
-                          aria-label={pick(
-                            `重命名文件夹 ${folder}`,
-                            `Rename folder ${folder}`,
-                            `フォルダ「${folder}」の名前を変更`
-                          )}
-                          onChange={(e) => setFolderRenameDraft(e.target.value)}
-                          onBlur={() => {
-                            const next = folderRenameDraft.trim();
-                            if (next && next !== folder) onRenameFolder(folder, next);
-                            setRenamingFolder(null);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              const next = folderRenameDraft.trim();
-                              if (next && next !== folder) onRenameFolder(folder, next);
-                              setRenamingFolder(null);
-                            } else if (e.key === 'Escape') {
-                              setRenamingFolder(null);
-                            }
-                          }}
-                          className="flex-1 min-w-0 px-1.5 py-0.5 rounded border outline-none text-[16px] md:text-[11.5px]"
-                          style={{
-                            backgroundColor: 'var(--bg-color)',
-                            borderColor: 'var(--accent-color)',
-                            color: 'var(--text-color)',
-                          }}
+                    {/* VSCode-Style Vertical Indent Guides */}
+                    {Array.from({ length: level }).map((_, d) => (
+                      <span
+                        key={d}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-0 bottom-0 w-px opacity-50 group-hover:opacity-85"
+                        style={{
+                          left: `${14 + d * INDENT_STEP_PX}px`,
+                          backgroundColor: 'var(--subtle-border-color)',
+                        }}
+                      />
+                    ))}
+
+                    {/* Active Document Left Indicator Bar */}
+                    {isActiveDoc ? (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-0 top-1 bottom-1 w-[2.5px] rounded-r-full"
+                        style={{ backgroundColor: 'var(--accent-color)' }}
+                      />
+                    ) : null}
+
+                    {/* Leading Chevron (folders) or Spacer (files) */}
+                    {isFolder ? (
+                      <span
+                        className="w-3.5 h-3.5 flex items-center justify-center shrink-0 opacity-75"
+                        style={{ color: 'var(--muted-text-color)' }}
+                      >
+                        {isExpanded ? (
+                          <CaretDown size={11} weight="bold" />
+                        ) : (
+                          <CaretRight size={11} weight="bold" />
+                        )}
+                      </span>
+                    ) : (
+                      <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
+                        {isMultiSelectingDocs && isSelected ? (
+                          <Check
+                            size={11}
+                            weight="bold"
+                            style={{ color: 'var(--accent-color)' }}
+                          />
+                        ) : null}
+                      </span>
+                    )}
+
+                    {/* Node Icon */}
+                    {isFolder ? (
+                      isExpanded ? (
+                        <FolderOpen
+                          size={15}
+                          weight="duotone"
+                          className="shrink-0"
+                          style={{ color: 'var(--accent-color)' }}
                         />
                       ) : (
-                        <button
-                          type="button"
-                          aria-expanded={!isCollapsed}
-                          onClick={() => toggleFolder(folder)}
-                          className="flex-1 min-w-0 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider cursor-pointer text-left"
-                          style={{
-                            color: isDropTarget
-                              ? 'var(--accent-color)'
-                              : 'var(--muted-text-color)',
-                          }}
-                        >
-                          {isCollapsed ? (
-                            <CaretRight size={12} weight="regular" className="shrink-0" />
-                          ) : (
-                            <CaretDown size={12} weight="regular" className="shrink-0" />
-                          )}
-                          {isCollapsed ? (
-                            <FolderSimple
-                              size={15}
-                              weight="duotone"
-                              className="shrink-0"
-                              style={{
-                                color: isDropTarget
-                                  ? 'var(--accent-color)'
-                                  : undefined,
-                              }}
-                            />
-                          ) : (
-                            <FolderOpen
-                              size={15}
-                              weight="duotone"
-                              className="shrink-0"
-                              style={{
-                                color: isDropTarget
-                                  ? 'var(--accent-color)'
-                                  : undefined,
-                              }}
-                            />
-                          )}
-                          <span className="truncate">{folder}</span>
-                          <span className="text-[10px] opacity-65 ml-1">{docs.length}</span>
-                        </button>
-                      )}
+                        <FolderSimple
+                          size={15}
+                          weight="duotone"
+                          className="shrink-0"
+                          style={{ color: 'var(--accent-color)' }}
+                        />
+                      )
+                    ) : (
+                      <FileText
+                        size={14}
+                        weight={isActiveDoc ? 'duotone' : 'regular'}
+                        className="shrink-0 opacity-80"
+                        style={{
+                          color: isActiveDoc
+                            ? 'var(--accent-color)'
+                            : 'var(--muted-text-color)',
+                        }}
+                      />
+                    )}
 
-                      {isDropTarget ? (
-                        <span
-                          className="px-1.5 py-0.5 rounded-full text-[10px] font-medium shrink-0"
-                          style={{
-                            backgroundColor: 'var(--accent-color)',
-                            color: 'var(--accent-fg, #ffffff)',
-                          }}
-                        >
-                          {draggingDocIds.length > 1
-                            ? `${dropHereLabel} (${draggingDocIds.length})`
-                            : dropHereLabel}
-                        </span>
-                      ) : !isRenamingThisFolder ? (
-                        <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover/folder:opacity-100 transition-opacity shrink-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onCreateDoc(folder);
-                              if (isMobile) onClose?.();
-                            }}
-                            title={pick(
-                              `在 ${folder} 中新建文档`,
-                              `New document in ${folder}`,
-                              `${folder} に新規ドキュメントを作成`
-                            )}
-                            aria-label={pick(
-                              `在 ${folder} 中新建文档`,
-                              `New document in ${folder}`,
-                              `${folder} に新規ドキュメントを作成`
-                            )}
-                            className="p-1 md:p-0.5 rounded hover:bg-[var(--active-item-bg)] cursor-pointer"
+                    {/* Node Name OR Inline Rename Input (F2) */}
+                    {isRenaming ? (
+                      <input
+                        {...item.getRenameInputProps()}
+                        autoFocus
+                        onClick={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        className="flex-1 min-w-0 h-[21px] px-1.5 text-[16px] md:text-[12px] rounded border outline-none"
+                        style={{
+                          backgroundColor: 'var(--bg-color)',
+                          borderColor: 'var(--accent-color)',
+                          color: 'var(--text-color)',
+                        }}
+                      />
+                    ) : (
+                      <span
+                        className="flex-1 min-w-0 truncate text-[13.5px] md:text-[12.5px] leading-none"
+                        style={{
+                          fontWeight: isActiveDoc || isFolder ? 500 : 400,
+                        }}
+                        title={
+                          data.kind === 'folder'
+                            ? data.folderPath
+                            : data.doc.title
+                        }
+                      >
+                        {data.name}
+                      </span>
+                    )}
+
+                    {/* Right Side: Subtle Count (folders) + VSCode Hover Quick Actions */}
+                    {!isRenaming ? (
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {isFolder && data.docCount > 0 ? (
+                          <span
+                            className="text-[10px] tabular-nums opacity-55 pr-1 group-hover:hidden"
                             style={{ color: 'var(--muted-text-color)' }}
                           >
-                            <Plus size={12} weight="regular" />
-                          </button>
-                          {onRenameFolder ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setFolderRenameDraft(folder);
-                                setRenamingFolder(folder);
-                              }}
-                              title={pick(
-                                `重命名文件夹 ${folder}`,
-                                `Rename folder ${folder}`,
-                                `フォルダ「${folder}」の名前を変更`
-                              )}
-                              aria-label={pick(
-                                `重命名文件夹 ${folder}`,
-                                `Rename folder ${folder}`,
-                                `フォルダ「${folder}」の名前を変更`
-                              )}
-                              className="p-1 md:p-0.5 rounded hover:bg-[var(--active-item-bg)] cursor-pointer"
-                              style={{ color: 'var(--muted-text-color)' }}
-                            >
-                              <PencilSimple size={12} weight="regular" />
-                            </button>
-                          ) : null}
-                          {onDeleteFolder && folder !== 'Notes' ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteFolder(folder);
-                              }}
-                              title={pick(
-                                `删除文件夹 ${folder}（文档将移至 Notes）`,
-                                `Delete folder ${folder} (moves docs to Notes)`,
-                                `フォルダ「${folder}」を削除（文書は Notes へ移動）`
-                              )}
-                              aria-label={pick(
-                                `删除文件夹 ${folder}`,
-                                `Delete folder ${folder}`,
-                                `フォルダ「${folder}」を削除`
-                              )}
-                              className="p-1 md:p-0.5 rounded hover:bg-[var(--active-item-bg)] cursor-pointer"
-                              style={{ color: 'var(--muted-text-color)' }}
-                            >
-                              <Trash size={12} weight="regular" />
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
+                            {data.docCount}
+                          </span>
+                        ) : null}
 
-                    {!isCollapsed && (
-                      <div className="mt-0.5 space-y-0.5">
-                        {docs.length === 0 ? (
-                          <div
-                            className="mx-1.5 my-1 px-2.5 py-2 rounded-md border border-dashed text-[11px] text-center transition-colors"
-                            style={{
-                              borderColor: isDropTarget
-                                ? 'var(--accent-color)'
-                                : 'var(--subtle-border-color)',
-                              color: isDropTarget
-                                ? 'var(--accent-color)'
-                                : 'var(--muted-text-color)',
-                              backgroundColor: isDropTarget
-                                ? 'color-mix(in srgb, var(--active-item-bg) 75%, transparent)'
-                                : 'transparent',
-                            }}
-                          >
-                            {isDropTarget ? dropHereLabel : emptyFolderLabel}
-                          </div>
-                        ) : (
-                          docs.map((doc) => {
-                            const isActive = doc.id === activeDocId;
-                            const isSelected = selectedDocIds.has(doc.id);
-                            const isRenaming = renamingId === doc.id;
-                            const isBeingDragged = draggingDocIdSet.has(doc.id);
-
-                            return (
-                              <div
-                                key={doc.id}
-                                role="button"
-                                tabIndex={isRenaming ? -1 : 0}
-                                aria-current={isActive ? 'page' : undefined}
-                                draggable={!isRenaming}
-                                onKeyDown={(e) => {
-                                  if (isRenaming || e.nativeEvent?.isComposing || e.keyCode === 229) {
-                                    return;
-                                  }
-                                  if (e.target !== e.currentTarget) return;
-                                  if (e.key === 'Enter' || e.key === ' ') {
-                                    e.preventDefault();
-                                    if (selectionMode) {
-                                      toggleDocSelection(doc.id);
-                                      return;
-                                    }
-                                    if (hasMultiSelection) {
-                                      clearSelection();
-                                    }
-                                    setSelectionAnchorId(doc.id);
-                                    onSelectDoc(doc.id);
-                                    if (isMobile) onClose?.();
-                                  }
-                                }}
-                                onDragStart={(e) => {
-                                  if (isRenaming) {
-                                    e.preventDefault();
-                                    return;
-                                  }
-                                  e.stopPropagation();
-                                  const idsToDrag =
-                                    selectedDocIds.size > 1 && selectedDocIds.has(doc.id)
-                                      ? Array.from(selectedDocIds)
-                                      : [doc.id];
-                                  e.dataTransfer.setData(
-                                    DOC_MULTI_DRAG_MIME,
-                                    JSON.stringify(idsToDrag)
-                                  );
-                                  e.dataTransfer.setData(DOC_DRAG_MIME, idsToDrag[0]);
-                                  e.dataTransfer.setData('text/plain', idsToDrag.join('\n'));
-                                  e.dataTransfer.effectAllowed = 'move';
-                                  setDraggingDocIds(idsToDrag);
-
-                                  // Custom compact multi-file drag ghost badge
-                                  if (idsToDrag.length > 1 && typeof document !== 'undefined') {
-                                    const badge = document.createElement('div');
-                                    badge.textContent = isZh
-                                      ? `移动 ${idsToDrag.length} 个文件`
-                                      : isJa
-                                        ? `${idsToDrag.length} 件のファイルを移動`
-                                        : `Move ${idsToDrag.length} files`;
-                                    badge.style.cssText =
-                                      'position:fixed;top:-1000px;left:-1000px;padding:4px 10px;border-radius:9999px;font-size:12px;font-weight:600;color:#fff;background:#2563eb;box-shadow:0 4px 12px rgba(0,0,0,0.2);pointer-events:none;white-space:nowrap;z-index:9999;';
-                                    document.body.appendChild(badge);
-                                    e.dataTransfer.setDragImage(badge, 16, 14);
-                                    requestAnimationFrame(() => badge.remove());
-                                  }
-                                }}
-                                onDragEnd={() => {
-                                  clearDragState();
-                                }}
-                                onContextMenu={(e) => {
-                                  if (!onContextMenuTarget) return;
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  if (selectedDocIds.size > 1 && selectedDocIds.has(doc.id)) {
-                                    onContextMenuTarget(e, {
-                                      kind: 'files-batch',
-                                      docIds: Array.from(selectedDocIds),
-                                    });
-                                    return;
-                                  }
-                                  onContextMenuTarget(e, {
-                                    kind: 'file',
-                                    docId: doc.id,
-                                    docTitle: doc.title,
-                                    docFolder: doc.folder,
-                                  });
-                                }}
-                                onClick={(e) => {
-                                  if (isRenaming) return;
-                                  if (e.shiftKey) {
-                                    e.preventDefault();
-                                    applyRangeSelect(doc.id, e.metaKey || e.ctrlKey);
-                                    return;
-                                  }
-                                  if (e.metaKey || e.ctrlKey) {
-                                    e.preventDefault();
-                                    toggleDocSelection(doc.id, { seedActive: true });
-                                    return;
-                                  }
-                                  if (selectionMode) {
-                                    e.preventDefault();
-                                    toggleDocSelection(doc.id);
-                                    return;
-                                  }
-                                  if (hasMultiSelection) {
-                                    clearSelection();
-                                  }
-                                  setSelectionAnchorId(doc.id);
-                                  onSelectDoc(doc.id);
-                                  if (isMobile) onClose?.();
-                                }}
-                                title={`${doc.title} · ${formatRelativeTime(doc.updatedAt, locale)}${
-                                  doc.tags && doc.tags.length > 0
-                                    ? ` · ${doc.tags.map((tg) => `#${tg}`).join(' ')}`
-                                    : ''
-                                }`}
-                                className={`group relative flex items-center gap-1.5 pl-4 pr-1.5 py-2 md:py-[5px] rounded-md transition-all cursor-pointer hover:bg-[var(--hover-bg)] ${
-                                  isBeingDragged ? 'opacity-45 scale-[0.98]' : ''
-                                }`}
-                                style={{
-                                  backgroundColor: isSelected
-                                    ? 'color-mix(in srgb, var(--accent-color) 14%, var(--active-item-bg))'
-                                    : isActive
-                                      ? 'var(--active-item-bg)'
-                                      : undefined,
-                                  borderLeft: isSelected
-                                    ? '2px solid var(--accent-color)'
-                                    : isActive
-                                      ? '2px solid var(--accent-color)'
-                                      : '2px solid transparent',
-                                }}
+                        <div
+                          className={`items-center gap-0.5 ${
+                            isMobile
+                              ? 'flex'
+                              : 'hidden group-hover:flex group-focus-within:flex'
+                          }`}
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          {isFolder ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onCreateDoc(data.folderPath)}
+                                className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
+                                style={{ color: 'var(--muted-text-color)' }}
+                                title={pick(
+                                  `在 "${data.name}" 中新建文档`,
+                                  `New file in "${data.name}"`,
+                                  `"${data.name}" に新規ファイル`
+                                )}
+                                aria-label={pick('新建文档', 'New file', '新規ファイル')}
                               >
-                                {!isRenaming && (!isMobile || showSelectionCheckboxes) ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      toggleDocSelection(doc.id, {
-                                        shiftKey: e.shiftKey,
-                                      });
-                                    }}
-                                    aria-label={
-                                      isSelected
-                                        ? pick(
-                                            `取消选择 ${doc.title}`,
-                                            `Deselect ${doc.title}`,
-                                            `${doc.title} の選択を解除`
-                                          )
-                                        : pick(
-                                            `选择 ${doc.title}`,
-                                            `Select ${doc.title}`,
-                                            `${doc.title} を選択`
-                                          )
-                                    }
-                                    aria-pressed={isSelected}
-                                    className={`-ml-2.5 w-3.5 h-3.5 rounded-[3.5px] border flex items-center justify-center shrink-0 transition-opacity cursor-pointer ${
-                                      isSelected
-                                        ? 'opacity-100'
-                                        : showSelectionCheckboxes
-                                          ? 'opacity-80 hover:opacity-100'
-                                          : 'opacity-0 md:group-hover:opacity-75 hover:!opacity-100'
-                                    }`}
-                                    style={{
-                                      backgroundColor: isSelected
-                                        ? 'var(--accent-color)'
-                                        : 'var(--bg-color)',
-                                      borderColor: isSelected
-                                        ? 'var(--accent-color)'
-                                        : 'var(--border-color)',
-                                      color: 'var(--accent-fg, #ffffff)',
-                                    }}
-                                  >
-                                    {isSelected ? <Check size={9} weight="bold" /> : null}
-                                  </button>
-                                ) : null}
-
-                                <FileText
-                                  size={14}
-                                  weight="duotone"
-                                  className="shrink-0"
-                                  style={{
-                                    color:
-                                      isSelected || isActive
-                                        ? 'var(--accent-color)'
-                                        : 'var(--muted-text-color)',
-                                  }}
-                                />
-
-                                {isRenaming ? (
-                                  <input
-                                    ref={renameInputRef}
-                                    type="text"
-                                    value={renameDraft}
-                                    aria-label={pick(
-                                      `重命名 ${doc.title}`,
-                                      `Rename ${doc.title}`,
-                                      `${doc.title} の名前を変更`
-                                    )}
-                                    onClick={(e) => e.stopPropagation()}
-                                    onChange={(e) => setRenameDraft(e.target.value)}
-                                    onBlur={() => commitRename(doc.id)}
-                                    onKeyDown={(e) => {
-                                      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                                      if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        commitRename(doc.id);
-                                      } else if (e.key === 'Escape') {
-                                        e.preventDefault();
-                                        setRenamingId(null);
-                                      }
-                                    }}
-                                    className="flex-1 min-w-0 text-[16px] md:text-[12.5px] px-1 py-0 rounded border outline-none"
-                                    style={{
-                                      backgroundColor: 'var(--bg-color)',
-                                      borderColor: 'var(--accent-color)',
-                                      color: 'var(--text-color)',
-                                    }}
-                                  />
-                                ) : (
-                                  <span
-                                    className="flex-1 min-w-0 truncate text-[13.5px] md:text-[12.5px] leading-snug"
-                                    style={{
-                                      color: isActive
-                                        ? 'var(--heading-color)'
-                                        : 'var(--text-color)',
-                                      fontWeight: isActive ? 600 : 400,
-                                    }}
-                                  >
-                                    {doc.title}
-                                  </span>
-                                )}
-
-                                {!isRenaming && (
-                                  <div
-                                    className="flex items-center gap-0.5 shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <button
-                                      type="button"
-                                      title={t('sidebar.rename')}
-                                      onClick={() => {
-                                        setRenameDraft(doc.title);
-                                        setRenamingId(doc.id);
-                                      }}
-                                      className="p-1 md:p-0.5 rounded hover:bg-[var(--active-item-bg)] cursor-pointer"
-                                      style={{ color: 'var(--muted-text-color)' }}
-                                      aria-label={`${t('sidebar.rename')} ${doc.title}`}
-                                    >
-                                      <PencilSimple
-                                        size={isMobile ? 14 : 12}
-                                        weight="regular"
-                                      />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title={t('sidebar.duplicate')}
-                                      onClick={() => onDuplicateDoc(doc.id)}
-                                      className="p-1 md:p-0.5 rounded hover:bg-[var(--active-item-bg)] cursor-pointer"
-                                      style={{ color: 'var(--muted-text-color)' }}
-                                      aria-label={`${t('sidebar.duplicate')} ${doc.title}`}
-                                    >
-                                      <CopySimple
-                                        size={isMobile ? 14 : 12}
-                                        weight="regular"
-                                      />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title={t('sidebar.delete')}
-                                      onClick={() => onDeleteDoc(doc.id)}
-                                      className="p-1 md:p-0.5 rounded hover:bg-[var(--active-item-bg)] hover:text-red-500 cursor-pointer"
-                                      style={{ color: 'var(--muted-text-color)' }}
-                                      aria-label={`${t('sidebar.delete')} ${doc.title}`}
-                                    >
-                                      <Trash
-                                        size={isMobile ? 14 : 12}
-                                        weight="regular"
-                                      />
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })
-                        )}
+                                <FilePlus size={12} weight="regular" />
+                              </button>
+                              {onCreateFolder ? (
+                                <button
+                                  type="button"
+                                  onClick={() => startInlineSubfolder(data.folderPath)}
+                                  className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
+                                  style={{ color: 'var(--muted-text-color)' }}
+                                  title={pick(
+                                    `在 "${data.name}" 中新建子文件夹`,
+                                    `New subfolder in "${data.name}"`,
+                                    `"${data.name}" にサブフォルダを作成`
+                                  )}
+                                  aria-label={pick('新建子文件夹', 'New subfolder', '新規サブフォルダ')}
+                                >
+                                  <FolderSimplePlus size={12} weight="regular" />
+                                </button>
+                              ) : null}
+                              {onRenameFolder ? (
+                                <button
+                                  type="button"
+                                  onClick={() => item.startRenaming()}
+                                  className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
+                                  style={{ color: 'var(--muted-text-color)' }}
+                                  title={pick('重命名文件夹 (F2)', 'Rename folder (F2)', '名前を変更 (F2)')}
+                                  aria-label={pick('重命名文件夹', 'Rename folder', '名前を変更')}
+                                >
+                                  <PencilSimple size={12} weight="regular" />
+                                </button>
+                              ) : null}
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => item.startRenaming()}
+                                className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
+                                style={{ color: 'var(--muted-text-color)' }}
+                                title={pick('重命名 (F2)', 'Rename (F2)', '名前を変更 (F2)')}
+                                aria-label={pick('重命名', 'Rename', '名前を変更')}
+                              >
+                                <PencilSimple size={12} weight="regular" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteDoc(data.docId)}
+                                className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
+                                style={{ color: 'var(--danger-color, #dc2626)' }}
+                                title={pick('移至回收站', 'Move to Trash', 'ゴミ箱へ移動')}
+                                aria-label={pick('删除', 'Delete', '削除')}
+                              >
+                                <Trash size={12} weight="regular" />
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    )}
+                    ) : null}
                   </div>
-                );
-              })
-            )}
-          </div>
-        </div>
 
-      {/* Smooth Drag Resize Handle on Right Edge (Desktop only) */}
-      {!isMobile ? (
+                  {/* Inline Subfolder Input rendered directly inside this expanded folder */}
+                  {isFolder &&
+                  inlineCreate &&
+                  inlineCreate.parentPath === data.folderPath
+                    ? renderInlineFolderInput(data.folderPath, level + 1)
+                    : null}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Flexible Empty Root Drop Area (drop dragged subfolder/file here to move to workspace root!) */}
         <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={pick('调整侧边栏宽度', 'Resize sidebar', 'サイドバーの幅を調整')}
-          onMouseDown={() => setIsDragging(true)}
-          className="absolute top-0 right-0 w-1.5 h-full cursor-col-resize transition-colors z-10"
+          className="flex-1 min-h-[36px] mx-1.5 mt-1 rounded-md transition-colors flex items-center justify-center"
           style={{
-            backgroundColor: isDragging ? 'var(--accent-color)' : 'transparent',
-            opacity: isDragging ? 0.55 : 1,
+            border:
+              isDragging || rootDropActive
+                ? '1px dashed var(--accent-color)'
+                : '1px dashed transparent',
+            backgroundColor: rootDropActive ? 'var(--active-item-bg)' : undefined,
           }}
-        />
-      ) : null}
-    </aside>
+          onDragOver={(e) => {
+            if (!isDragging) return;
+            e.preventDefault();
+            setRootDropActive(true);
+          }}
+          onDragLeave={() => setRootDropActive(false)}
+          onDrop={handleRootZoneDrop}
+        >
+          {isDragging ? (
+            <span
+              className="text-[11px] opacity-75 pointer-events-none"
+              style={{ color: 'var(--accent-color)' }}
+            >
+              {pick('拖放到此处移至根目录', 'Drop here to move to root', 'ここにドロップしてルートへ移動')}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 
+  // Mobile: Left-edge Vaul Drawer
   if (isMobile) {
     return (
       <Drawer
         open={open}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen && open) {
-            onClose?.();
-          }
+          if (!nextOpen) onClose?.();
         }}
         direction="left"
       >
         <DrawerContent
           direction="left"
-          showHandle={false}
-          className="p-0 overflow-hidden bg-[var(--side-bar-bg-color)]"
+          className="w-[82vw] max-w-[320px] p-0 select-none"
           style={{
-            width: 'min(84vw, 320px)',
-            paddingTop: 'env(safe-area-inset-top, 0px)',
-            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-          }}
-          onEscapeKeyDown={(e) => {
-            if (renamingId || renamingFolder || creatingFolder) {
-              e.preventDefault();
-            }
+            backgroundColor: 'var(--side-bar-bg-color)',
+            color: 'var(--text-color)',
           }}
         >
           <DrawerTitle className="sr-only">
-            {pick('工作区导航', 'Workspace navigation', 'ワークスペースナビゲーション')}
+            {pick('工作区文件浏览器', 'Workspace File Explorer', 'ファイルエクスプローラー')}
           </DrawerTitle>
           <DrawerDescription className="sr-only">
-            {t('sidebar.files')}
+            {pick('管理多级文件夹与 Markdown 文档', 'Manage nested folders and Markdown documents', 'フォルダとドキュメントを管理')}
           </DrawerDescription>
-          {asideNode}
+          {sidebarContent}
         </DrawerContent>
       </Drawer>
     );
   }
 
-  return asideNode;
+  if (!open) return null;
+
+  return (
+    <aside
+      aria-label={pick('工作区文件浏览器', 'Workspace File Explorer', 'ファイルエクスプローラー')}
+      className="typomark-sidebar relative shrink-0 h-full border-r select-none flex flex-col"
+      style={{
+        width: `${width}px`,
+        backgroundColor: 'var(--side-bar-bg-color)',
+        borderColor: 'var(--border-color)',
+        color: 'var(--text-color)',
+      }}
+    >
+      {sidebarContent}
+
+      {/* Right Edge Resize Handle */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={pick('调整侧边栏宽度', 'Resize sidebar', 'サイドバーの幅を調整')}
+        onMouseDown={startResize}
+        className="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize hover:bg-[var(--accent-color)]/35 transition-colors z-10"
+      />
+    </aside>
+  );
 };

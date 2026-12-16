@@ -182,6 +182,7 @@ export function App() {
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [externalRenameDocId, setExternalRenameDocId] = useState<string | null>(null);
   const [externalRenameFolder, setExternalRenameFolder] = useState<string | null>(null);
+  const [externalCreateSubfolderParent, setExternalCreateSubfolderParent] = useState<string | null>(null);
 
   // Check authentication status first on mount (with seamless Offline PWA fallback!)
   useEffect(() => {
@@ -1165,6 +1166,8 @@ export function App() {
           onExternalRenameHandled={() => setExternalRenameDocId(null)}
           externalRenameFolder={externalRenameFolder}
           onExternalRenameFolderHandled={() => setExternalRenameFolder(null)}
+          externalCreateSubfolderParent={externalCreateSubfolderParent}
+          onExternalCreateSubfolderHandled={() => setExternalCreateSubfolderParent(null)}
         />
 
         <main
@@ -1610,6 +1613,14 @@ export function App() {
             exportMarkdownFile(target.title, target.content);
             echoMessage(`Exported ${target.title}`);
           }
+        }}
+        onCreateSubfolder={(parentFolder) => {
+          if (!effectiveSidebarOpen) {
+            if (isMobile) setMobileSidebarOpen(true);
+            else toggleSidebar();
+          }
+          updateSettings({ sidebarTab: 'files' });
+          setExternalCreateSubfolderParent(parentFolder);
         }}
         onRenameFolder={(folder) => {
           if (!effectiveSidebarOpen) {

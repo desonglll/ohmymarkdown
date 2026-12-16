@@ -125,7 +125,7 @@ export function normalizeFolderName(raw: string | undefined | null): string {
     .map((seg) => seg.trim())
     .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..')
     .join('/')
-    .slice(0, 80);
+    .slice(0, 160);
   return cleaned;
 }
 
