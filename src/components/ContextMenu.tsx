@@ -865,23 +865,43 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     }
 
     if (target.kind === 'file') {
-      const moveItems: MenuEntry[] = normalizedFolders.map((folder) => {
-        const isCurrent = folder === target.docFolder;
-        return {
+      const isRootCurrent = !target.docFolder || !target.docFolder.trim();
+      const moveItems: MenuEntry[] = [
+        {
           kind: 'action',
-          id: `move-${folder}`,
-          label: folder,
-          icon: isCurrent ? (
+          id: 'move-__root__',
+          label: pickLocale(locale, {
+            en: 'Root (/)',
+            zh: '根目录 (/)',
+            ja: 'ルート (/)',
+          }),
+          icon: isRootCurrent ? (
             <FolderOpen size={15} weight="duotone" />
           ) : (
             <FolderSimple size={15} weight="duotone" />
           ),
-          checked: isCurrent,
-          disabled: isCurrent,
-          onSelect: () =>
-            runAndClose(() => onMoveDocToFolder(target.docId, folder)),
-        };
-      });
+          checked: isRootCurrent,
+          disabled: isRootCurrent,
+          onSelect: () => runAndClose(() => onMoveDocToFolder(target.docId, '')),
+        },
+        ...normalizedFolders.map((folder) => {
+          const isCurrent = folder === target.docFolder;
+          return {
+            kind: 'action' as const,
+            id: `move-${folder}`,
+            label: folder,
+            icon: isCurrent ? (
+              <FolderOpen size={15} weight="duotone" />
+            ) : (
+              <FolderSimple size={15} weight="duotone" />
+            ),
+            checked: isCurrent,
+            disabled: isCurrent,
+            onSelect: () =>
+              runAndClose(() => onMoveDocToFolder(target.docId, folder)),
+          };
+        }),
+      ];
 
       const isPinned = pinnedDocIds.includes(target.docId);
       const isFav = favoriteDocIds.includes(target.docId);
@@ -994,20 +1014,40 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
     if (target.kind === 'files-batch') {
       const count = target.docIds.length;
-      const moveItems: MenuEntry[] = normalizedFolders.map((folder) => ({
-        kind: 'action',
-        id: `batch-move-${folder}`,
-        label: folder,
-        icon: <FolderSimple size={15} weight="duotone" />,
-        onSelect: () =>
-          runAndClose(() => {
-            if (onMoveDocsToFolder) {
-              onMoveDocsToFolder(target.docIds, folder);
-            } else {
-              for (const id of target.docIds) onMoveDocToFolder(id, folder);
-            }
+      const moveItems: MenuEntry[] = [
+        {
+          kind: 'action',
+          id: 'batch-move-__root__',
+          label: pickLocale(locale, {
+            en: 'Root (/)',
+            zh: '根目录 (/)',
+            ja: 'ルート (/)',
           }),
-      }));
+          icon: <FolderSimple size={15} weight="duotone" />,
+          onSelect: () =>
+            runAndClose(() => {
+              if (onMoveDocsToFolder) {
+                onMoveDocsToFolder(target.docIds, '');
+              } else {
+                for (const id of target.docIds) onMoveDocToFolder(id, '');
+              }
+            }),
+        },
+        ...normalizedFolders.map((folder) => ({
+          kind: 'action' as const,
+          id: `batch-move-${folder}`,
+          label: folder,
+          icon: <FolderSimple size={15} weight="duotone" />,
+          onSelect: () =>
+            runAndClose(() => {
+              if (onMoveDocsToFolder) {
+                onMoveDocsToFolder(target.docIds, folder);
+              } else {
+                for (const id of target.docIds) onMoveDocToFolder(id, folder);
+              }
+            }),
+        })),
+      ];
 
       return [
         {

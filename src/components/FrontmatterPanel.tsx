@@ -682,8 +682,8 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
               </div>
             ) : (
               <Select
-                value={doc.folder && doc.folder.trim() ? doc.folder : 'Notes'}
-                onValueChange={onMoveFolder}
+                value={doc.folder && doc.folder.trim() ? doc.folder : '__root__'}
+                onValueChange={(val) => onMoveFolder(val === '__root__' ? '' : val)}
               >
                 <SelectTrigger
                   className="h-auto w-auto min-w-0 max-w-[180px] gap-1.5 rounded-md border-[var(--subtle-border-color)] bg-[var(--side-bar-bg-color)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted-text-color)] hover:bg-[var(--hover-bg)] hover:border-[var(--subtle-border-color)]"
@@ -703,6 +703,9 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                   </span>
                 </SelectTrigger>
                 <SelectContent className="min-w-[180px]">
+                  <SelectItem value="__root__">
+                    {locale === 'zh-CN' ? '根目录 (/)' : locale === 'ja' ? 'ルート (/)' : 'Root (/)'}
+                  </SelectItem>
                   {folderOptions.map((folder) => (
                     <SelectItem key={folder} value={folder}>
                       {folder}

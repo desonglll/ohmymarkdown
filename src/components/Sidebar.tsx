@@ -561,6 +561,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           prev.includes(targetId) ? prev : [...prev, targetId]
         );
       }
+
+      // Always clear @headless-tree's internal drag state after drop so the
+      // root drop zone never gets stuck visible when a dragged DOM node unmounts.
+      setRootDropActive(false);
+      target.item.getTree().applySubStateUpdate('dnd', () => undefined);
     },
     hotkeys: {
       customDeleteSelected: {
@@ -680,16 +685,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   }, [inlineCreate, onCreateFolder]);
 
-  // Resolve target folder for top-toolbar "New File" / "New Folder" buttons (exact VSCode behavior!)
+  // Resolve target folder for top-toolbar "New File" button (respects explicit root focus!)
   const resolveFocusedFolderPath = useCallback((): string => {
-    const candidateId = focusedItem ?? selectedItems[0] ?? (activeDocId ? docNodeId(activeDocId) : null);
+    const candidateId = focusedItem ?? selectedItems[0] ?? null;
     if (candidateId) {
       const node = treeModelRef.current.nodes[candidateId];
       if (node && node.kind === 'folder') return node.folderPath;
       if (node && node.kind === 'doc') return node.folderPath;
     }
     return '';
-  }, [activeDocId, focusedItem, selectedItems]);
+  }, [focusedItem, selectedItems]);
 
   // Selected document IDs for multi-select batch bar
   const selectedDocIds = useMemo(() => {
@@ -756,11 +761,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     window.addEventListener('mouseup', onUp);
   };
 
+  const clearTreeDragState = useCallback(() => {
+    setRootDropActive(false);
+    if (tree.getState().dnd) {
+      tree.applySubStateUpdate('dnd', () => undefined);
+    }
+  }, [tree]);
+
   // Root-zone drop handler so users can drag nested folders or files back to workspace root
   const handleRootZoneDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    setRootDropActive(false);
+    e.stopPropagation();
     const dragged = tree.getState().dnd?.draggedItems ?? [];
+    clearTreeDragState();
     if (dragged.length === 0) return;
     const docIds: string[] = [];
     const folderPaths: string[] = [];
@@ -829,6 +842,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const visibleItems = tree.getItems();
   const isDragging = Boolean(tree.getState().dnd?.draggedItems?.length);
+
+  // Global drag-cleanup safety net: if the browser drops outside the tree, cancels via Escape,
+  // or unmounts the dragged DOM node before `dragend` fires, always clear stuck DnD state.
+  useEffect(() => {
+    if (!isDragging && !rootDropActive) return;
+    const onEnd = () => {
+      // Let React `onDrop` run first on the current event turn, then guarantee cleanup
+      requestAnimationFrame(() => clearTreeDragState());
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') clearTreeDragState();
+    };
+    window.addEventListener('dragend', onEnd, true);
+    window.addEventListener('drop', onEnd, true);
+    window.addEventListener('pointerup', onEnd, true);
+    window.addEventListener('blur', clearTreeDragState);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('dragend', onEnd, true);
+      window.removeEventListener('drop', onEnd, true);
+      window.removeEventListener('pointerup', onEnd, true);
+      window.removeEventListener('blur', clearTreeDragState);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isDragging, rootDropActive, clearTreeDragState]);
 
   const sidebarContent = (
     <div className="flex flex-col h-full min-h-0">
@@ -1441,14 +1479,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => {
-              const targetFolder = resolveFocusedFolderPath() || 'Notes';
+              const targetFolder = resolveFocusedFolderPath();
               onCreateDoc(targetFolder);
             }}
             className="w-[26px] h-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
             style={{ color: 'var(--muted-text-color)' }}
             title={pick(
-              '新建文档（在当前选中文件夹内）',
-              'New File (in selected folder)',
+              '新建文档（在当前选中目录或根目录）',
+              'New File (in selected folder or root)',
               '新規ファイル'
             )}
             aria-label={t('menu.newDoc')}
@@ -1459,18 +1497,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {onCreateFolder ? (
             <button
               type="button"
-              onClick={() => startInlineSubfolder(resolveFocusedFolderPath())}
+              onClick={() => startInlineSubfolder('')}
               className="w-[26px] h-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
               style={{
-                color: inlineCreate ? 'var(--accent-color)' : 'var(--muted-text-color)',
-                backgroundColor: inlineCreate ? 'var(--active-item-bg)' : undefined,
+                color: inlineCreate?.parentPath === '' ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                backgroundColor: inlineCreate?.parentPath === '' ? 'var(--active-item-bg)' : undefined,
               }}
               title={pick(
-                '新建文件夹 / 子文件夹（在当前选中目录下）',
-                'New Folder / Subfolder',
-                '新規フォルダ / サブフォルダ'
+                '在根目录新建一级文件夹（子文件夹可在文件夹行右侧点击新建）',
+                'New Root Folder (use folder row action for subfolders)',
+                'ルートに新規フォルダを作成'
               )}
-              aria-label={pick('新建文件夹', 'New Folder', '新規フォルダ')}
+              aria-label={pick('新建根目录文件夹', 'New Root Folder', 'ルートに新規フォルダ')}
             >
               <FolderSimplePlus size={15} weight="regular" />
             </button>
@@ -2224,7 +2262,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* Flexible Empty Root Drop Area (drop dragged subfolder/file here to move to workspace root!) */}
+        {/* Flexible Empty Root Drop Area (click to focus root; drop dragged subfolder/file to move to root) */}
         <div
           className="flex-1 min-h-[36px] mx-1.5 mt-1 rounded-md transition-colors flex items-center justify-center"
           style={{
@@ -2234,12 +2272,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 : '1px dashed transparent',
             backgroundColor: rootDropActive ? 'var(--active-item-bg)' : undefined,
           }}
+          onClick={() => {
+            if (isDragging) {
+              clearTreeDragState();
+              return;
+            }
+            setFocusedItem(null);
+            setSelectedItems([]);
+          }}
           onDragOver={(e) => {
             if (!isDragging) return;
             e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
             setRootDropActive(true);
           }}
-          onDragLeave={() => setRootDropActive(false)}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setRootDropActive(false);
+            }
+          }}
           onDrop={handleRootZoneDrop}
         >
           {isDragging ? (

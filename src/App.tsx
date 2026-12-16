@@ -1818,12 +1818,14 @@ export function App() {
           }}
           onMoveDocToFolder={(docId, folder) => {
             moveDocumentToFolder(docId, folder);
-            echoMessage(`Moved to ${folder}`);
+            echoMessage(folder ? `Moved to ${folder}` : '已移至根目录');
           }}
           onMoveDocsToFolder={(docIds, folder) => {
             const count = moveDocumentsToFolder(docIds, folder);
             if (count > 0) {
-              echoMessage(`Moved ${count} document(s) to ${folder}`);
+              echoMessage(
+                folder ? `Moved ${count} document(s) to ${folder}` : `已将 ${count} 篇文档移至根目录`
+              );
             }
           }}
           onOpenSubpage={(docId) => openSubpageIdInDrawer(docId, false)}
@@ -1977,7 +1979,7 @@ export function App() {
                   }}
                   onMoveFolder={(folder) => {
                     moveDocumentToFolder(activeDoc.id, folder);
-                    echoMessage(`Moved to ${folder}`);
+                    echoMessage(folder ? `Moved to ${folder}` : '已移至根目录');
                   }}
                   onChangeFrontmatter={handleChangeFrontmatter}
                   onRenameTitle={(nextTitle) => renameDocument(activeDoc.id, nextTitle)}
@@ -2571,13 +2573,15 @@ export function App() {
         }}
         onMoveDocToFolder={(docId, folder) => {
           moveDocumentToFolder(docId, folder);
-          echoMessage(`Moved to ${folder}`);
+          echoMessage(folder ? `Moved to ${folder}` : '已移至根目录');
         }}
         onMoveDocsToFolder={(docIds, folder) => {
           const count = moveDocumentsToFolder(docIds, folder);
           setClearSelectionSeq((n) => n + 1);
           if (count > 0) {
-            echoMessage(`Moved ${count} document(s) to ${folder}`);
+            echoMessage(
+              folder ? `Moved ${count} document(s) to ${folder}` : `已将 ${count} 篇文档移至根目录`
+            );
           }
         }}
         onClearSelection={() => setClearSelectionSeq((n) => n + 1)}

@@ -299,7 +299,7 @@ function remoteToLocal(remote: RemoteDocPayload): MarkdownDocument {
   return {
     id: remote.id,
     title: remote.title,
-    folder: remote.folder || 'Notes',
+    folder: typeof remote.folder === 'string' ? remote.folder.trim() : '',
     tags: normalizeTagsClient(remote.tags),
     content: remote.content,
     createdAt: remote.createdAt,
@@ -1593,13 +1593,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       }
     },
 
-    createDocument: (title?: string, folder = 'Notes', content?: string, tags?: string[]) => {
+    createDocument: (title?: string, folder?: string, content?: string, tags?: string[]) => {
       const { documents, folders } = get();
       const now = Date.now();
       const baseTitle = title?.trim() || `Untitled ${documents.length + 1}.md`;
       const normalizedTitle = baseTitle.endsWith('.md') ? baseTitle : `${baseTitle}.md`;
       const displayName = normalizedTitle.replace(/\.md$/i, '');
-      const normalizedFolder = folder.trim() || 'Notes';
+      const normalizedFolder =
+        folder === undefined ? 'Notes' : folder.trim();
       const normalizedTags = normalizeTagsClient(tags);
 
       const rawBody = content ?? '';
@@ -1621,9 +1622,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       };
 
       const nextDocuments = [newDoc, ...documents];
-      const nextFolders = folders.includes(normalizedFolder)
-        ? folders
-        : [...folders, normalizedFolder].sort((a, b) => a.localeCompare(b));
+      const nextFolders =
+        !normalizedFolder || folders.includes(normalizedFolder)
+          ? folders
+          : [...folders, normalizedFolder].sort((a, b) => a.localeCompare(b));
       persistActiveDocId(newDoc.id);
       const { openTabIds, pinnedTabIds, activeDocId: prevActiveId, navHistory } = get();
       const createdTabs = openTabInList(openTabIds, pinnedTabIds, newDoc.id, prevActiveId);
@@ -1818,7 +1820,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     },
 
     moveDocumentsToFolder: (ids: string[], folder: string) => {
-      const targetFolder = folder.trim() || 'Notes';
+      const targetFolder = folder.trim();
       const idSet = new Set(ids);
       if (idSet.size === 0) return 0;
 
@@ -1834,9 +1836,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
 
       if (movedDocs.length === 0) return 0;
 
-      const nextFolders = folders.includes(targetFolder)
-        ? folders
-        : [...folders, targetFolder].sort((a, b) => a.localeCompare(b));
+      const nextFolders =
+        !targetFolder || folders.includes(targetFolder)
+          ? folders
+          : [...folders, targetFolder].sort((a, b) => a.localeCompare(b));
 
       set({ documents: nextDocuments, folders: nextFolders, lastSavedAt: now });
       for (const updatedDoc of movedDocs) {
@@ -1955,7 +1958,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       set((s) => {
         const nextDocs = s.documents.map((d) => {
           if (d.folder === target || d.folder.startsWith(`${target}/`)) {
-            return { ...d, folder: fallback || 'Notes', updatedAt: Date.now() };
+            return { ...d, folder: fallback, updatedAt: Date.now() };
           }
           return d;
         });
@@ -1969,7 +1972,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       });
 
       try {
-        const folders = await cloudSync.deleteFolder(target, fallback || 'Notes');
+        const folders = await cloudSync.deleteFolder(target, fallback);
         set({ folders });
       } catch {
         // Ignore offline error
