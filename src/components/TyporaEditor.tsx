@@ -427,6 +427,40 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       }
     }, []);
 
+    const measureAiAnchorCoords = useCallback(
+      (targetView: EditorView, anchorPos: number) => {
+        const safePos = Math.max(0, Math.min(anchorPos, targetView.state.doc.length));
+        const cursorCoords = targetView.coordsAtPos(safePos);
+        const ghostEl = targetView.dom.querySelector('.cm-ai-ghost-text') as HTMLElement | null;
+        const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : null;
+
+        if (cursorCoords && ghostRect && ghostRect.height > 0) {
+          setAiAnchorCoords({
+            top: Math.min(cursorCoords.top, ghostRect.top),
+            bottom: Math.max(cursorCoords.bottom, ghostRect.bottom),
+            left: Math.min(cursorCoords.left, ghostRect.left),
+          });
+          return;
+        }
+        if (ghostRect && ghostRect.height > 0) {
+          setAiAnchorCoords({
+            top: ghostRect.top,
+            bottom: ghostRect.bottom,
+            left: ghostRect.left,
+          });
+          return;
+        }
+        if (cursorCoords) {
+          setAiAnchorCoords({
+            top: cursorCoords.top,
+            bottom: cursorCoords.bottom,
+            left: cursorCoords.left,
+          });
+        }
+      },
+      []
+    );
+
     const dismissAiGhost = useCallback(
       (targetView?: EditorView | null) => {
         cancelAiInFlight();
@@ -1066,12 +1100,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         const curView = viewRef.current;
         const activeAi = curView?.state.field(aiGhostStateField, false);
         if (curView && activeAi && (activeAi.phase !== 'idle' || activeAi.steeringOpen)) {
-          const c = curView.coordsAtPos(
-            Math.max(0, Math.min(activeAi.anchorPos, curView.state.doc.length))
-          );
-          if (c) {
-            setAiAnchorCoords({ top: c.top, bottom: c.bottom, left: c.left });
-          }
+          measureAiAnchorCoords(curView, activeAi.anchorPos);
         }
       };
 
@@ -1626,12 +1655,15 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
               cancelAiInFlight();
             }
           } else {
-            const c = update.view.coordsAtPos(
-              Math.max(0, Math.min(nextAi.anchorPos, update.state.doc.length))
-            );
-            if (c) {
-              setAiAnchorCoords({ top: c.top, bottom: c.bottom, left: c.left });
-            }
+            const targetView = update.view;
+            const anchor = nextAi.anchorPos;
+            measureAiAnchorCoords(targetView, anchor);
+            // Re-measure on next animation frame after CM6 paints multi-line .cm-ai-ghost-text
+            window.requestAnimationFrame(() => {
+              if (viewRef.current === targetView) {
+                measureAiAnchorCoords(targetView, anchor);
+              }
+            });
           }
         }
 
@@ -1746,12 +1778,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
         const activeAi = view.state.field(aiGhostStateField, false);
         if (activeAi && (activeAi.phase !== 'idle' || activeAi.steeringOpen)) {
-          const c = view.coordsAtPos(
-            Math.max(0, Math.min(activeAi.anchorPos, view.state.doc.length))
-          );
-          if (c) {
-            setAiAnchorCoords({ top: c.top, bottom: c.bottom, left: c.left });
-          }
+          measureAiAnchorCoords(view, activeAi.anchorPos);
         }
         if (scrollSpyRaf === null) {
           scrollSpyRaf = requestAnimationFrame(() => {
