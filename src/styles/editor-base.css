@@ -2060,6 +2060,8 @@
 .typomark-review-prose .katex-display {
   margin: 0.8em 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
 }
 
 /* Restrained, rational surface styling for Concept Vault cards */

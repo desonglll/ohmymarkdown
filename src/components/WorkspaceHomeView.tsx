@@ -8,7 +8,6 @@ import {
   CaretDown,
   CaretUp,
   Clock,
-  Eye,
   FilePlus,
   FileText,
   LinkSimple,
@@ -512,25 +511,6 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                         >
                           {hero.displayName}
                         </button>
-
-                        {!heroExpanded ? (
-                          <p
-                            className="text-[13px] leading-relaxed"
-                            style={{ color: 'var(--muted-text-color)' }}
-                          >
-                            {hero.bodyMarkdown
-                              ? pick(
-                                  '先尝试在脑海里回忆定义、公式或适用场景，再展开详解核对并评分。',
-                                  'Recall the core definition or formula first, then reveal your explanation to grade recall.',
-                                  'まず頭の中で定義や数式を思い出してから、解説を表示して評価してください。'
-                                )
-                              : pick(
-                                  '这张概念卡尚未编写正文详解，点击「在标签页编辑」补充。',
-                                  'No explanation body yet. Open in a tab to write your notes.',
-                                  '解説がまだありません。タブで開いて追加できます。'
-                                )}
-                          </p>
-                        ) : null}
                       </div>
 
                       <div className="flex flex-col items-end gap-2 shrink-0">
@@ -591,12 +571,12 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                       ) : null}
                     </div>
 
-                    {/* Action Bar */}
+                    {/* Action Bar — fixed-width toggle button so neighbors NEVER shift horizontally or vertically */}
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={() => setHeroExpanded((v) => !v)}
-                        className="h-[34px] px-4 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
+                        className="h-[34px] min-w-[108px] px-3.5 rounded-lg text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
                         style={{
                           backgroundColor: 'var(--accent-color)',
                           color: '#ffffff',
@@ -605,12 +585,12 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                         {heroExpanded ? (
                           <CaretUp size={14} weight="bold" />
                         ) : (
-                          <Eye size={14} weight="bold" />
+                          <CaretDown size={14} weight="bold" />
                         )}
                         <span>
                           {heroExpanded
-                            ? pick('收起详解', 'Hide Explanation', '解説を閉じる')
-                            : pick('展开详解并评分', 'Show Explanation', '解説を表示')}
+                            ? pick('收起详解', 'Hide Notes', '解説を閉じる')
+                            : pick('展开详解', 'Show Notes', '解説を表示')}
                         </span>
                       </button>
 
@@ -666,7 +646,7 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                         style={{ borderColor: 'var(--subtle-border-color)' }}
                       >
                         <div
-                          className="px-5 sm:px-6 py-4 max-h-[320px] overflow-y-auto select-text"
+                          className="px-5 sm:px-6 py-4 max-h-[420px] overflow-y-auto select-text"
                           style={{ backgroundColor: 'var(--bg-color)' }}
                         >
                           {heroRendering ? (
@@ -700,20 +680,10 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                           }}
                         >
                           <div
-                            className="text-[11px] flex items-center justify-between"
+                            className="text-[11px]"
                             style={{ color: 'var(--muted-text-color)' }}
                           >
-                            <span>
-                              {pick('根据回忆流畅度评分，更新 FSRS-5 下次复习时间：', 'Rate your recall to update FSRS-5 schedule:', '思い出しやすさを評価：')}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setHeroExpanded(false)}
-                              className="inline-flex items-center gap-0.5 hover:underline cursor-pointer"
-                            >
-                              <span>{pick('收起', 'Collapse', '閉じる')}</span>
-                              <CaretDown size={11} className="rotate-180" />
-                            </button>
+                            {pick('根据回忆流畅度评分，更新 FSRS-5 下次复习时间：', 'Rate your recall to update FSRS-5 schedule:', '思い出しやすさを評価：')}
                           </div>
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             {INLINE_RATINGS.map((spec) => {
