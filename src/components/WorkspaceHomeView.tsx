@@ -5,11 +5,12 @@ import {
   ArrowUpRight,
   Article,
   Brain,
+  CaretDown,
+  CaretUp,
   Clock,
   Eye,
   FilePlus,
   FileText,
-  FlipHorizontal,
   LinkSimple,
   MagnifyingGlass,
   Plus,
@@ -63,8 +64,6 @@ const INLINE_RATINGS: readonly {
   color: string;
   bg: string;
   border: string;
-  exitX: number;
-  exitRotate: number;
 }[] = [
   {
     rating: 1,
@@ -72,10 +71,8 @@ const INLINE_RATINGS: readonly {
     en: 'Again',
     ja: 'もう一度',
     color: '#dc2626',
-    bg: 'rgba(220, 38, 38, 0.09)',
-    border: 'rgba(220, 38, 38, 0.28)',
-    exitX: -140,
-    exitRotate: -6,
+    bg: 'rgba(220, 38, 38, 0.08)',
+    border: 'rgba(220, 38, 38, 0.25)',
   },
   {
     rating: 2,
@@ -83,10 +80,8 @@ const INLINE_RATINGS: readonly {
     en: 'Hard',
     ja: '難しい',
     color: '#d97706',
-    bg: 'rgba(217, 119, 6, 0.09)',
-    border: 'rgba(217, 119, 6, 0.28)',
-    exitX: -90,
-    exitRotate: -3,
+    bg: 'rgba(217, 119, 6, 0.08)',
+    border: 'rgba(217, 119, 6, 0.25)',
   },
   {
     rating: 3,
@@ -94,10 +89,8 @@ const INLINE_RATINGS: readonly {
     en: 'Good',
     ja: '正解',
     color: '#059669',
-    bg: 'rgba(5, 150, 105, 0.1)',
-    border: 'rgba(5, 150, 105, 0.3)',
-    exitX: 140,
-    exitRotate: 5,
+    bg: 'rgba(5, 150, 105, 0.09)',
+    border: 'rgba(5, 150, 105, 0.28)',
   },
   {
     rating: 4,
@@ -105,10 +98,8 @@ const INLINE_RATINGS: readonly {
     en: 'Easy',
     ja: '簡単',
     color: '#2563eb',
-    bg: 'rgba(37, 99, 235, 0.09)',
-    border: 'rgba(37, 99, 235, 0.28)',
-    exitX: 180,
-    exitRotate: 7,
+    bg: 'rgba(37, 99, 235, 0.08)',
+    border: 'rgba(37, 99, 235, 0.25)',
   },
 ];
 
@@ -136,13 +127,9 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
 
   const [newConceptOpen, setNewConceptOpen] = useState(false);
   const [newConceptTitle, setNewConceptTitle] = useState('');
-  const [heroFlipped, setHeroFlipped] = useState(false);
+  const [heroExpanded, setHeroExpanded] = useState(false);
   const [heroHtml, setHeroHtml] = useState('');
   const [heroRendering, setHeroRendering] = useState(false);
-  const [heroExitVector, setHeroExitVector] = useState<{ x: number; rotate: number }>({
-    x: -110,
-    rotate: -4,
-  });
   const gridClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const greeting = useMemo(() => {
@@ -156,7 +143,6 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
     return userDisplayName ? `${base}，${userDisplayName}` : base;
   }, [locale, userDisplayName]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Compute FSRS memory metrics for every Concept Card in the Concept Vault
   const conceptDashboard = useMemo(() => {
     const now = Date.now();
     const conceptDocs = documents.filter((d) => isSubpageDocument(d));
@@ -227,15 +213,15 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
     ? getProficiencyVisualMeta(hero.summary.level, locale)
     : null;
 
-  // Reset inline flip state whenever the recommended Hero card changes
+  // Reset expanded answer when switching to another concept card
   useEffect(() => {
-    setHeroFlipped(false);
+    setHeroExpanded(false);
     setHeroHtml('');
   }, [hero?.docId]);
 
-  // Dynamically render Markdown + KaTeX ONLY when user flips the Hero card inline (zero initial bundle overhead)
+  // Dynamically load Markdown + KaTeX renderer only when user expands explanation
   useEffect(() => {
-    if (!heroFlipped || !hero) return;
+    if (!heroExpanded || !hero) return;
     if (!hero.bodyMarkdown) {
       setHeroHtml('');
       setHeroRendering(false);
@@ -260,7 +246,7 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [heroFlipped, hero?.docId, hero?.bodyMarkdown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [heroExpanded, hero?.docId, hero?.bodyMarkdown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pinnedAndFavoriteDocs = useMemo(() => {
     const pinnedSet = new Set(pinnedDocIds);
@@ -304,15 +290,8 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
         }}
       >
         <div className="max-w-[880px] mx-auto space-y-7 pb-12">
-          {/* ================================================================= */}
-          {/* Greeting + Quick Actions Header                                   */}
-          {/* ================================================================= */}
-          <motion.header
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="flex flex-col sm:flex-row sm:items-end justify-between gap-4"
-          >
+          {/* Greeting + Quick Actions Header */}
+          <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5 min-w-0">
               <h1
                 className="text-[24px] sm:text-[28px] font-bold tracking-tight"
@@ -326,10 +305,8 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              <motion.button
+              <button
                 type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.97 }}
                 onClick={onOpenGlobalSearch}
                 className="h-[32px] px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
                 style={{
@@ -340,12 +317,10 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
               >
                 <MagnifyingGlass size={13} />
                 <span>{pick('搜索', 'Search', '検索')}</span>
-              </motion.button>
+              </button>
 
-              <motion.button
+              <button
                 type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.97 }}
                 onClick={() => setNewConceptOpen((v) => !v)}
                 className="h-[32px] px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
                 style={{
@@ -356,14 +331,12 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
               >
                 <Article size={13} weight="duotone" />
                 <span>{pick('新建概念卡', 'New Concept', '新規概念')}</span>
-              </motion.button>
+              </button>
 
-              <motion.button
+              <button
                 type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.97 }}
                 onClick={onCreateNewDoc}
-                className="h-[32px] px-3.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                className="h-[32px] px-3.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--accent-color)',
                   color: '#ffffff',
@@ -371,74 +344,62 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
               >
                 <FilePlus size={13} weight="bold" />
                 <span>{pick('新建文档', 'New Note', '新規ノート')}</span>
-              </motion.button>
+              </button>
             </div>
-          </motion.header>
+          </header>
 
-          {/* Inline New Concept Card Input */}
-          <AnimatePresence initial={false}>
-            {newConceptOpen ? (
-              <motion.form
-                initial={{ opacity: 0, height: 0, y: -6 }}
-                animate={{ opacity: 1, height: 'auto', y: 0 }}
-                exit={{ opacity: 0, height: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const clean = newConceptTitle.trim();
-                  if (!clean) return;
-                  onCreateNewConcept(clean);
-                  setNewConceptTitle('');
-                  setNewConceptOpen(false);
+          {/* Inline New Concept Card Creator */}
+          {newConceptOpen ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clean = newConceptTitle.trim();
+                if (!clean) return;
+                onCreateNewConcept(clean);
+                setNewConceptTitle('');
+                setNewConceptOpen(false);
+              }}
+              className="rounded-xl border p-3 flex items-center gap-2"
+              style={{
+                backgroundColor: 'var(--side-bar-bg-color)',
+                borderColor: 'color-mix(in srgb, var(--accent-color) 40%, var(--border-color))',
+              }}
+            >
+              <Article size={16} weight="duotone" style={{ color: 'var(--accent-color)' }} />
+              <input
+                type="text"
+                autoFocus
+                value={newConceptTitle}
+                onChange={(e) => setNewConceptTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setNewConceptOpen(false);
+                    setNewConceptTitle('');
+                  }
                 }}
-                className="overflow-hidden"
+                placeholder={pick(
+                  '输入概念名称（如 Softmax、FlashAttention、CAP 定理），回车创建…',
+                  'Enter concept name (e.g. Softmax, FlashAttention) and press Enter…',
+                  '概念名を入力して Enter で作成…'
+                )}
+                className="flex-1 min-w-0 bg-transparent text-[13px] outline-none"
+                style={{ color: 'var(--text-color)' }}
+              />
+              <button
+                type="submit"
+                className="h-[28px] px-3 rounded-md text-[12px] font-medium cursor-pointer shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-color)',
+                  color: '#ffffff',
+                }}
               >
-                <div
-                  className="rounded-xl border p-3 flex items-center gap-2"
-                  style={{
-                    backgroundColor: 'var(--side-bar-bg-color)',
-                    borderColor: 'color-mix(in srgb, var(--accent-color) 40%, var(--border-color))',
-                  }}
-                >
-                  <Article size={16} weight="duotone" style={{ color: 'var(--accent-color)' }} />
-                  <input
-                    type="text"
-                    autoFocus
-                    value={newConceptTitle}
-                    onChange={(e) => setNewConceptTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        setNewConceptOpen(false);
-                        setNewConceptTitle('');
-                      }
-                    }}
-                    placeholder={pick(
-                      '输入要沉淀的概念名称（如 Softmax、FlashAttention、CAP 定理），回车创建…',
-                      'Enter concept name (e.g. Softmax, FlashAttention) and press Enter…',
-                      '概念名を入力して Enter で作成…'
-                    )}
-                    className="flex-1 min-w-0 bg-transparent text-[13px] outline-none"
-                    style={{ color: 'var(--text-color)' }}
-                  />
-                  <button
-                    type="submit"
-                    className="h-[28px] px-3 rounded-md text-[12px] font-medium cursor-pointer shrink-0"
-                    style={{
-                      backgroundColor: 'var(--accent-color)',
-                      color: '#ffffff',
-                    }}
-                  >
-                    {pick('创建并打开', 'Create', '作成')}
-                  </button>
-                </div>
-              </motion.form>
-            ) : null}
-          </AnimatePresence>
+                {pick('创建并打开', 'Create', '作成')}
+              </button>
+            </form>
+          ) : null}
 
-          {/* ================================================================= */}
-          {/* Primary Hero: Interactive 3D-Flip Daily Concept Card Deck         */}
-          {/* ================================================================= */}
-          <section className="space-y-3.5">
+          {/* Daily Concept Card Section */}
+          <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkle size={15} weight="fill" style={{ color: 'var(--accent-color)' }} />
@@ -459,346 +420,258 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                {reviewedTodayCount > 0 ? (
-                  <span
-                    className="text-[11.5px] px-2.5 py-0.5 rounded-full tabular-nums font-medium"
-                    style={{
-                      backgroundColor: 'rgba(5, 150, 105, 0.11)',
-                      color: '#059669',
-                    }}
-                  >
-                    {pick(
-                      `今日已完成 ${reviewedTodayCount} 张`,
-                      `${reviewedTodayCount} today`,
-                      `本日 ${reviewedTodayCount} 枚`
-                    )}
-                  </span>
-                ) : null}
-              </div>
+              {reviewedTodayCount > 0 ? (
+                <span
+                  className="text-[11.5px] px-2.5 py-0.5 rounded-full tabular-nums font-medium"
+                  style={{
+                    backgroundColor: 'rgba(5, 150, 105, 0.11)',
+                    color: '#059669',
+                  }}
+                >
+                  {pick(
+                    `今日已完成 ${reviewedTodayCount} 张`,
+                    `${reviewedTodayCount} reviewed today`,
+                    `本日 ${reviewedTodayCount} 枚`
+                  )}
+                </span>
+              ) : null}
             </div>
 
             {hero && heroVisual ? (
-              <div className="relative pb-3">
-                {/* Physical Deck Ghost Layers behind Today's Card */}
-                {conceptDashboard.totalCount >= 3 ? (
-                  <div
-                    aria-hidden="true"
-                    className="concept-deck-ghost absolute inset-x-6 bottom-0 top-5 rounded-2xl border opacity-45"
-                    style={{
-                      backgroundColor: 'var(--side-bar-bg-color)',
-                      borderColor: 'var(--border-color)',
-                    }}
-                  />
-                ) : null}
-                {conceptDashboard.totalCount >= 2 ? (
-                  <div
-                    aria-hidden="true"
-                    className="concept-deck-ghost absolute inset-x-3 bottom-1.5 top-2.5 rounded-2xl border opacity-75"
-                    style={{
-                      backgroundColor: 'var(--side-bar-bg-color)',
-                      borderColor: 'var(--border-color)',
-                    }}
-                  />
-                ) : null}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={hero.docId}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                  className="rounded-2xl border overflow-hidden"
+                  style={{
+                    backgroundColor: 'var(--bg-color)',
+                    borderColor:
+                      'color-mix(in srgb, var(--accent-color) 28%, var(--border-color))',
+                    boxShadow: '0 2px 12px -6px rgba(15, 23, 42, 0.08)',
+                  }}
+                >
+                  {/* Card Top Summary */}
+                  <div className="p-5 sm:p-6 space-y-4">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="space-y-2 min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: heroVisual.bg,
+                              color: heroVisual.color,
+                              border: `1px solid ${heroVisual.border}`,
+                            }}
+                          >
+                            <Brain size={12} weight="duotone" />
+                            <span>{heroVisual.label}</span>
+                          </span>
 
-                {/* Animated Hero Card with Inline 3D Flip + Quick Rating */}
-                <div className="relative z-10 concept-flip-scene">
-                  <AnimatePresence mode="popLayout" initial={false}>
-                    <motion.div
-                      key={hero.docId}
-                      initial={{ opacity: 0, y: 14, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{
-                        opacity: 0,
-                        x: heroExitVector.x,
-                        rotate: heroExitVector.rotate,
-                        scale: 0.95,
-                        transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] },
-                      }}
-                      transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                      className={`concept-flip-inner ${heroFlipped ? 'is-flipped' : ''}`}
-                    >
-                      {/* ----------------- HERO FRONT FACE ----------------- */}
-                      <div
-                        onClick={() => {
-                          if (!heroFlipped) setHeroFlipped(true);
-                        }}
-                        className={`concept-flip-face concept-deck-hero rounded-2xl border p-5 sm:p-6 space-y-4 ${
-                          heroFlipped ? 'pointer-events-none' : 'cursor-pointer'
-                        }`}
-                        style={{
-                          backgroundColor: 'var(--bg-color)',
-                          borderColor:
-                            'color-mix(in srgb, var(--accent-color) 28%, var(--border-color))',
-                          position: heroFlipped ? 'absolute' : 'relative',
-                          inset: heroFlipped ? 0 : undefined,
-                        }}
-                      >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="space-y-2.5 min-w-0 flex-1">
-                            {/* Status Pills */}
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span
-                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
-                                style={{
-                                  backgroundColor: heroVisual.bg,
-                                  color: heroVisual.color,
-                                  border: `1px solid ${heroVisual.border}`,
-                                }}
-                              >
-                                <Brain size={12} weight="duotone" />
-                                <span>{heroVisual.label}</span>
-                              </span>
-
-                              {hero.parentTitle ? (
-                                <span
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px]"
-                                  style={{
-                                    backgroundColor: 'var(--side-bar-bg-color)',
-                                    color: 'var(--muted-text-color)',
-                                    border: '1px solid var(--subtle-border-color)',
-                                  }}
-                                >
-                                  <LinkSimple size={11} />
-                                  <span>
-                                    {pick(
-                                      `源自：${hero.parentTitle}`,
-                                      `From: ${hero.parentTitle}`,
-                                      `元文書：${hero.parentTitle}`
-                                    )}
-                                  </span>
-                                </span>
-                              ) : null}
-
-                              {hero.backlinkCount > 0 ? (
-                                <span
-                                  className="text-[11px] tabular-nums"
-                                  style={{ color: 'var(--muted-text-color)' }}
-                                >
-                                  {pick(
-                                    `被 ${hero.referrerDocCount} 篇文档引用 ${hero.backlinkCount} 次`,
-                                    `Linked ${hero.backlinkCount}× in ${hero.referrerDocCount} note(s)`,
-                                    `${hero.backlinkCount} 回参照`
-                                  )}
-                                </span>
-                              ) : null}
-                            </div>
-
-                            {/* Concept Title */}
-                            <h3
-                              className="text-[24px] sm:text-[28px] font-bold tracking-tight leading-snug"
-                              style={{ color: 'var(--heading-color)' }}
+                          {hero.parentTitle ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px]"
+                              style={{
+                                backgroundColor: 'var(--side-bar-bg-color)',
+                                color: 'var(--muted-text-color)',
+                                border: '1px solid var(--subtle-border-color)',
+                              }}
                             >
-                              {hero.displayName}
-                            </h3>
+                              <LinkSimple size={11} />
+                              <span>
+                                {pick(
+                                  `源自：${hero.parentTitle}`,
+                                  `From: ${hero.parentTitle}`,
+                                  `元文書：${hero.parentTitle}`
+                                )}
+                              </span>
+                            </span>
+                          ) : null}
 
-                            <p
-                              className="text-[13px] leading-relaxed"
+                          {hero.backlinkCount > 0 ? (
+                            <span
+                              className="text-[11px] tabular-nums"
                               style={{ color: 'var(--muted-text-color)' }}
                             >
-                              {hero.bodyMarkdown
-                                ? pick(
-                                    '点击卡片任意处即可 3D 翻面速览你的详解与公式，并直接评分记录 FSRS 记忆曲线。',
-                                    'Click anywhere on this card to flip in 3D, check your explanation, and rate recall right here.',
-                                    'カードをクリックすると 3D でめくれて、その場で解説確認と FSRS 評価ができます。'
-                                  )
-                                : pick(
-                                    '这张概念卡尚未编写正文详解，点击「在标签页编辑」补充你的理解吧。',
-                                    'No explanation body yet. Open in a tab to write your notes.',
-                                    '解説がまだありません。タブで開いて追加しましょう。'
-                                  )}
-                            </p>
-                          </div>
-
-                          {/* Right Precision SVG Proficiency Ring */}
-                          <div className="flex flex-col items-end gap-2 shrink-0">
-                            <ProficiencyRing
-                              percent={hero.summary.proficiencyScore}
-                              color={heroVisual.color}
-                              size={58}
-                              strokeWidth={4.5}
-                              isNew={hero.state.reps === 0}
-                            />
-                            {conceptDashboard.totalCount > 1 ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setHeroExitVector({ x: -110, rotate: -4 });
-                                  onSkipDailyConcept(hero.docId);
-                                }}
-                                className="h-[24px] px-2 rounded-md text-[11px] inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                                style={{ color: 'var(--muted-text-color)' }}
-                                title={pick('换一张推荐概念卡', 'Next concept card', '別のカードへ')}
-                              >
-                                <ArrowsClockwise size={11.5} weight="bold" />
-                                <span>{pick('换一张', 'Next', '次へ')}</span>
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        {/* Telemetry Row */}
-                        <div
-                          className="flex items-center justify-between gap-2 text-[11px] tabular-nums pt-1 border-t flex-wrap"
-                          style={{
-                            borderColor: 'var(--subtle-border-color)',
-                            color: 'var(--muted-text-color)',
-                          }}
-                        >
-                          {hero.state.reps > 0 ? (
-                            <span>
                               {pick(
-                                `保留率 R ${Math.round(hero.summary.retrievability * 100)}% · 稳定度 S ${hero.state.stability.toFixed(1)} 天 · 难度 D ${hero.state.difficulty.toFixed(1)} · 复习 ${hero.state.reps} 次`,
-                                `R ${Math.round(hero.summary.retrievability * 100)}% · S ${hero.state.stability.toFixed(1)}d · D ${hero.state.difficulty.toFixed(1)} · ${hero.state.reps} reps`,
-                                `保持率 ${Math.round(hero.summary.retrievability * 100)}% · 安定性 ${hero.state.stability.toFixed(1)}日`
+                                `被 ${hero.referrerDocCount} 篇文档引用 ${hero.backlinkCount} 次`,
+                                `Linked ${hero.backlinkCount}× in ${hero.referrerDocCount} note(s)`,
+                                `${hero.backlinkCount} 回参照`
                               )}
-                            </span>
-                          ) : (
-                            <span>
-                              {pick('新概念 · 完成首次评估后生成遗忘曲线', 'New concept · Complete first recall to schedule', '新規概念')}
-                            </span>
-                          )}
-                          {hero.state.reps > 0 ? (
-                            <span>
-                              {hero.summary.isDue
-                                ? pick('已到期 · 建议今日复习', 'Due now', '復習期限')
-                                : pick(
-                                    `${formatSrsInterval(Math.max(0.01, hero.summary.daysUntilDue), locale)}后复习`,
-                                    `Due in ${formatSrsInterval(Math.max(0.01, hero.summary.daysUntilDue), locale)}`,
-                                    `${formatSrsInterval(Math.max(0.01, hero.summary.daysUntilDue), locale)}後`
-                                  )}
                             </span>
                           ) : null}
                         </div>
 
-                        {/* Primary Actions */}
-                        <div
-                          className="flex items-center gap-2 flex-wrap"
-                          onClick={(e) => e.stopPropagation()}
+                        <button
+                          type="button"
+                          onClick={() => setHeroExpanded((v) => !v)}
+                          className="text-left text-[24px] sm:text-[26px] font-bold tracking-tight hover:underline cursor-pointer block"
+                          style={{ color: 'var(--heading-color)' }}
                         >
-                          <motion.button
-                            type="button"
-                            whileHover={{ y: -1, scale: 1.01 }}
-                            whileTap={{ scale: 0.97 }}
-                            onClick={() => setHeroFlipped(true)}
-                            className="h-[36px] px-4 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
-                            style={{
-                              backgroundColor: 'var(--accent-color)',
-                              color: '#ffffff',
-                            }}
-                          >
-                            <Eye size={15} weight="bold" />
-                            <span>{pick('翻面查看详解', 'Flip Card', 'カードをめくる')}</span>
-                          </motion.button>
+                          {hero.displayName}
+                        </button>
 
-                          <motion.button
-                            type="button"
-                            whileHover={{ y: -1 }}
-                            whileTap={{ scale: 0.97 }}
-                            onClick={() => onStartConceptReview(hero.docId)}
-                            className="h-[36px] px-3.5 rounded-xl border text-[12.5px] font-medium inline-flex items-center gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                            style={{
-                              borderColor:
-                                'color-mix(in srgb, var(--accent-color) 35%, var(--border-color))',
-                              color: 'var(--accent-color)',
-                              backgroundColor:
-                                'color-mix(in srgb, var(--accent-color) 7%, transparent)',
-                            }}
+                        {!heroExpanded ? (
+                          <p
+                            className="text-[13px] leading-relaxed"
+                            style={{ color: 'var(--muted-text-color)' }}
                           >
-                            <Brain size={14} weight="duotone" />
-                            <span>
-                              {conceptDashboard.dueQueueCount > 1
-                                ? pick(
-                                    `沉浸卡片堆复习 (${conceptDashboard.dueQueueCount})`,
-                                    `Deck Review (${conceptDashboard.dueQueueCount})`,
-                                    `デッキ復習 (${conceptDashboard.dueQueueCount})`
-                                  )
-                                : pick('沉浸卡片堆复习', 'Deck Review', 'デッキ復習')}
-                            </span>
-                          </motion.button>
-
-                          <motion.button
-                            type="button"
-                            whileHover={{ y: -1 }}
-                            whileTap={{ scale: 0.97 }}
-                            onClick={() => onOpenDocumentInTab(hero.docId)}
-                            className="h-[36px] px-3 rounded-xl border text-[12.5px] font-medium inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                            style={{
-                              borderColor: 'var(--border-color)',
-                              color: 'var(--text-color)',
-                              backgroundColor: 'var(--side-bar-bg-color)',
-                            }}
-                          >
-                            <ArrowUpRight size={13.5} weight="bold" />
-                            <span>{pick('在标签页编辑', 'Open Tab', 'タブで編集')}</span>
-                          </motion.button>
-                        </div>
+                            {hero.bodyMarkdown
+                              ? pick(
+                                  '先尝试在脑海里回忆定义、公式或适用场景，再展开详解核对并评分。',
+                                  'Recall the core definition or formula first, then reveal your explanation to grade recall.',
+                                  'まず頭の中で定義や数式を思い出してから、解説を表示して評価してください。'
+                                )
+                              : pick(
+                                  '这张概念卡尚未编写正文详解，点击「在标签页编辑」补充。',
+                                  'No explanation body yet. Open in a tab to write your notes.',
+                                  '解説がまだありません。タブで開いて追加できます。'
+                                )}
+                          </p>
+                        ) : null}
                       </div>
 
-                      {/* ----------------- HERO BACK FACE (INLINE EXPLANATION & QUICK GRADE) ----------------- */}
-                      <div
-                        className={`concept-flip-face concept-flip-back concept-deck-hero rounded-2xl border overflow-hidden flex flex-col ${
-                          heroFlipped ? '' : 'pointer-events-none'
-                        }`}
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        <ProficiencyRing
+                          percent={hero.summary.proficiencyScore}
+                          color={heroVisual.color}
+                          size={54}
+                          strokeWidth={4}
+                          isNew={hero.state.reps === 0}
+                        />
+                        {conceptDashboard.totalCount > 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => onSkipDailyConcept(hero.docId)}
+                            className="h-[24px] px-2 rounded-md text-[11px] inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                            style={{ color: 'var(--muted-text-color)' }}
+                            title={pick('换一张推荐概念卡', 'Next concept card', '別のカードへ')}
+                          >
+                            <ArrowsClockwise size={11.5} weight="bold" />
+                            <span>{pick('换一张', 'Next', '次へ')}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Telemetry Row */}
+                    <div
+                      className="flex items-center justify-between gap-2 text-[11px] tabular-nums pt-2.5 border-t flex-wrap"
+                      style={{
+                        borderColor: 'var(--subtle-border-color)',
+                        color: 'var(--muted-text-color)',
+                      }}
+                    >
+                      {hero.state.reps > 0 ? (
+                        <span>
+                          {pick(
+                            `保留率 R ${Math.round(hero.summary.retrievability * 100)}% · 稳定度 S ${hero.state.stability.toFixed(1)} 天 · 难度 D ${hero.state.difficulty.toFixed(1)} · 复习 ${hero.state.reps} 次`,
+                            `R ${Math.round(hero.summary.retrievability * 100)}% · S ${hero.state.stability.toFixed(1)}d · D ${hero.state.difficulty.toFixed(1)} · ${hero.state.reps} reps`,
+                            `保持率 ${Math.round(hero.summary.retrievability * 100)}% · 安定性 ${hero.state.stability.toFixed(1)}日`
+                          )}
+                        </span>
+                      ) : (
+                        <span>
+                          {pick('新概念 · 完成首次评估后生成 FSRS 遗忘曲线', 'New concept · Rate once to initialize schedule', '新規概念')}
+                        </span>
+                      )}
+
+                      {hero.state.reps > 0 ? (
+                        <span>
+                          {hero.summary.isDue
+                            ? pick('已到期 · 建议今日复习', 'Due now', '復習期限')
+                            : pick(
+                                `${formatSrsInterval(Math.max(0.01, hero.summary.daysUntilDue), locale)}后复习`,
+                                `Due in ${formatSrsInterval(Math.max(0.01, hero.summary.daysUntilDue), locale)}`,
+                                `${formatSrsInterval(Math.max(0.01, hero.summary.daysUntilDue), locale)}後`
+                              )}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {/* Action Bar */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setHeroExpanded((v) => !v)}
+                        className="h-[34px] px-4 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
                         style={{
-                          backgroundColor: 'var(--bg-color)',
-                          borderColor:
-                            'color-mix(in srgb, var(--accent-color) 32%, var(--border-color))',
-                          position: heroFlipped ? 'relative' : 'absolute',
-                          inset: heroFlipped ? undefined : 0,
+                          backgroundColor: 'var(--accent-color)',
+                          color: '#ffffff',
                         }}
                       >
+                        {heroExpanded ? (
+                          <CaretUp size={14} weight="bold" />
+                        ) : (
+                          <Eye size={14} weight="bold" />
+                        )}
+                        <span>
+                          {heroExpanded
+                            ? pick('收起详解', 'Hide Explanation', '解説を閉じる')
+                            : pick('展开详解并评分', 'Show Explanation', '解説を表示')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onStartConceptReview(hero.docId)}
+                        className="h-[34px] px-3.5 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                        style={{
+                          borderColor:
+                            'color-mix(in srgb, var(--accent-color) 35%, var(--border-color))',
+                          color: 'var(--accent-color)',
+                          backgroundColor:
+                            'color-mix(in srgb, var(--accent-color) 6%, transparent)',
+                        }}
+                      >
+                        <Brain size={14} weight="duotone" />
+                        <span>
+                          {conceptDashboard.dueQueueCount > 1
+                            ? pick(
+                                `专注复习队列 (${conceptDashboard.dueQueueCount})`,
+                                `Review Queue (${conceptDashboard.dueQueueCount})`,
+                                `集中復習 (${conceptDashboard.dueQueueCount})`
+                              )
+                            : pick('专注复习模式', 'Focus Review', '集中復習')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenDocumentInTab(hero.docId)}
+                        className="h-[34px] px-3 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                        style={{
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-color)',
+                          backgroundColor: 'var(--side-bar-bg-color)',
+                        }}
+                      >
+                        <ArrowUpRight size={13.5} weight="bold" />
+                        <span>{pick('在标签页编辑', 'Open Tab', 'タブで編集')}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Clean Inline Revealed Explanation + 4-Button FSRS Rating */}
+                  <AnimatePresence initial={false}>
+                    {heroExpanded ? (
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16, ease: 'easeOut' }}
+                        className="border-t"
+                        style={{ borderColor: 'var(--subtle-border-color)' }}
+                      >
                         <div
-                          className="px-5 py-3 border-b flex items-center justify-between gap-2"
-                          style={{
-                            backgroundColor: 'var(--side-bar-bg-color)',
-                            borderColor: 'var(--subtle-border-color)',
-                          }}
+                          className="px-5 sm:px-6 py-4 max-h-[320px] overflow-y-auto select-text"
+                          style={{ backgroundColor: 'var(--bg-color)' }}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <ProficiencyRing
-                              percent={hero.summary.proficiencyScore}
-                              color={heroVisual.color}
-                              size={26}
-                              strokeWidth={3}
-                              isNew={hero.state.reps === 0}
-                            />
-                            <span
-                              className="text-[14.5px] font-bold truncate"
-                              style={{ color: 'var(--heading-color)' }}
-                            >
-                              {hero.displayName}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onOpenDocumentInTab(hero.docId)}
-                              className="h-[26px] px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                              style={{ color: 'var(--accent-color)' }}
-                            >
-                              <ArrowUpRight size={12} weight="bold" />
-                              <span>{pick('编辑', 'Edit', '編集')}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setHeroFlipped(false)}
-                              className="h-[26px] px-2 rounded-md text-[11px] inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                              style={{ color: 'var(--muted-text-color)' }}
-                            >
-                              <FlipHorizontal size={12} weight="bold" />
-                              <span>{pick('翻回正面', 'Front', '表面')}</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="px-5 py-4 max-h-[260px] overflow-y-auto select-text">
                           {heroRendering ? (
                             <div
-                              className="py-6 text-center text-[12px] opacity-70"
+                              className="py-5 text-center text-[12px] opacity-70"
                               style={{ color: 'var(--muted-text-color)' }}
                             >
                               {pick('正在渲染 Markdown 与公式…', 'Rendering…', 'レンダリング中…')}
@@ -811,63 +684,74 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                             />
                           ) : (
                             <p
-                              className="py-5 text-center text-[12.5px]"
+                              className="py-4 text-center text-[12.5px]"
                               style={{ color: 'var(--muted-text-color)' }}
                             >
-                              {pick('暂无正文详解，点击右上角「编辑」补充。', 'No explanation notes yet.', '解説がありません。')}
+                              {pick('暂无正文详解，点击上方「在标签页编辑」补充。', 'No explanation notes yet.', '解説がありません。')}
                             </p>
                           )}
                         </div>
 
-                        {/* Inline 4-Button FSRS Quick Grading Strip */}
                         <div
-                          className="px-4 py-3 border-t grid grid-cols-2 sm:grid-cols-4 gap-2"
+                          className="px-5 py-3 border-t space-y-2"
                           style={{
                             backgroundColor: 'var(--side-bar-bg-color)',
                             borderColor: 'var(--subtle-border-color)',
                           }}
                         >
-                          {INLINE_RATINGS.map((spec) => {
-                            const ivl = formatSrsInterval(
-                              hero.summary.ratingPreviews[spec.rating].intervalDays,
-                              locale
-                            );
-                            return (
-                              <motion.button
-                                key={spec.rating}
-                                type="button"
-                                whileHover={{ y: -2, scale: 1.015 }}
-                                whileTap={{ scale: 0.96 }}
-                                onClick={() => {
-                                  setHeroExitVector({
-                                    x: spec.exitX,
-                                    rotate: spec.exitRotate,
-                                  });
-                                  setHeroFlipped(false);
-                                  onGradeConcept(hero.docId, spec.rating);
-                                }}
-                                className="rounded-xl border px-2.5 py-2 flex flex-col items-center gap-0.5 cursor-pointer"
-                                style={{
-                                  backgroundColor: spec.bg,
-                                  borderColor: spec.border,
-                                  color: spec.color,
-                                }}
-                              >
-                                <span className="text-[12.5px] font-bold">
-                                  {pick(spec.zh, spec.en, spec.ja)}
-                                </span>
-                                <span className="text-[10.5px] font-semibold tabular-nums opacity-85">
-                                  {ivl}
-                                </span>
-                              </motion.button>
-                            );
-                          })}
+                          <div
+                            className="text-[11px] flex items-center justify-between"
+                            style={{ color: 'var(--muted-text-color)' }}
+                          >
+                            <span>
+                              {pick('根据回忆流畅度评分，更新 FSRS-5 下次复习时间：', 'Rate your recall to update FSRS-5 schedule:', '思い出しやすさを評価：')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setHeroExpanded(false)}
+                              className="inline-flex items-center gap-0.5 hover:underline cursor-pointer"
+                            >
+                              <span>{pick('收起', 'Collapse', '閉じる')}</span>
+                              <CaretDown size={11} className="rotate-180" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {INLINE_RATINGS.map((spec) => {
+                              const ivl = formatSrsInterval(
+                                hero.summary.ratingPreviews[spec.rating].intervalDays,
+                                locale
+                              );
+                              return (
+                                <button
+                                  key={spec.rating}
+                                  type="button"
+                                  onClick={() => {
+                                    setHeroExpanded(false);
+                                    onGradeConcept(hero.docId, spec.rating);
+                                  }}
+                                  className="rounded-lg border px-3 py-2 flex flex-col items-center gap-0.5 transition-colors hover:brightness-95 active:scale-[0.98] cursor-pointer"
+                                  style={{
+                                    backgroundColor: spec.bg,
+                                    borderColor: spec.border,
+                                    color: spec.color,
+                                  }}
+                                >
+                                  <span className="text-[12.5px] font-bold">
+                                    {pick(spec.zh, spec.en, spec.ja)}
+                                  </span>
+                                  <span className="text-[10.5px] font-semibold tabular-nums opacity-85">
+                                    {ivl}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    </motion.div>
+                      </motion.div>
+                    ) : null}
                   </AnimatePresence>
-                </div>
-              </div>
+                </motion.div>
+              </AnimatePresence>
             ) : (
               <div
                 className="rounded-2xl border border-dashed p-7 text-center space-y-3"
@@ -892,12 +776,10 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                     )}
                   </p>
                 </div>
-                <motion.button
+                <button
                   type="button"
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.97 }}
                   onClick={() => setNewConceptOpen(true)}
-                  className="h-[34px] px-4 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-[34px] px-4 rounded-lg text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--accent-color)',
                     color: '#ffffff',
@@ -905,11 +787,11 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                 >
                   <Plus size={14} weight="bold" />
                   <span>{pick('创建第一张概念卡', 'Create First Concept Card', '最初の概念カードを作成')}</span>
-                </motion.button>
+                </button>
               </div>
             )}
 
-            {/* Compact 4-Metric FSRS Mastery Summary Strip */}
+            {/* 4-Metric FSRS Mastery Summary */}
             {conceptDashboard.totalCount > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
@@ -933,12 +815,9 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                     value: conceptDashboard.stats.masteredCount,
                     color: '#059669',
                   },
-                ].map((stat, idx) => (
-                  <motion.div
+                ].map((stat) => (
+                  <div
                     key={stat.label}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.22, delay: idx * 0.03 }}
                     className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2"
                     style={{
                       backgroundColor: 'var(--bg-color)',
@@ -957,12 +836,12 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                     >
                       {stat.value}
                     </span>
-                  </motion.div>
+                  </div>
                 ))}
               </div>
             ) : null}
 
-            {/* Tactile Concept Queue Grid */}
+            {/* Clean Concept Queue Grid */}
             {conceptDashboard.otherCards.length > 0 ? (
               <div className="space-y-2.5 pt-1">
                 <h3
@@ -972,21 +851,11 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                   {pick('概念空间记忆队列（单击侧栏预览 · 双击打开标签页）', 'Concept Vault Queue (Click to peek · Double-click for Tab)', 'その他の概念カード')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {conceptDashboard.otherCards.map((item, idx) => {
+                  {conceptDashboard.otherCards.map((item) => {
                     const visual = getProficiencyVisualMeta(item.summary.level, locale);
                     return (
-                      <motion.div
+                      <div
                         key={item.docId}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{
-                          type: 'spring',
-                          stiffness: 340,
-                          damping: 28,
-                          delay: idx * 0.03,
-                        }}
-                        whileHover={{ y: -3 }}
-                        whileTap={{ scale: 0.985 }}
                         onClick={() => {
                           if (gridClickTimerRef.current) {
                             clearTimeout(gridClickTimerRef.current);
@@ -1075,7 +944,7 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                             </button>
                           </div>
                         </div>
-                      </motion.div>
+                      </div>
                     );
                   })}
                 </div>
@@ -1083,11 +952,8 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
             ) : null}
           </section>
 
-          {/* ================================================================= */}
-          {/* Bottom Quick Access: Pinned/Favorites & Recent Notes              */}
-          {/* ================================================================= */}
+          {/* Bottom Quick Access: Pinned/Favorites & Recent Notes */}
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-            {/* Pinned & Favorites */}
             <div
               className="rounded-xl border p-4 space-y-2.5"
               style={{
@@ -1136,7 +1002,6 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
               )}
             </div>
 
-            {/* Recently Edited Documents */}
             <div
               className="rounded-xl border p-4 space-y-2.5"
               style={{

@@ -1171,7 +1171,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         docFolder: doc.folder,
                       });
                     }}
-                    className="group concept-card-surface rounded-lg border px-2.5 py-2 cursor-pointer hover:-translate-y-[1px]"
+                    className="group concept-card-surface rounded-lg border px-2.5 py-2 cursor-pointer"
                     style={{
                       borderColor: isOpen
                         ? 'color-mix(in srgb, var(--accent-color) 50%, transparent)'
