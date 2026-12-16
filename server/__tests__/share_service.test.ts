@@ -18,7 +18,14 @@ describe('Public Document Sharing API (Anonymous Reader, Passcode, Revoke & Scop
       port: 0,
       hostname: '127.0.0.1',
       dataDir: tmpDir,
-      oss: new OssClient({}),
+      oss: new OssClient({
+        endpoint: '',
+        bucket: '',
+        accessKeyId: '',
+        accessKeySecret: '',
+        prefix: 'md-online-share-test',
+        localFallbackDir: path.join(tmpDir, 'oss-fallback'),
+      }),
       disableRateLimit: true,
     });
 

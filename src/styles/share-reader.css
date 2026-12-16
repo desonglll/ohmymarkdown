@@ -1,0 +1,868 @@
+/* ==========================================================================
+   OhMyMarkdown — Public Shared Document Reader Stylesheet
+   Matches and elevates the Typora live-preview editor craft across all 5 themes
+   (GitHub, Newsprint, Night, Vue, Gothic) with rational, calm typography.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Reader Typography Surface (.typomark-share-prose)
+   -------------------------------------------------------------------------- */
+.typomark-share-prose {
+  font-family: var(--font-body);
+  font-size: var(--share-font-size, 16px);
+  line-height: 1.78;
+  letter-spacing: 0.004em;
+  font-feature-settings: "kern" 1, "liga" 1;
+  font-weight: 430;
+  color: var(--text-color);
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+.typomark-share-prose > :first-child {
+  margin-top: 0;
+}
+
+.typomark-share-prose > :last-child {
+  margin-bottom: 0;
+}
+
+/* --------------------------------------------------------------------------
+   2. Headings (Exact Typora Scale, Borders & Hover Anchor Copy)
+   -------------------------------------------------------------------------- */
+.typomark-share-prose h1,
+.typomark-share-prose h2,
+.typomark-share-prose h3,
+.typomark-share-prose h4,
+.typomark-share-prose h5,
+.typomark-share-prose h6 {
+  position: relative;
+  font-family: var(--font-heading);
+  color: var(--heading-color);
+  font-weight: 700;
+  scroll-margin-top: 76px;
+}
+
+.typomark-share-prose h1 {
+  font-size: 1.9em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.26;
+  margin: 1.55em 0 0.7em;
+  padding-bottom: 0.34em;
+  border-bottom: var(--h1-border);
+}
+
+.typomark-share-prose h2 {
+  font-size: 1.46em;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  line-height: 1.32;
+  margin: 1.65em 0 0.62em;
+  padding-bottom: 0.28em;
+  border-bottom: var(--h2-border);
+}
+
+.typomark-share-prose h3 {
+  font-size: 1.22em;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  line-height: 1.38;
+  margin: 1.4em 0 0.5em;
+}
+
+.typomark-share-prose h4 {
+  font-size: 1.07em;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+  line-height: 1.44;
+  margin: 1.2em 0 0.44em;
+}
+
+.typomark-share-prose h5 {
+  font-size: 0.98em;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 1.05em 0 0.36em;
+}
+
+.typomark-share-prose h6 {
+  font-size: 0.89em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  margin: 1em 0 0.32em;
+  color: var(--muted-text-color);
+}
+
+.typomark-share-prose .share-heading-anchor {
+  position: absolute;
+  left: -1.35em;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1.2em;
+  height: 1.2em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-text-color);
+  font-family: var(--font-mono);
+  font-size: 0.72em;
+  font-weight: 500;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.typomark-share-prose h1:hover .share-heading-anchor,
+.typomark-share-prose h2:hover .share-heading-anchor,
+.typomark-share-prose h3:hover .share-heading-anchor,
+.typomark-share-prose .share-heading-anchor:focus-visible,
+.typomark-share-prose .share-heading-anchor.is-copied {
+  opacity: 0.82;
+}
+
+.typomark-share-prose .share-heading-anchor:hover {
+  opacity: 1;
+  color: var(--accent-color);
+  background-color: var(--hover-bg);
+}
+
+.typomark-share-prose .share-heading-anchor.is-copied {
+  color: var(--success-color);
+}
+
+/* --------------------------------------------------------------------------
+   3. Paragraphs & Inline Elements
+   -------------------------------------------------------------------------- */
+.typomark-share-prose p {
+  margin: 0.92em 0;
+}
+
+.typomark-share-prose strong,
+.typomark-share-prose b {
+  font-weight: 650;
+  color: var(--heading-color);
+}
+
+.typomark-share-prose em,
+.typomark-share-prose i {
+  font-style: italic;
+}
+
+.typomark-share-prose del,
+.typomark-share-prose s {
+  text-decoration: line-through;
+  text-decoration-color: var(--muted-text-color);
+  opacity: 0.72;
+}
+
+.typomark-share-prose u {
+  text-decoration: underline;
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1.4px;
+}
+
+.typomark-share-prose mark {
+  background-color: var(--highlight-bg);
+  color: var(--highlight-color);
+  padding: 0.06em 0.28em;
+  border-radius: 3.5px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.typomark-share-prose a {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3.5px;
+  text-decoration-color: color-mix(in srgb, var(--link-color) 38%, transparent);
+  transition: color 140ms ease, text-decoration-color 140ms ease;
+}
+
+.typomark-share-prose a:hover {
+  text-decoration-color: var(--link-color);
+}
+
+.typomark-share-prose :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.855em;
+  background-color: var(--inline-code-bg);
+  color: var(--inline-code-color);
+  padding: 0.12em 0.4em;
+  border-radius: 4.5px;
+  border: 1px solid var(--subtle-border-color);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.typomark-share-prose kbd {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  line-height: 1.25;
+  padding: 0.14em 0.46em;
+  margin: 0 0.12em;
+  color: var(--text-color);
+  background-color: var(--kbd-bg);
+  border: 1px solid var(--kbd-border);
+  border-bottom-width: 2px;
+  border-bottom-color: var(--kbd-shadow);
+  border-radius: 4px;
+  box-shadow: inset 0 -1px 0 var(--kbd-shadow);
+  vertical-align: 0.04em;
+}
+
+.typomark-share-prose sub {
+  font-size: 0.76em;
+  vertical-align: sub;
+  line-height: 0;
+}
+
+.typomark-share-prose sup {
+  font-size: 0.76em;
+  vertical-align: super;
+  line-height: 0;
+}
+
+.typomark-share-prose .md-wikilink {
+  display: inline;
+  color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-color) 10%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-color) 36%, transparent);
+  border-radius: 4px;
+  padding: 0.04em 0.34em;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+/* --------------------------------------------------------------------------
+   4. Substantial Geometric Lists & Custom Task Checkboxes (Editor Parity)
+   -------------------------------------------------------------------------- */
+.typomark-share-prose ul,
+.typomark-share-prose ol {
+  margin: 0.85em 0;
+  padding-left: 1.65em;
+}
+
+.typomark-share-prose ul ul,
+.typomark-share-prose ul ol,
+.typomark-share-prose ol ul,
+.typomark-share-prose ol ol {
+  margin: 0.32em 0;
+}
+
+.typomark-share-prose li {
+  margin: 0.32em 0;
+  padding-left: 0.15em;
+}
+
+.typomark-share-prose li > p {
+  margin: 0.38em 0;
+}
+
+.typomark-share-prose li > p:first-child {
+  margin-top: 0;
+}
+
+.typomark-share-prose li > p:last-child {
+  margin-bottom: 0;
+}
+
+/* Unordered lists: substantial crisp geometric markers matching editor-base.css */
+.typomark-share-prose ul:not(.contains-task-list):not(.md-toc-list) {
+  list-style: none;
+  padding-left: 1.55em;
+}
+
+.typomark-share-prose ul:not(.contains-task-list):not(.md-toc-list) > li {
+  position: relative;
+}
+
+.typomark-share-prose ul:not(.contains-task-list):not(.md-toc-list) > li::before {
+  content: "";
+  position: absolute;
+  left: -1.12em;
+  top: 0.88em;
+  transform: translateY(-50%);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: color-mix(in srgb, var(--text-color) 84%, var(--muted-text-color));
+  box-sizing: border-box;
+}
+
+.typomark-share-prose ul:not(.contains-task-list):not(.md-toc-list) ul:not(.contains-task-list) > li::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.8px solid color-mix(in srgb, var(--text-color) 66%, var(--muted-text-color));
+  background-color: transparent;
+}
+
+.typomark-share-prose ul:not(.contains-task-list):not(.md-toc-list) ul ul:not(.contains-task-list) > li::before {
+  width: 6px;
+  height: 6px;
+  border: none;
+  border-radius: 1.75px;
+  background-color: color-mix(in srgb, var(--text-color) 62%, var(--muted-text-color));
+}
+
+/* Ordered lists: clean tabular-nums markers */
+.typomark-share-prose ol {
+  list-style-type: decimal;
+}
+
+.typomark-share-prose ol > li::marker {
+  color: color-mix(in srgb, var(--text-color) 76%, var(--muted-text-color));
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+/* Task lists: crisp custom checkboxes */
+.typomark-share-prose ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.35em;
+}
+
+.typomark-share-prose li.task-list-item {
+  position: relative;
+  padding-left: 1.65em;
+}
+
+.typomark-share-prose li.task-list-item::before {
+  display: none !important;
+}
+
+.typomark-share-prose li.task-list-item input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  left: 0.15em;
+  top: 0.42em;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  display: inline-grid;
+  place-content: center;
+  border: 1.5px solid color-mix(in srgb, var(--muted-text-color) 72%, var(--border-color));
+  border-radius: 4px;
+  background-color: var(--bg-color);
+  pointer-events: none;
+}
+
+.typomark-share-prose li.task-list-item input[type="checkbox"]:checked {
+  background-color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+.typomark-share-prose li.task-list-item input[type="checkbox"]:checked::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  border: solid var(--accent-fg, #ffffff);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-0.5px, -0.5px);
+}
+
+.typomark-share-prose li.task-list-item:has(> input[type="checkbox"]:checked),
+.typomark-share-prose li.task-list-item:has(> p > input[type="checkbox"]:checked) {
+  color: var(--muted-text-color);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted-text-color) 62%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   5. Blockquotes & GFM Callouts ([!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION])
+   -------------------------------------------------------------------------- */
+.typomark-share-prose blockquote {
+  margin: 1.15em 0;
+  padding: 0.55em 1.1em;
+  border-left: 4px solid var(--blockquote-border);
+  background-color: var(--blockquote-bg);
+  color: var(--blockquote-color);
+  border-radius: 0 6px 6px 0;
+}
+
+.typomark-share-prose blockquote > :first-child {
+  margin-top: 0;
+}
+
+.typomark-share-prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.typomark-share-prose .md-callout {
+  margin: 1.2em 0;
+  padding: 12px 16px;
+  border-left: 3.5px solid var(--callout-note-border);
+  border-radius: 0 8px 8px 0;
+  background-color: var(--callout-note-bg);
+  color: var(--text-color);
+}
+
+.typomark-share-prose .md-callout-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 650;
+  font-size: 0.92em;
+  letter-spacing: 0.01em;
+  margin-bottom: 6px;
+  color: var(--callout-note-border);
+}
+
+.typomark-share-prose .md-callout-note {
+  border-left-color: var(--callout-note-border);
+  background-color: var(--callout-note-bg);
+}
+.typomark-share-prose .md-callout-note .md-callout-title {
+  color: var(--callout-note-border);
+}
+
+.typomark-share-prose .md-callout-tip {
+  border-left-color: var(--callout-tip-border);
+  background-color: var(--callout-tip-bg);
+}
+.typomark-share-prose .md-callout-tip .md-callout-title {
+  color: var(--callout-tip-border);
+}
+
+.typomark-share-prose .md-callout-important {
+  border-left-color: var(--callout-important-border);
+  background-color: var(--callout-important-bg);
+}
+.typomark-share-prose .md-callout-important .md-callout-title {
+  color: var(--callout-important-border);
+}
+
+.typomark-share-prose .md-callout-warning {
+  border-left-color: var(--callout-warning-border);
+  background-color: var(--callout-warning-bg);
+}
+.typomark-share-prose .md-callout-warning .md-callout-title {
+  color: var(--callout-warning-border);
+}
+
+.typomark-share-prose .md-callout-caution {
+  border-left-color: var(--callout-caution-border);
+  background-color: var(--callout-caution-bg);
+}
+.typomark-share-prose .md-callout-caution .md-callout-title {
+  color: var(--callout-caution-border);
+}
+
+.typomark-share-prose .md-callout-body > :first-child {
+  margin-top: 0;
+}
+
+.typomark-share-prose .md-callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* --------------------------------------------------------------------------
+   6. Code Blocks (Studio Header Bar + 1-Click Copy + Lezer Syntax Highlight)
+   -------------------------------------------------------------------------- */
+.typomark-share-prose .share-code-block {
+  margin: 1.25em 0;
+  border: 1px solid var(--code-border);
+  border-radius: 9px;
+  background-color: var(--code-bg);
+  overflow: hidden;
+}
+
+.typomark-share-prose .share-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 14px;
+  border-bottom: 1px solid var(--subtle-border-color);
+  background-color: color-mix(in srgb, var(--side-bar-bg-color) 65%, var(--code-bg));
+  user-select: none;
+}
+
+.typomark-share-prose .share-code-lang {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  color: var(--muted-text-color);
+}
+
+.typomark-share-prose .share-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-text-color);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.typomark-share-prose .share-code-copy:hover {
+  color: var(--text-color);
+  background-color: var(--hover-bg);
+  border-color: var(--border-color);
+}
+
+.typomark-share-prose .share-code-copy.is-copied {
+  color: var(--success-color);
+  border-color: color-mix(in srgb, var(--success-color) 36%, transparent);
+  background-color: color-mix(in srgb, var(--success-color) 8%, transparent);
+}
+
+.typomark-share-prose .share-code-block pre {
+  margin: 0;
+  padding: 14px 16px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.87em;
+  line-height: 1.6;
+  tab-size: 2;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Fallback style for bare <pre> before hydration */
+.typomark-share-prose > pre:not(.mermaid) {
+  margin: 1.25em 0;
+  padding: 14px 16px;
+  border: 1px solid var(--code-border);
+  border-radius: 9px;
+  background-color: var(--code-bg);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.87em;
+  line-height: 1.6;
+}
+
+.typomark-share-prose pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+  color: var(--text-color);
+}
+
+/* --------------------------------------------------------------------------
+   7. GFM Tables (Rounded Frame, Clean Header & Horizontal Scroll)
+   -------------------------------------------------------------------------- */
+.typomark-share-prose .share-table-wrap {
+  margin: 1.35em 0;
+  overflow-x: auto;
+  border: 1px solid var(--table-border);
+  border-radius: 8px;
+  background-color: var(--bg-color);
+  -webkit-overflow-scrolling: touch;
+}
+
+.typomark-share-prose table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.92em;
+  line-height: 1.56;
+  margin: 0;
+}
+
+.typomark-share-prose > table {
+  margin: 1.35em 0;
+  border: 1px solid var(--table-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.typomark-share-prose th,
+.typomark-share-prose td {
+  border-right: 1px solid var(--table-border);
+  border-bottom: 1px solid var(--table-border);
+  padding: 9px 14px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.typomark-share-prose th:last-child,
+.typomark-share-prose td:last-child {
+  border-right: none;
+}
+
+.typomark-share-prose tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.typomark-share-prose thead th {
+  font-weight: 600;
+  font-size: 0.94em;
+  color: var(--heading-color);
+  background-color: var(--table-header-bg);
+}
+
+.typomark-share-prose tbody tr:nth-child(even) td {
+  background-color: var(--table-stripe-bg);
+}
+
+.typomark-share-prose tbody tr:hover td {
+  background-color: var(--active-line-bg);
+}
+
+/* --------------------------------------------------------------------------
+   8. Mermaid Diagrams, KaTeX Math, Images, HR, Details, TOC & Footnotes
+   -------------------------------------------------------------------------- */
+.typomark-share-prose pre.mermaid,
+.typomark-share-prose .share-mermaid-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 1.4em 0;
+  padding: 20px 18px;
+  background-color: var(--bg-color);
+  border: 1px solid var(--subtle-border-color);
+  border-radius: 9px;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.typomark-share-prose .share-mermaid-card svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.typomark-share-prose .share-mermaid-error {
+  width: 100%;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  color: var(--callout-caution-border);
+  background-color: var(--callout-caution-bg);
+  border: 1px solid var(--callout-caution-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  white-space: pre-wrap;
+}
+
+.typomark-share-prose .katex {
+  font-size: 1.04em;
+}
+
+.typomark-share-prose .katex-display {
+  margin: 1.25em 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.typomark-share-prose .katex-display > .katex {
+  font-size: 1.08em;
+}
+
+.typomark-share-prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.35em auto;
+  border-radius: 8px;
+  border: 1px solid var(--subtle-border-color);
+  box-shadow: var(--shadow-sm);
+  cursor: zoom-in;
+  transition: box-shadow 160ms ease, transform 160ms ease;
+}
+
+.typomark-share-prose img:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.typomark-share-prose figure {
+  margin: 1.4em 0;
+  text-align: center;
+}
+
+.typomark-share-prose figure img {
+  margin: 0 auto;
+}
+
+.typomark-share-prose figcaption {
+  margin-top: 8px;
+  font-size: 0.85em;
+  color: var(--muted-text-color);
+}
+
+.typomark-share-prose hr {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin: 2em 0;
+  border: none;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--border-color) 78%, transparent);
+}
+
+.typomark-share-prose details {
+  margin: 1.15em 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--side-bar-bg-color);
+}
+
+.typomark-share-prose summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--heading-color);
+  user-select: none;
+  padding: 2px 0;
+}
+
+.typomark-share-prose details[open] > summary {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--subtle-border-color);
+}
+
+.typomark-share-prose .md-toc {
+  margin: 1.3em 0;
+  padding: 14px 18px;
+  background-color: var(--side-bar-bg-color);
+  border: 1px solid var(--subtle-border-color);
+  border-radius: 9px;
+  font-size: 0.91em;
+}
+
+.typomark-share-prose .md-toc-title {
+  font-size: 0.76em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-text-color);
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--subtle-border-color);
+}
+
+.typomark-share-prose .md-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.typomark-share-prose .md-toc-item {
+  margin: 3px 0;
+  padding: 0;
+}
+
+.typomark-share-prose .md-toc-item a {
+  text-decoration: none;
+  color: var(--link-color);
+}
+
+.typomark-share-prose .md-toc-item a:hover {
+  text-decoration: underline;
+}
+
+.typomark-share-prose .footnotes {
+  margin-top: 2.5em;
+  padding-top: 1.15em;
+  border-top: 1px solid var(--subtle-border-color);
+  font-size: 0.88em;
+  color: var(--muted-text-color);
+}
+
+.typomark-share-prose .footnotes ol {
+  padding-left: 1.4em;
+}
+
+/* --------------------------------------------------------------------------
+   9. Theme-Specific Editorial Refinements
+   -------------------------------------------------------------------------- */
+[data-theme="newsprint"] .typomark-share-prose blockquote {
+  font-style: italic;
+}
+
+[data-theme="newsprint"] .typomark-share-prose hr {
+  height: 4px;
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  background: transparent;
+}
+
+[data-theme="gothic"] .typomark-share-prose h1 {
+  letter-spacing: -0.03em;
+  font-weight: 800;
+}
+
+[data-theme="gothic"] .typomark-share-prose h2 {
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+
+[data-theme="vue"] .typomark-share-prose a {
+  font-weight: 500;
+}
+
+/* --------------------------------------------------------------------------
+   10. Sticky Outline Rail Scroll-Spy Active Indicator
+   -------------------------------------------------------------------------- */
+.share-toc-rail {
+  border-left: 1px solid var(--subtle-border-color);
+}
+
+.share-toc-item {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-right: 8px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: var(--muted-text-color);
+  border-left: 2px solid transparent;
+  margin-left: -1px;
+  border-radius: 0 5px 5px 0;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.share-toc-item:hover {
+  color: var(--text-color);
+  background-color: var(--hover-bg);
+}
+
+.share-toc-item.is-active {
+  color: var(--accent-color);
+  border-left-color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-color) 8%, transparent);
+  font-weight: 600;
+}
+
+/* Mobile adjustments */
+@media (max-width: 767px) {
+  .typomark-share-prose .share-heading-anchor {
+    display: none;
+  }
+
+  .typomark-share-prose th,
+  .typomark-share-prose td {
+    padding: 7px 10px;
+  }
+}

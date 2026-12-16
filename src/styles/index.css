@@ -11,6 +11,7 @@
 @import "./themes/gothic.css";
 @import "./editor-base.css";
 @import "./chrome.css";
+@import "./share-reader.css";
 @import "./ui-primitives.css";
 @import "./presentation.css";
 @import "./print.css";
