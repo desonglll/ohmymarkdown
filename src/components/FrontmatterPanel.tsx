@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Article,
   CalendarBlank,
   CaretDown,
@@ -13,6 +14,7 @@ import {
   Plus,
   PushPin,
   Question,
+  SidebarSimple,
   SlidersHorizontal,
   Star,
   Tag,
@@ -34,6 +36,10 @@ import {
   formatYamlDate,
   type FrontmatterData,
 } from '../editor/frontmatter/frontmatterManager';
+import {
+  getConceptDisplayName,
+  isSubpageDocument,
+} from '../editor/subpages/subpageModel';
 import { useI18n } from '../i18n';
 import type { MarkdownDocument } from '../types';
 import { InspirationalQuote } from './InspirationalQuote';
@@ -55,6 +61,10 @@ export interface FrontmatterPanelProps {
   conceptsOpen?: boolean;
   conceptsCount?: number;
   onToggleConcepts?: () => void;
+  /** Optional parent doc info & dock action when viewing a Concept Card in full view */
+  parentDoc?: { id: string; title: string } | null;
+  onJumpToParentDoc?: (docId: string) => void;
+  onDockConceptToDrawer?: (docId: string) => void;
   isPinned?: boolean;
   isFavorited?: boolean;
   onTogglePin?: () => void;
@@ -107,6 +117,9 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
   conceptsOpen = false,
   conceptsCount = 0,
   onToggleConcepts,
+  parentDoc = null,
+  onJumpToParentDoc,
+  onDockConceptToDrawer,
   isPinned = false,
   isFavorited = false,
   onTogglePin,
@@ -595,36 +608,106 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
         {/* Compact Header Row */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center flex-wrap gap-1.5 text-[12px] min-w-0">
-            {/* Folder Selector Pill */}
-            <Select
-              value={doc.folder && doc.folder.trim() ? doc.folder : 'Notes'}
-              onValueChange={onMoveFolder}
-            >
-              <SelectTrigger
-                className="h-auto w-auto min-w-0 max-w-[180px] gap-1.5 rounded-md border-[var(--subtle-border-color)] bg-[var(--side-bar-bg-color)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted-text-color)] hover:bg-[var(--hover-bg)] hover:border-[var(--subtle-border-color)]"
-                title={labels.moveFolder}
-                aria-label={labels.moveFolder}
-              >
-                <span className="inline-flex items-center gap-1.5 min-w-0">
-                  <FolderSimple
-                    size={13}
-                    weight="duotone"
-                    style={{ color: 'var(--accent-color)' }}
-                    className="shrink-0"
-                  />
-                  <span className="max-w-[140px] truncate">
-                    <SelectValue />
+            {/* Folder Selector Pill OR Concept Space Badge + Return-to-Parent / Dock-to-Drawer */}
+            {isSubpageDocument(doc) ? (
+              <div className="inline-flex items-center gap-1.5 flex-wrap">
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[12px] font-medium"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--accent-color) 10%, transparent)',
+                    borderColor: 'color-mix(in srgb, var(--accent-color) 32%, transparent)',
+                    color: 'var(--accent-color)',
+                  }}
+                >
+                  <Article size={13} weight="duotone" className="shrink-0" />
+                  <span>
+                    {locale === 'zh-CN'
+                      ? '概念空间'
+                      : locale === 'ja'
+                        ? '概念空間'
+                        : 'Concept Vault'}
                   </span>
                 </span>
-              </SelectTrigger>
-              <SelectContent className="min-w-[180px]">
-                {folderOptions.map((folder) => (
-                  <SelectItem key={folder} value={folder}>
-                    {folder}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+
+                {parentDoc && onJumpToParentDoc ? (
+                  <button
+                    type="button"
+                    onClick={() => onJumpToParentDoc(parentDoc.id)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11.5px] font-medium transition-colors hover:bg-[var(--hover-bg)] cursor-pointer"
+                    style={{
+                      borderColor: 'var(--subtle-border-color)',
+                      color: 'var(--muted-text-color)',
+                    }}
+                    title={
+                      locale === 'zh-CN'
+                        ? `返回来源文档：${getConceptDisplayName(parentDoc.title)}`
+                        : `Back to ${getConceptDisplayName(parentDoc.title)}`
+                    }
+                  >
+                    <ArrowLeft size={11} weight="bold" />
+                    <span className="max-w-[140px] truncate">
+                      {getConceptDisplayName(parentDoc.title)}
+                    </span>
+                  </button>
+                ) : null}
+
+                {onDockConceptToDrawer ? (
+                  <button
+                    type="button"
+                    onClick={() => onDockConceptToDrawer(doc.id)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11.5px] font-medium transition-colors hover:bg-[var(--hover-bg)] cursor-pointer"
+                    style={{
+                      borderColor: 'var(--subtle-border-color)',
+                      color: 'var(--accent-color)',
+                    }}
+                    title={
+                      locale === 'zh-CN'
+                        ? '停靠到右侧分栏继续编辑，同时回到主文档'
+                        : 'Dock into right side drawer & return to main note'
+                    }
+                  >
+                    <SidebarSimple size={12} weight="duotone" />
+                    <span>
+                      {locale === 'zh-CN'
+                        ? '移至右侧分栏'
+                        : locale === 'ja'
+                          ? 'サイドへ戻す'
+                          : 'Dock Side'}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <Select
+                value={doc.folder && doc.folder.trim() ? doc.folder : 'Notes'}
+                onValueChange={onMoveFolder}
+              >
+                <SelectTrigger
+                  className="h-auto w-auto min-w-0 max-w-[180px] gap-1.5 rounded-md border-[var(--subtle-border-color)] bg-[var(--side-bar-bg-color)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted-text-color)] hover:bg-[var(--hover-bg)] hover:border-[var(--subtle-border-color)]"
+                  title={labels.moveFolder}
+                  aria-label={labels.moveFolder}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <FolderSimple
+                      size={13}
+                      weight="duotone"
+                      style={{ color: 'var(--accent-color)' }}
+                      className="shrink-0"
+                    />
+                    <span className="max-w-[140px] truncate">
+                      <SelectValue />
+                    </span>
+                  </span>
+                </SelectTrigger>
+                <SelectContent className="min-w-[180px]">
+                  {folderOptions.map((folder) => (
+                    <SelectItem key={folder} value={folder}>
+                      {folder}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
 
             <span
               className="h-3.5 w-px mx-0.5"

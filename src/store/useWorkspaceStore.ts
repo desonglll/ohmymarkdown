@@ -42,6 +42,21 @@ import {
   normalizeConceptTitle,
   SUBPAGES_FOLDER,
 } from '../editor/subpages/subpageModel';
+import {
+  closeOtherTabsInList,
+  closeTabInList,
+  closeTabsToRightInList,
+  createEmptyNavHistory,
+  openTabInList,
+  pruneNavHistory,
+  pushNavHistory,
+  reconcileTabsWithDocuments,
+  reorderTabInList,
+  stepNavHistoryBack,
+  stepNavHistoryForward,
+  togglePinTabInList,
+  type NavHistoryState,
+} from './tabModel';
 
 const SETTINGS_STORAGE_KEY = 'typomark-settings';
 const ACTIVE_DOC_STORAGE_KEY = 'typomark-active-doc-id';
@@ -49,6 +64,8 @@ const CUSTOM_MOTTO_STORAGE_KEY = 'typomark-custom-motto';
 const LIVE_PPT_WIDTH_STORAGE_KEY = 'typomark-live-ppt-width';
 const PINNED_DOCS_STORAGE_KEY = 'typomark-pinned-doc-ids';
 const FAVORITE_DOCS_STORAGE_KEY = 'typomark-favorite-doc-ids';
+const OPEN_TABS_STORAGE_KEY = 'typomark-open-tab-ids';
+const PINNED_TABS_STORAGE_KEY = 'typomark-pinned-tab-ids';
 const AUTOSAVE_DEBOUNCE_MS = 350;
 const CLOUD_SYNC_DEBOUNCE_MS = 650;
 const PREFS_SYNC_DEBOUNCE_MS = 350;
@@ -324,6 +341,9 @@ export interface WorkspaceState {
   livePptWidth: number;
   pinnedDocIds: string[];
   favoriteDocIds: string[];
+  openTabIds: string[];
+  pinnedTabIds: string[];
+  navHistory: NavHistoryState;
   isDirty: boolean;
   lastSavedAt: number | null;
   syncStatus: CloudSyncStatus;
@@ -335,6 +355,13 @@ export interface WorkspaceState {
   initWorkspace: (ownerUserId?: string) => Promise<void>;
   resetWorkspace: () => Promise<void>;
   setActiveDoc: (id: string) => void;
+  closeTab: (id: string) => void;
+  closeOtherTabs: (keepId: string) => void;
+  closeTabsToRight: (pivotId: string) => void;
+  togglePinTab: (id: string) => boolean;
+  reorderTabs: (fromId: string, toId: string) => void;
+  navigateBack: () => boolean;
+  navigateForward: () => boolean;
   updateActiveDocContent: (content: string) => void;
   updateDocumentContentById: (id: string, content: string) => void;
   applyProgrammaticContent: (
@@ -813,6 +840,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     livePptWidth: initialLivePptWidth,
     pinnedDocIds: loadPersistedIdList(PINNED_DOCS_STORAGE_KEY),
     favoriteDocIds: loadPersistedIdList(FAVORITE_DOCS_STORAGE_KEY),
+    openTabIds: loadPersistedIdList(OPEN_TABS_STORAGE_KEY),
+    pinnedTabIds: loadPersistedIdList(PINNED_TABS_STORAGE_KEY),
+    navHistory: createEmptyNavHistory(),
     isDirty: false,
     lastSavedAt: null,
     syncStatus: INITIAL_SYNC_STATUS,
@@ -840,6 +870,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             window.localStorage.removeItem(LIVE_PPT_WIDTH_STORAGE_KEY);
             window.localStorage.removeItem(PINNED_DOCS_STORAGE_KEY);
             window.localStorage.removeItem(FAVORITE_DOCS_STORAGE_KEY);
+            window.localStorage.removeItem(OPEN_TABS_STORAGE_KEY);
+            window.localStorage.removeItem(PINNED_TABS_STORAGE_KEY);
             applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
             applyTypographyToDocument(DEFAULT_EDITOR_SETTINGS);
             set({
@@ -848,6 +880,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
               livePptWidth: 440,
               pinnedDocIds: [],
               favoriteDocIds: [],
+              openTabIds: [],
+              pinnedTabIds: [],
+              navHistory: createEmptyNavHistory(),
             });
           }
           window.localStorage.setItem(OWNER_KEY, ownerUserId);
@@ -900,11 +935,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         persistActiveDocId(initialActiveId);
       }
 
+      const localDocIds = new Set(localDocs.map((d) => d.id));
+      const hydratedTabs = reconcileTabsWithDocuments(
+        get().openTabIds,
+        get().pinnedTabIds,
+        localDocIds,
+        initialActiveId
+      );
+      persistIdList(OPEN_TABS_STORAGE_KEY, hydratedTabs.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, hydratedTabs.pinnedTabIds);
+
       set({
         documents: localDocs,
         docVersions: initialVersions,
         pendingOfflineCount: persistedOutbox.length,
         activeDocId: initialActiveId,
+        openTabIds: hydratedTabs.openTabIds,
+        pinnedTabIds: hydratedTabs.pinnedTabIds,
+        navHistory: createEmptyNavHistory(initialActiveId),
         initialized: true,
         isDirty: false,
         lastSavedAt: Date.now(),
@@ -1053,9 +1101,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
                 : firstRegularRemote?.id ?? remoteDocs[0].id);
 
             persistActiveDocId(resolvedActive);
+            const remoteDocIds = new Set(remoteDocs.map((d) => d.id));
+            const remoteTabs = reconcileTabsWithDocuments(
+              get().openTabIds,
+              get().pinnedTabIds,
+              remoteDocIds,
+              resolvedActive
+            );
+            persistIdList(OPEN_TABS_STORAGE_KEY, remoteTabs.openTabIds);
+            persistIdList(PINNED_TABS_STORAGE_KEY, remoteTabs.pinnedTabIds);
             set((s) => ({
               documents: remoteDocs,
               activeDocId: resolvedActive,
+              openTabIds: remoteTabs.openTabIds,
+              pinnedTabIds: remoteTabs.pinnedTabIds,
+              navHistory: pruneNavHistory(s.navHistory, remoteDocIds, resolvedActive),
               docVersions: versions,
               trashedDocs: trashMetas,
               remoteUpdateSeq: s.remoteUpdateSeq + 1,
@@ -1086,9 +1146,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     },
 
     setActiveDoc: (id: string) => {
-      const { documents, activeDocId } = get();
-      if (id === activeDocId) return;
+      const { documents, activeDocId, openTabIds, pinnedTabIds, navHistory } = get();
       if (!documents.some((d) => d.id === id)) return;
+      if (id === activeDocId && openTabIds.includes(id)) return;
 
       // Flush pending local & cloud saves before switching
       if (pendingSaveDoc) {
@@ -1110,8 +1170,139 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         void pushDocToCloud(toCloud, false);
       }
 
+      const nextTabs = openTabInList(openTabIds, pinnedTabIds, id, activeDocId);
+      const nextHistory = pushNavHistory(navHistory, id);
       persistActiveDocId(id);
-      set({ activeDocId: id, isDirty: false });
+      persistIdList(OPEN_TABS_STORAGE_KEY, nextTabs.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, nextTabs.pinnedTabIds);
+      set({
+        activeDocId: id,
+        openTabIds: nextTabs.openTabIds,
+        pinnedTabIds: nextTabs.pinnedTabIds,
+        navHistory: nextHistory,
+        isDirty: false,
+      });
+    },
+
+    closeTab: (id: string) => {
+      const { documents, activeDocId, openTabIds, pinnedTabIds, navHistory } = get();
+      const fallback = documents.find((d) => d.id !== id && !isSubpageDocument(d))?.id ?? documents[0]?.id ?? '';
+      const result = closeTabInList(openTabIds, pinnedTabIds, id, activeDocId, fallback);
+      persistIdList(OPEN_TABS_STORAGE_KEY, result.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, result.pinnedTabIds);
+      if (result.nextActiveDocId && result.nextActiveDocId !== activeDocId) {
+        persistActiveDocId(result.nextActiveDocId);
+      }
+      set({
+        openTabIds: result.openTabIds,
+        pinnedTabIds: result.pinnedTabIds,
+        activeDocId: result.nextActiveDocId || activeDocId,
+        navHistory:
+          result.nextActiveDocId && result.nextActiveDocId !== activeDocId
+            ? pushNavHistory(navHistory, result.nextActiveDocId)
+            : navHistory,
+        isDirty: false,
+      });
+    },
+
+    closeOtherTabs: (keepId: string) => {
+      const { activeDocId, openTabIds, pinnedTabIds, navHistory } = get();
+      const result = closeOtherTabsInList(openTabIds, pinnedTabIds, keepId);
+      persistIdList(OPEN_TABS_STORAGE_KEY, result.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, result.pinnedTabIds);
+      persistActiveDocId(result.nextActiveDocId);
+      set({
+        openTabIds: result.openTabIds,
+        pinnedTabIds: result.pinnedTabIds,
+        activeDocId: result.nextActiveDocId,
+        navHistory:
+          result.nextActiveDocId !== activeDocId
+            ? pushNavHistory(navHistory, result.nextActiveDocId)
+            : navHistory,
+        isDirty: false,
+      });
+    },
+
+    closeTabsToRight: (pivotId: string) => {
+      const { activeDocId, openTabIds, pinnedTabIds, navHistory } = get();
+      const result = closeTabsToRightInList(openTabIds, pinnedTabIds, pivotId, activeDocId);
+      persistIdList(OPEN_TABS_STORAGE_KEY, result.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, result.pinnedTabIds);
+      if (result.nextActiveDocId !== activeDocId) {
+        persistActiveDocId(result.nextActiveDocId);
+      }
+      set({
+        openTabIds: result.openTabIds,
+        pinnedTabIds: result.pinnedTabIds,
+        activeDocId: result.nextActiveDocId,
+        navHistory:
+          result.nextActiveDocId !== activeDocId
+            ? pushNavHistory(navHistory, result.nextActiveDocId)
+            : navHistory,
+      });
+    },
+
+    togglePinTab: (id: string) => {
+      const { openTabIds, pinnedTabIds } = get();
+      const result = togglePinTabInList(openTabIds, pinnedTabIds, id);
+      persistIdList(OPEN_TABS_STORAGE_KEY, result.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, result.pinnedTabIds);
+      set({
+        openTabIds: result.openTabIds,
+        pinnedTabIds: result.pinnedTabIds,
+      });
+      return result.pinned;
+    },
+
+    reorderTabs: (fromId: string, toId: string) => {
+      const { openTabIds, pinnedTabIds } = get();
+      const result = reorderTabInList(openTabIds, pinnedTabIds, fromId, toId);
+      persistIdList(OPEN_TABS_STORAGE_KEY, result.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, result.pinnedTabIds);
+      set({
+        openTabIds: result.openTabIds,
+        pinnedTabIds: result.pinnedTabIds,
+      });
+    },
+
+    navigateBack: () => {
+      const { documents, openTabIds, pinnedTabIds, navHistory, activeDocId } = get();
+      const validIds = new Set(documents.map((d) => d.id));
+      const pruned = pruneNavHistory(navHistory, validIds, activeDocId);
+      const { history, targetDocId } = stepNavHistoryBack(pruned);
+      if (!targetDocId || !validIds.has(targetDocId)) return false;
+      const nextTabs = openTabInList(openTabIds, pinnedTabIds, targetDocId, activeDocId);
+      persistActiveDocId(targetDocId);
+      persistIdList(OPEN_TABS_STORAGE_KEY, nextTabs.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, nextTabs.pinnedTabIds);
+      set({
+        activeDocId: targetDocId,
+        openTabIds: nextTabs.openTabIds,
+        pinnedTabIds: nextTabs.pinnedTabIds,
+        navHistory: history,
+        isDirty: false,
+      });
+      return true;
+    },
+
+    navigateForward: () => {
+      const { documents, openTabIds, pinnedTabIds, navHistory, activeDocId } = get();
+      const validIds = new Set(documents.map((d) => d.id));
+      const pruned = pruneNavHistory(navHistory, validIds, activeDocId);
+      const { history, targetDocId } = stepNavHistoryForward(pruned);
+      if (!targetDocId || !validIds.has(targetDocId)) return false;
+      const nextTabs = openTabInList(openTabIds, pinnedTabIds, targetDocId, activeDocId);
+      persistActiveDocId(targetDocId);
+      persistIdList(OPEN_TABS_STORAGE_KEY, nextTabs.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, nextTabs.pinnedTabIds);
+      set({
+        activeDocId: targetDocId,
+        openTabIds: nextTabs.openTabIds,
+        pinnedTabIds: nextTabs.pinnedTabIds,
+        navHistory: history,
+        isDirty: false,
+      });
+      return true;
     },
 
     updateActiveDocContent: (content: string) => {
@@ -1350,11 +1541,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         ? folders
         : [...folders, normalizedFolder].sort((a, b) => a.localeCompare(b));
       persistActiveDocId(newDoc.id);
+      const { openTabIds, pinnedTabIds, activeDocId: prevActiveId, navHistory } = get();
+      const createdTabs = openTabInList(openTabIds, pinnedTabIds, newDoc.id, prevActiveId);
+      persistIdList(OPEN_TABS_STORAGE_KEY, createdTabs.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, createdTabs.pinnedTabIds);
 
       set({
         documents: nextDocuments,
         folders: nextFolders,
         activeDocId: newDoc.id,
+        openTabIds: createdTabs.openTabIds,
+        pinnedTabIds: createdTabs.pinnedTabIds,
+        navHistory: pushNavHistory(navHistory, newDoc.id),
         isDirty: false,
         lastSavedAt: now,
       });
@@ -1774,7 +1972,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const nextActiveId = idSet.has(activeDocId)
         ? (firstRegularRemaining?.id ?? remaining[0].id)
         : activeDocId;
-      const { pinnedDocIds, favoriteDocIds } = get();
+      const { pinnedDocIds, favoriteDocIds, openTabIds, pinnedTabIds, navHistory } = get();
       const nextPinned = pinnedDocIds.filter((id) => !idSet.has(id));
       const nextFav = favoriteDocIds.filter((id) => !idSet.has(id));
       if (nextPinned.length !== pinnedDocIds.length) {
@@ -1785,10 +1983,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         persistIdList(FAVORITE_DOCS_STORAGE_KEY, nextFav);
         schedulePreferencesSync({ favoriteDocIds: nextFav });
       }
+      const remainingIds = new Set(remaining.map((d) => d.id));
+      const nextTabs = reconcileTabsWithDocuments(
+        openTabIds,
+        pinnedTabIds,
+        remainingIds,
+        nextActiveId
+      );
+      persistIdList(OPEN_TABS_STORAGE_KEY, nextTabs.openTabIds);
+      persistIdList(PINNED_TABS_STORAGE_KEY, nextTabs.pinnedTabIds);
       persistActiveDocId(nextActiveId);
       set({
         documents: remaining,
         activeDocId: nextActiveId,
+        openTabIds: nextTabs.openTabIds,
+        pinnedTabIds: nextTabs.pinnedTabIds,
+        navHistory: pruneNavHistory(navHistory, remainingIds, nextActiveId),
         pinnedDocIds: nextPinned,
         favoriteDocIds: nextFav,
         isDirty: false,

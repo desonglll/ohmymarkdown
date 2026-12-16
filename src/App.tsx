@@ -14,6 +14,7 @@ import {
   type ContextMenuTarget,
 } from './components/ContextMenu';
 import { FrontmatterPanel } from './components/FrontmatterPanel';
+import { DocumentTabBar } from './components/DocumentTabBar';
 import { MenuBar } from './components/MenuBar';
 import { MobileToolbar } from './components/MobileToolbar';
 import { Sidebar } from './components/Sidebar';
@@ -98,6 +99,7 @@ import {
   applySubpageExtractionToMarkdown,
   buildExistingWikiTargetsSet,
   getConceptDisplayName,
+  getSubpageParentMeta,
   inferSubpageFromSelection,
   isSubpageDocument,
   isSubpageFolder,
@@ -107,6 +109,7 @@ import {
   type BacklinkItem,
   type InferredSubpagePlan,
 } from './editor/subpages/subpageModel';
+import { canNavigateBack, canNavigateForward } from './store/tabModel';
 import { COMMAND_REGISTRY, isMacPlatform, matchTyporaDomShortcut } from './editor/keymaps';
 import { formatFileSize, uploadMediaDirectToOss } from './utils/mediaUpload';
 import {
@@ -146,6 +149,9 @@ export function App() {
     livePptWidth,
     pinnedDocIds,
     favoriteDocIds,
+    openTabIds,
+    pinnedTabIds,
+    navHistory,
     isDirty,
     lastSavedAt,
     syncStatus,
@@ -154,6 +160,13 @@ export function App() {
     initWorkspace,
     resetWorkspace,
     setActiveDoc,
+    closeTab,
+    closeOtherTabs,
+    closeTabsToRight,
+    togglePinTab,
+    reorderTabs,
+    navigateBack,
+    navigateForward,
     updateActiveDocContent,
     updateDocumentContentById,
     applyProgrammaticContent,
@@ -439,6 +452,42 @@ export function App() {
     () => (activeSubpageId ? documents.find((d) => d.id === activeSubpageId) ?? null : null),
     [activeSubpageId, documents]
   );
+
+  // If the currently focused main tab is a Concept Card, resolve its origin parent document
+  const activeConceptParentDoc = useMemo(() => {
+    if (!activeDoc || !isSubpageDocument(activeDoc)) return null;
+    const meta = getSubpageParentMeta(activeDoc);
+    if (meta.parentId) {
+      const found = documents.find((d) => d.id === meta.parentId);
+      if (found) return { id: found.id, title: found.title };
+    }
+    if (meta.parentTitle) {
+      const found = resolveSubpageByTarget(documents, meta.parentTitle);
+      if (found && found.id !== activeDoc.id) {
+        return { id: found.id, title: found.title };
+      }
+    }
+    return null;
+  }, [activeDoc, documents]);
+
+  // Global Alt+[ / Alt+] workbench back & forward navigation shortcuts
+  useEffect(() => {
+    if (!currentUser) return;
+    const onNavKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      if (e.code === 'BracketLeft') {
+        if (navigateBack()) {
+          e.preventDefault();
+        }
+      } else if (e.code === 'BracketRight') {
+        if (navigateForward()) {
+          e.preventDefault();
+        }
+      }
+    };
+    window.addEventListener('keydown', onNavKey);
+    return () => window.removeEventListener('keydown', onNavKey);
+  }, [currentUser, navigateBack, navigateForward]);
 
   // Auto-prune deleted docs from subpageStack
   useEffect(() => {
@@ -1048,6 +1097,54 @@ export function App() {
     });
   }, []);
 
+  // Docks a full-view Concept Card tab back into the Right-Side Drawer and returns focus to the main document
+  const handleDockConceptToDrawer = useCallback(
+    (conceptDocId: string) => {
+      const conceptDoc = documents.find((d) => d.id === conceptDocId);
+      if (!conceptDoc) return;
+
+      let targetMainId: string | null = null;
+      const meta = getSubpageParentMeta(conceptDoc);
+      if (meta.parentId && documents.some((d) => d.id === meta.parentId)) {
+        targetMainId = meta.parentId;
+      }
+      if (!targetMainId) {
+        // Prefer the most recent non-concept tab that is already open
+        const openRegular = openTabIds.find((id) => {
+          if (id === conceptDocId) return false;
+          const d = documents.find((doc) => doc.id === id);
+          return Boolean(d && !isSubpageDocument(d));
+        });
+        if (openRegular) targetMainId = openRegular;
+      }
+      if (!targetMainId) {
+        // Fallback to any regular document in history or workspace
+        for (let i = navHistory.index; i >= 0; i--) {
+          const histId = navHistory.entries[i];
+          const d = documents.find((doc) => doc.id === histId);
+          if (d && d.id !== conceptDocId && !isSubpageDocument(d)) {
+            targetMainId = d.id;
+            break;
+          }
+        }
+      }
+      if (!targetMainId) {
+        targetMainId =
+          documents.find((d) => d.id !== conceptDocId && !isSubpageDocument(d))?.id ??
+          null;
+      }
+
+      if (targetMainId) {
+        setActiveDoc(targetMainId);
+        if (openTabIds.includes(conceptDocId)) {
+          closeTab(conceptDocId);
+        }
+      }
+      openSubpageIdInDrawer(conceptDocId, false);
+    },
+    [closeTab, documents, navHistory, openSubpageIdInDrawer, openTabIds, setActiveDoc]
+  );
+
   const handleOpenWikiLink = useCallback(
     (target: string, pushToStack = false) => {
       const cleanTarget = normalizeConceptTitle(target);
@@ -1593,6 +1690,35 @@ export function App() {
           ) : activeDoc ? (
             <>
               {!settings.focusMode && !isKeyboardOpen ? (
+                <DocumentTabBar
+                  documents={documents}
+                  openTabIds={openTabIds}
+                  pinnedTabIds={pinnedTabIds}
+                  activeDocId={activeDoc.id}
+                  isDirty={isDirty}
+                  canGoBack={canNavigateBack(navHistory)}
+                  canGoForward={canNavigateForward(navHistory)}
+                  isMobile={isMobile}
+                  onSelectTab={setActiveDoc}
+                  onCloseTab={closeTab}
+                  onCloseOtherTabs={closeOtherTabs}
+                  onCloseTabsToRight={closeTabsToRight}
+                  onTogglePinTab={(id) => {
+                    const pinned = togglePinTab(id);
+                    echoMessage(pinned ? '已固定标签页' : '已取消固定标签页');
+                  }}
+                  onReorderTabs={reorderTabs}
+                  onCreateNewDoc={() => createDocument()}
+                  onNavigateBack={() => {
+                    navigateBack();
+                  }}
+                  onNavigateForward={() => {
+                    navigateForward();
+                  }}
+                  onDockConceptToDrawer={handleDockConceptToDrawer}
+                />
+              ) : null}
+              {!settings.focusMode && !isKeyboardOpen ? (
                 <FrontmatterPanel
                   doc={activeDoc}
                   allFolders={allFolders}
@@ -1620,6 +1746,9 @@ export function App() {
                   conceptsOpen={settings.outlineOpen && leftRailMode === 'concepts'}
                   conceptsCount={conceptCount}
                   onToggleConcepts={handleToggleConceptsPanel}
+                  parentDoc={activeConceptParentDoc}
+                  onJumpToParentDoc={(docId) => setActiveDoc(docId)}
+                  onDockConceptToDrawer={handleDockConceptToDrawer}
                   isPinned={pinnedDocIds.includes(activeDoc.id)}
                   isFavorited={favoriteDocIds.includes(activeDoc.id)}
                   onTogglePin={() => {
