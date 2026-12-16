@@ -249,7 +249,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 fontFamily: 'var(--font-heading, var(--font-body))',
               }}
             >
-              TypoMark
+              OhMyMarkdown
             </h1>
             <p
               style={{

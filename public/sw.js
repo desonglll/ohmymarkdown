@@ -1,17 +1,30 @@
-// TypoMark Offline-First Service Worker
+// OhMyMarkdown Offline-First Service Worker (v2)
 // Strategy:
 //  - /api/*, /mcp, /oauth/*, /.well-known/* -> Network-Only (never stale API data)
-//  - /assets/* (Vite content-hashed immutable bundles/fonts) -> Cache-First
+//  - /assets/* (Vite content-hashed immutable bundles/fonts) -> Cache-First + bounded LRU pruning
 //  - HTML navigations & app shell -> Network-First with Cache fallback (works in airplane mode!)
 
-const SHELL_CACHE = 'typomark-shell-v1';
-const ASSETS_CACHE = 'typomark-assets-v1';
+const SHELL_CACHE = 'ohmymarkdown-shell-v2';
+const ASSETS_CACHE = 'ohmymarkdown-assets-v2';
+const MAX_ASSET_ENTRIES = 120;
+
+async function pruneAssetsCache(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= MAX_ASSET_ENTRIES) return;
+  const excess = keys.length - MAX_ASSET_ENTRIES;
+  await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+}
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) => cache.addAll(['/', '/index.html']).catch(() => {}))
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -46,7 +59,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Immutable hashed Vite assets & KaTeX fonts -> Cache-First
+  // Immutable hashed Vite assets & KaTeX fonts -> Cache-First with bounded pruning
   if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.open(ASSETS_CACHE).then(async (cache) => {
@@ -54,7 +67,10 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached;
         const fresh = await fetch(req);
         if (fresh && fresh.ok) {
-          cache.put(req, fresh.clone()).catch(() => {});
+          cache
+            .put(req, fresh.clone())
+            .then(() => pruneAssetsCache(cache))
+            .catch(() => {});
         }
         return fresh;
       })

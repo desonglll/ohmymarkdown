@@ -1,11 +1,21 @@
+# Backend-only Dockerfile (for deployments where Nginx/CDN serves frontend `dist/`)
 FROM oven/bun:1-alpine
 
 WORKDIR /app
 
-COPY package.json ./
-COPY types.ts ossClient.ts storage.ts events.ts index.ts ./
+# git is required for per-user Git history & three-way merge
+RUN apk add --no-cache git ca-certificates \
+  && addgroup -S ohmymarkdown \
+  && adduser -S -G ohmymarkdown ohmymarkdown \
+  && mkdir -p /data/md-online \
+  && chown -R ohmymarkdown:ohmymarkdown /data/md-online /app
 
-RUN mkdir -p /data/md-online
+COPY --chown=ohmymarkdown:ohmymarkdown package.json ./
+RUN bun install --production
+
+COPY --chown=ohmymarkdown:ohmymarkdown *.ts ./
+
+USER ohmymarkdown
 
 ENV NODE_ENV=production
 ENV PORT=18100

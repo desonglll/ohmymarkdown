@@ -1,12 +1,15 @@
 {
-  "name": "typomark-sync-server",
+  "name": "ohmymarkdown-server",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Zero-data-loss Aliyun OSS persistence and real-time SSE sync server for TypoMark",
+  "description": "Zero-data-loss persistence, per-user Git history, real-time SSE sync & MCP server for OhMyMarkdown",
   "scripts": {
     "start": "bun run index.ts",
     "dev": "bun --watch index.ts",
     "test": "bun test"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4"
   }
 }

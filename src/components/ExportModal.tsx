@@ -587,7 +587,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 className="text-[11.5px]"
                 style={{ color: 'var(--muted-text-color)' }}
               >
-                Restore a TypoMark backup ZIP or import any Obsidian / Typora Markdown folder
+                Restore an OhMyMarkdown backup ZIP or import any Obsidian / Typora Markdown folder
                 archive (restores folders, tags &amp; uploads images to OSS).
               </div>
               <input

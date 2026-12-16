@@ -40,7 +40,7 @@ import {
   getSlideBreakLineStatus,
   insertSlideBreakAfterLine,
   removeSlideBreakAtLine,
-} from '../editor/slides';
+} from '../editor/slides/slideBreakCommands';
 import {
   createNoteDecorationsExtension,
   setActiveNoteIdEffect,

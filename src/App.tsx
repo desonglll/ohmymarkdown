@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Warning } from '@phosphor-icons/react';
 import type {
   CommandDescriptor,
@@ -9,29 +9,19 @@ import type {
   TyporaTheme,
 } from './types';
 import {
-  AuthScreen,
-  CommandPalette,
   ContextMenu,
-  ExportModal,
-  FrontmatterPanel,
-  MenuBar,
-  MobileToolbar,
-  NotesPanel,
-  PreferencesModal,
-  ShortcutsModal,
-  Sidebar,
-  StatusBar,
-  TableInsertModal,
-  UserManagementModal,
-  VersionHistoryModal,
   type ContextMenuState,
   type ContextMenuTarget,
-} from './components';
+} from './components/ContextMenu';
+import { FrontmatterPanel } from './components/FrontmatterPanel';
+import { MenuBar } from './components/MenuBar';
+import { MobileToolbar } from './components/MobileToolbar';
+import { Sidebar } from './components/Sidebar';
+import { StatusBar } from './components/StatusBar';
+import { AppErrorBoundary } from './components/ErrorBoundary';
 import { AppToaster, TooltipProvider, toast } from '@/components/ui';
 import { TyporaEditor } from './components/TyporaEditor';
 import type { LeftRailMode, UnknownBookmarkItem } from './components/DocumentOutlineRail';
-import { PresentationView } from './components/PresentationView';
-import { LivePptSidebar } from './components/LivePptSidebar';
 import { useMobileViewport } from './hooks/useMobileViewport';
 import {
   authApi,
@@ -47,18 +37,47 @@ import {
   formatDocumentDisplayTitle,
   slugifyHeading,
 } from './editor/livePreview';
-import {
-  exportHtmlFile,
-  exportMarkdownFile,
-  printDocument,
-  renderMarkdownToHtml,
-} from './editor/export';
-import {
-  exportDeckToPptx,
-  exportDeckToStandaloneHtml,
-  printDeckToPdf,
-  type SlideSplitMode,
-} from './editor/slides';
+import { exportMarkdownFile } from './editor/export/markdownDownload';
+import type { SlideSplitMode } from './editor/slides/slideParser';
+
+// On-demand lazy chunks: kept out of initial entry bundle for instant startup
+const AuthScreen = lazy(() =>
+  import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen }))
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const ExportModal = lazy(() =>
+  import('./components/ExportModal').then((m) => ({ default: m.ExportModal }))
+);
+const LivePptSidebar = lazy(() =>
+  import('./components/LivePptSidebar').then((m) => ({ default: m.LivePptSidebar }))
+);
+const NotesPanel = lazy(() =>
+  import('./components/NotesPanel').then((m) => ({ default: m.NotesPanel }))
+);
+const PreferencesModal = lazy(() =>
+  import('./components/PreferencesModal').then((m) => ({ default: m.PreferencesModal }))
+);
+const PresentationView = lazy(() =>
+  import('./components/PresentationView').then((m) => ({ default: m.PresentationView }))
+);
+const ShortcutsModal = lazy(() =>
+  import('./components/ShortcutsModal').then((m) => ({ default: m.ShortcutsModal }))
+);
+const TableInsertModal = lazy(() =>
+  import('./components/TableInsertModal').then((m) => ({ default: m.TableInsertModal }))
+);
+const UserManagementModal = lazy(() =>
+  import('./components/UserManagementModal').then((m) => ({
+    default: m.UserManagementModal,
+  }))
+);
+const VersionHistoryModal = lazy(() =>
+  import('./components/VersionHistoryModal').then((m) => ({
+    default: m.VersionHistoryModal,
+  }))
+);
 import { COMMAND_REGISTRY, isMacPlatform, matchTyporaDomShortcut } from './editor/keymaps';
 import { formatFileSize, uploadMediaDirectToOss } from './utils/mediaUpload';
 import {
@@ -509,6 +528,7 @@ export function App() {
       if (!activeDoc) return;
       echoMessage('正在生成 PowerPoint (.pptx)…');
       try {
+        const { exportDeckToPptx } = await import('./editor/slides/slideExport');
         const { blob, filename } = await exportDeckToPptx(activeDoc.content, {
           title: activeDoc.title,
           theme,
@@ -527,6 +547,7 @@ export function App() {
     async (theme: TyporaTheme = settings.theme, splitMode: SlideSplitMode = 'auto') => {
       if (!activeDoc) return;
       try {
+        const { exportDeckToStandaloneHtml } = await import('./editor/slides/slideExport');
         const { html, filename } = await exportDeckToStandaloneHtml(activeDoc.content, {
           title: activeDoc.title,
           theme,
@@ -546,6 +567,7 @@ export function App() {
     async (theme: TyporaTheme = settings.theme, splitMode: SlideSplitMode = 'auto') => {
       if (!activeDoc) return;
       try {
+        const { printDeckToPdf } = await import('./editor/slides/slideExport');
         await printDeckToPdf(activeDoc.content, {
           title: activeDoc.title,
           theme,
@@ -595,6 +617,7 @@ export function App() {
           return;
         case 'file.printPdf':
           if (activeDoc) {
+            const { printDocument } = await import('./editor/export');
             await printDocument(activeDoc.title, activeDoc.content, settings.theme);
           }
           return;
@@ -610,6 +633,7 @@ export function App() {
         case 'edit.copyHtml':
           if (activeDoc) {
             const text = editorRef.current?.getSelectedText() || activeDoc.content;
+            const { renderMarkdownToHtml } = await import('./editor/export');
             const html = await renderMarkdownToHtml(text, { standalone: false });
             await navigator.clipboard?.writeText(html).catch(() => {});
             echoMessage(t('echo.copiedHtml'));
@@ -975,6 +999,29 @@ export function App() {
     editorRef.current?.jumpToLine(item.line);
   }, []);
 
+  // Notify user gently when a new offline Service Worker version is ready
+  useEffect(() => {
+    const onSwUpdate = (event: Event) => {
+      const custom = event as CustomEvent<{ applyUpdate?: () => void }>;
+      toast('发现新版本 / Update ready', {
+        description: '点击刷新即可加载最新版本的 OhMyMarkdown（不影响已保存数据）。',
+        duration: 12_000,
+        action: {
+          label: '立即刷新',
+          onClick: () => {
+            if (custom.detail?.applyUpdate) {
+              custom.detail.applyUpdate();
+            } else {
+              window.location.reload();
+            }
+          },
+        },
+      });
+    };
+    window.addEventListener('ohmymarkdown:sw-updated', onSwUpdate);
+    return () => window.removeEventListener('ohmymarkdown:sw-updated', onSwUpdate);
+  }, []);
+
   const effectiveSidebarOpen = isMobile ? mobileSidebarOpen : settings.sidebarOpen;
 
   let body: React.ReactNode;
@@ -990,25 +1037,42 @@ export function App() {
           color: 'var(--muted-text-color)',
         }}
       >
-        Loading TypoMark…
+        Loading OhMyMarkdown…
       </div>
     );
   } else if (!currentUser) {
     // 2. Unauthenticated -> Standard Auth Gate (Login / First-Run Admin Setup)
     body = (
-      <AuthScreen
-        needsSetup={needsSetup}
-        allowRegistration={allowRegistration}
-        onAuthenticated={(user) => {
-          setNeedsSetup(false);
-          setCurrentUser(user);
-          try {
-            window.localStorage.setItem('typomark-offline-user', JSON.stringify(user));
-          } catch {
-            // Ignore
+      <AppErrorBoundary level="app" title="登录界面加载异常">
+        <Suspense
+          fallback={
+            <div
+              className="w-screen flex items-center justify-center text-sm"
+              style={{
+                height: 'var(--app-height, 100dvh)',
+                backgroundColor: 'var(--bg-color)',
+                color: 'var(--muted-text-color)',
+              }}
+            >
+              Loading OhMyMarkdown…
+            </div>
           }
-        }}
-      />
+        >
+          <AuthScreen
+            needsSetup={needsSetup}
+            allowRegistration={allowRegistration}
+            onAuthenticated={(user) => {
+              setNeedsSetup(false);
+              setCurrentUser(user);
+              try {
+                window.localStorage.setItem('typomark-offline-user', JSON.stringify(user));
+              } catch {
+                // Ignore
+              }
+            }}
+          />
+        </Suspense>
+      </AppErrorBoundary>
     );
   } else if (!initialized) {
     // 3. Hydrating authenticated user's isolated OSS workspace
@@ -1196,18 +1260,32 @@ export function App() {
           }}
         >
           {activeDoc && presentationMode ? (
-            <PresentationView
-              markdown={activeDoc.content}
-              documentTitle={activeDoc.title}
-              theme={settings.theme}
-              isMobile={isMobile}
-              initialSlideIndex={presentationLaunch.slideIndex}
-              initialSplitMode={presentationLaunch.splitMode}
-              onExit={() => setPresentationMode(false)}
-              onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
-              onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
-              onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
-            />
+            <AppErrorBoundary
+              level="panel"
+              title="PPT 演示视图出现异常"
+              resetKeys={[activeDoc.id, presentationMode]}
+            >
+              <Suspense
+                fallback={
+                  <div className="flex-1 flex items-center justify-center text-sm opacity-70">
+                    Loading Presentation…
+                  </div>
+                }
+              >
+                <PresentationView
+                  markdown={activeDoc.content}
+                  documentTitle={activeDoc.title}
+                  theme={settings.theme}
+                  isMobile={isMobile}
+                  initialSlideIndex={presentationLaunch.slideIndex}
+                  initialSplitMode={presentationLaunch.splitMode}
+                  onExit={() => setPresentationMode(false)}
+                  onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
+                  onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
+                  onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
+                />
+              </Suspense>
+            </AppErrorBoundary>
           ) : activeDoc ? (
             <>
               {!settings.focusMode && !isKeyboardOpen ? (
@@ -1244,7 +1322,12 @@ export function App() {
                   onChangeTags={(tags) => setDocumentTags(activeDoc.id, tags)}
                 />
               ) : null}
-              <TyporaEditor
+              <AppErrorBoundary
+                level="editor"
+                rawMarkdown={activeDoc.content}
+                resetKeys={[activeDoc.id, settings.sourceMode]}
+              >
+                <TyporaEditor
                 ref={editorRef}
                 docId={activeDoc.id}
                 docTitle={activeDoc.title}
@@ -1351,61 +1434,74 @@ export function App() {
                     throw err;
                   }
                 }}
-                onDropMarkdownFiles={(files) => {
-                  importDocuments(files.map((f) => ({ ...f, folder: 'Dropped' })));
-                  echoMessage(`Imported ${files.length} file(s)`);
-                }}
-              />
+                  onDropMarkdownFiles={(files) => {
+                    importDocuments(files.map((f) => ({ ...f, folder: 'Dropped' })));
+                    echoMessage(`Imported ${files.length} file(s)`);
+                  }}
+                />
+              </AppErrorBoundary>
             </>
           ) : null}
         </main>
 
-        {/* Right-Side Real-Time Split PPT Preview Sidebar */}
-        {activeDoc && !presentationMode ? (
-          <LivePptSidebar
-            open={livePptOpen}
-            markdown={activeDoc.content}
-            documentTitle={activeDoc.title}
-            theme={settings.theme}
-            activeLine={activeLine}
-            width={livePptWidth}
-            isMobile={isMobile}
-            onResizeWidth={(nextWidth) => {
-              setLivePptWidth(nextWidth);
-            }}
-            onClose={() => setLivePptOpen(false)}
-            onJumpToLine={(line) => {
-              editorRef.current?.jumpToLine(line);
-            }}
-            onInsertSlideBreak={() => {
-              editorRef.current?.insertText('\n\n---\n\n');
-              echoMessage('已插入 --- PPT 分页符');
-            }}
-            onEnterFullPresentation={(slideIndex, splitMode) => {
-              setPresentationLaunch({ slideIndex, splitMode });
-              setPresentationMode(true);
-            }}
-            onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
-            onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
-            onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
-          />
+        {/* Right-Side Real-Time Split PPT Preview Sidebar (lazy-loaded only when opened) */}
+        {activeDoc && !presentationMode && livePptOpen ? (
+          <AppErrorBoundary
+            level="panel"
+            title="PPT 实时预览侧栏出现异常"
+            resetKeys={[activeDoc.id, livePptOpen]}
+          >
+            <Suspense fallback={null}>
+              <LivePptSidebar
+                open={livePptOpen}
+                markdown={activeDoc.content}
+                documentTitle={activeDoc.title}
+                theme={settings.theme}
+                activeLine={activeLine}
+                width={livePptWidth}
+                isMobile={isMobile}
+                onResizeWidth={(nextWidth) => {
+                  setLivePptWidth(nextWidth);
+                }}
+                onClose={() => setLivePptOpen(false)}
+                onJumpToLine={(line) => {
+                  editorRef.current?.jumpToLine(line);
+                }}
+                onInsertSlideBreak={() => {
+                  editorRef.current?.insertText('\n\n---\n\n');
+                  echoMessage('已插入 --- PPT 分页符');
+                }}
+                onEnterFullPresentation={(slideIndex, splitMode) => {
+                  setPresentationLaunch({ slideIndex, splitMode });
+                  setPresentationMode(true);
+                }}
+                onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
+                onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
+                onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
+              />
+            </Suspense>
+          </AppErrorBoundary>
         ) : null}
 
-        {/* Mobile / Narrow-Viewport Fallback Notes Sheet (Desktop renders inline in right margin) */}
-        {activeDoc && !inlineMarginMode ? (
-          <NotesPanel
-            open={mobileNotesOpen}
-            notes={docNotes}
-            activeNoteId={activeNoteId}
-            isMobile={true}
-            onClose={() => setMobileNotesOpen(false)}
-            onSelectNote={(noteId) => {
-              handleSelectNote(noteId, true);
-              setMobileNotesOpen(false);
-            }}
-            onUpdateNote={handleUpdateNote}
-            onDeleteNote={handleDeleteNote}
-          />
+        {/* Mobile / Narrow-Viewport Fallback Notes Sheet (lazy-loaded when opened) */}
+        {activeDoc && !inlineMarginMode && mobileNotesOpen ? (
+          <AppErrorBoundary level="panel" title="批注面板出现异常">
+            <Suspense fallback={null}>
+              <NotesPanel
+                open={mobileNotesOpen}
+                notes={docNotes}
+                activeNoteId={activeNoteId}
+                isMobile={true}
+                onClose={() => setMobileNotesOpen(false)}
+                onSelectNote={(noteId) => {
+                  handleSelectNote(noteId, true);
+                  setMobileNotesOpen(false);
+                }}
+                onUpdateNote={handleUpdateNote}
+                onDeleteNote={handleDeleteNote}
+              />
+            </Suspense>
+          </AppErrorBoundary>
         ) : null}
       </div>
 
@@ -1443,127 +1539,174 @@ export function App() {
         />
       ) : null}
 
-      {/* Modals & Palettes */}
-      <CommandPalette
-        open={paletteOpen}
-        commands={allCommands}
-        onClose={() => {
-          setPaletteOpen(false);
-          editorRef.current?.focusEditor();
-        }}
-        onExecute={handlePaletteExecute}
-      />
-
-      <ShortcutsModal
-        open={shortcutsOpen}
-        onClose={() => {
-          setShortcutsOpen(false);
-          editorRef.current?.focusEditor();
-        }}
-      />
-
-      <TableInsertModal
-        open={tableModalOpen}
-        onClose={() => {
-          setTableModalOpen(false);
-          editorRef.current?.focusEditor();
-        }}
-        onInsert={(rows, cols) => editorRef.current?.insertTable(rows, cols)}
-      />
-
-      <ExportModal
-        open={exportModalOpen}
-        document={activeDoc}
-        activeTheme={settings.theme}
-        folders={allFolders}
-        allTags={allTags}
-        exportJobs={exportJobs}
-        onClose={() => {
-          setExportModalOpen(false);
-          editorRef.current?.focusEditor();
-        }}
-        onExportMarkdown={() => {
-          if (activeDoc) exportMarkdownFile(activeDoc.title, activeDoc.content);
-        }}
-        onExportHtml={(theme) => {
-          if (activeDoc) void exportHtmlFile(activeDoc.title, activeDoc.content, theme);
-        }}
-        onExportPptx={(theme) => handleExportPptx(theme)}
-        onExportSlidesHtml={(theme) => handleExportSlidesHtml(theme)}
-        onExportSlidesPdf={(theme) => handleExportSlidesPdf(theme)}
-        onPrintPdf={() => {
-          if (activeDoc) {
-            void printDocument(activeDoc.title, activeDoc.content, settings.theme);
-          }
-        }}
-        onCopyHtml={async (theme) => {
-          if (!activeDoc) return;
-          const html = await renderMarkdownToHtml(activeDoc.content, {
-            standalone: false,
-            theme,
-          });
-          await navigator.clipboard?.writeText(html);
-        }}
-        onEnqueueZipExport={enqueueWorkspaceExport}
-        onRefreshExportJobs={refreshExportJobs}
-        onImportZip={async (file) => {
-          const res = await importWorkspaceZip(file);
-          echoMessage(`Imported ${res.importedDocs} doc(s) from ZIP`);
-          return res;
-        }}
-      />
-
-      {activeDoc ? (
-        <VersionHistoryModal
-          isOpen={historyModalOpen}
-          onClose={() => {
-            setHistoryModalOpen(false);
-            editorRef.current?.focusEditor();
-          }}
-          docId={activeDoc.id}
-          docTitle={activeDoc.title}
-          currentContent={activeDoc.content}
-          onRestoreRevision={async (revKey) => {
-            await restoreRevision(activeDoc.id, revKey);
-            echoMessage('Restored revision from OSS');
-          }}
-          onRestoreGitCommit={async (sha) => {
-            await restoreGitCommit(activeDoc.id, sha);
-            echoMessage(`Restored Git commit ${sha.slice(0, 7)}`);
-          }}
-          trashedDocs={trashedDocs}
-          onRestoreTrashedDoc={async (id) => {
-            await restoreTrashedDoc(id);
-            echoMessage('Restored document from Trash');
-          }}
-          onCreateSnapshot={async () => {
-            await flushSave(true);
-            echoMessage(t('echo.savedSnapshot'));
-          }}
-        />
+      {/* On-Demand Lazy Modals & Palettes (mounted & fetched only when opened) */}
+      {paletteOpen ? (
+        <AppErrorBoundary level="panel" title="命令面板加载异常">
+          <Suspense fallback={null}>
+            <CommandPalette
+              open={paletteOpen}
+              commands={allCommands}
+              onClose={() => {
+                setPaletteOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+              onExecute={handlePaletteExecute}
+            />
+          </Suspense>
+        </AppErrorBoundary>
       ) : null}
 
-      <UserManagementModal
-        open={accountModalOpen}
-        currentUser={currentUser}
-        onClose={() => {
-          setAccountModalOpen(false);
-          editorRef.current?.focusEditor();
-        }}
-        onUserUpdated={(updated) => setCurrentUser(updated)}
-        onLogout={handleLogout}
-      />
+      {shortcutsOpen ? (
+        <AppErrorBoundary level="panel" title="快捷键面板加载异常">
+          <Suspense fallback={null}>
+            <ShortcutsModal
+              open={shortcutsOpen}
+              onClose={() => {
+                setShortcutsOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
 
-      <PreferencesModal
-        open={preferencesOpen}
-        settings={settings}
-        initialTab={preferencesTab}
-        onClose={() => {
-          setPreferencesOpen(false);
-          editorRef.current?.focusEditor();
-        }}
-        onUpdateSettings={updateSettings}
-      />
+      {tableModalOpen ? (
+        <AppErrorBoundary level="panel" title="表格弹窗加载异常">
+          <Suspense fallback={null}>
+            <TableInsertModal
+              open={tableModalOpen}
+              onClose={() => {
+                setTableModalOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+              onInsert={(rows, cols) => editorRef.current?.insertTable(rows, cols)}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
+
+      {exportModalOpen ? (
+        <AppErrorBoundary level="panel" title="导出与备份弹窗加载异常">
+          <Suspense fallback={null}>
+            <ExportModal
+              open={exportModalOpen}
+              document={activeDoc}
+              activeTheme={settings.theme}
+              folders={allFolders}
+              allTags={allTags}
+              exportJobs={exportJobs}
+              onClose={() => {
+                setExportModalOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+              onExportMarkdown={() => {
+                if (activeDoc) exportMarkdownFile(activeDoc.title, activeDoc.content);
+              }}
+              onExportHtml={(theme) => {
+                if (activeDoc) {
+                  void import('./editor/export').then(({ exportHtmlFile }) =>
+                    exportHtmlFile(activeDoc.title, activeDoc.content, theme)
+                  );
+                }
+              }}
+              onExportPptx={(theme) => handleExportPptx(theme)}
+              onExportSlidesHtml={(theme) => handleExportSlidesHtml(theme)}
+              onExportSlidesPdf={(theme) => handleExportSlidesPdf(theme)}
+              onPrintPdf={() => {
+                if (activeDoc) {
+                  void import('./editor/export').then(({ printDocument }) =>
+                    printDocument(activeDoc.title, activeDoc.content, settings.theme)
+                  );
+                }
+              }}
+              onCopyHtml={async (theme) => {
+                if (!activeDoc) return;
+                const { renderMarkdownToHtml } = await import('./editor/export');
+                const html = await renderMarkdownToHtml(activeDoc.content, {
+                  standalone: false,
+                  theme,
+                });
+                await navigator.clipboard?.writeText(html);
+              }}
+              onEnqueueZipExport={enqueueWorkspaceExport}
+              onRefreshExportJobs={refreshExportJobs}
+              onImportZip={async (file) => {
+                const res = await importWorkspaceZip(file);
+                echoMessage(`Imported ${res.importedDocs} doc(s) from ZIP`);
+                return res;
+              }}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
+
+      {activeDoc && historyModalOpen ? (
+        <AppErrorBoundary level="panel" title="版本历史弹窗加载异常">
+          <Suspense fallback={null}>
+            <VersionHistoryModal
+              isOpen={historyModalOpen}
+              onClose={() => {
+                setHistoryModalOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+              docId={activeDoc.id}
+              docTitle={activeDoc.title}
+              currentContent={activeDoc.content}
+              onRestoreRevision={async (revKey) => {
+                await restoreRevision(activeDoc.id, revKey);
+                echoMessage('Restored revision from OSS');
+              }}
+              onRestoreGitCommit={async (sha) => {
+                await restoreGitCommit(activeDoc.id, sha);
+                echoMessage(`Restored Git commit ${sha.slice(0, 7)}`);
+              }}
+              trashedDocs={trashedDocs}
+              onRestoreTrashedDoc={async (id) => {
+                await restoreTrashedDoc(id);
+                echoMessage('Restored document from Trash');
+              }}
+              onCreateSnapshot={async () => {
+                await flushSave(true);
+                echoMessage(t('echo.savedSnapshot'));
+              }}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
+
+      {accountModalOpen ? (
+        <AppErrorBoundary level="panel" title="账号与管理弹窗加载异常">
+          <Suspense fallback={null}>
+            <UserManagementModal
+              open={accountModalOpen}
+              currentUser={currentUser}
+              onClose={() => {
+                setAccountModalOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+              onUserUpdated={(updated) => setCurrentUser(updated)}
+              onLogout={handleLogout}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
+
+      {preferencesOpen ? (
+        <AppErrorBoundary level="panel" title="偏好设置弹窗加载异常">
+          <Suspense fallback={null}>
+            <PreferencesModal
+              open={preferencesOpen}
+              settings={settings}
+              initialTab={preferencesTab}
+              onClose={() => {
+                setPreferencesOpen(false);
+                editorRef.current?.focusEditor();
+              }}
+              onUpdateSettings={updateSettings}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
 
       {/* Global Custom Right-Click Context Menu */}
       <ContextMenu

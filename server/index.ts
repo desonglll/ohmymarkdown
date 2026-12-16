@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   AuthError,
@@ -47,6 +48,8 @@ export interface ServerOptions {
   disableRateLimit?: boolean;
   rateLimitMax?: number;
   rateLimitWindowMs?: number;
+  /** Optional directory containing built Vite frontend (`dist/`) for all-in-one self-hosting. */
+  staticDir?: string;
 }
 
 export interface TypoMarkServerInstance {
@@ -423,6 +426,90 @@ export async function createTypoMarkServer(
   });
   await auth.init();
 
+  const resolvedStaticDir = (() => {
+    const raw = (options.staticDir ?? process.env.STATIC_DIR ?? '').trim();
+    if (!raw) return null;
+    const abs = path.resolve(raw);
+    return fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? abs : null;
+  })();
+
+  const tryServeStaticAsset = async (
+    req: Request,
+    method: string,
+    pathname: string
+  ): Promise<Response | null> => {
+    if (!resolvedStaticDir) return null;
+    if (method !== 'GET' && method !== 'HEAD') return null;
+    if (
+      pathname.startsWith('/api/') ||
+      pathname === '/api' ||
+      pathname.startsWith('/mcp') ||
+      pathname.startsWith('/oauth/') ||
+      pathname.startsWith('/.well-known/')
+    ) {
+      return null;
+    }
+
+    let decodedPath: string;
+    try {
+      decodedPath = decodeURIComponent(pathname);
+    } catch {
+      return null;
+    }
+    if (decodedPath.includes('\0')) return null;
+
+    const relativePath = decodedPath.replace(/^\/+/, '');
+    const candidate = path.resolve(resolvedStaticDir, relativePath || 'index.html');
+    const isInside =
+      candidate === resolvedStaticDir ||
+      candidate.startsWith(`${resolvedStaticDir}${path.sep}`);
+    if (!isInside) return null;
+
+    let targetPath: string | null = null;
+    let isFallbackHtml = false;
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        targetPath = candidate;
+      } else if (!path.extname(relativePath)) {
+        const indexPath = path.join(resolvedStaticDir, 'index.html');
+        if (fs.existsSync(indexPath) && fs.statSync(indexPath).isFile()) {
+          targetPath = indexPath;
+          isFallbackHtml = true;
+        }
+      }
+    } catch {
+      return null;
+    }
+
+    if (!targetPath) return null;
+
+    const bunFile = Bun.file(targetPath);
+    const isHashedAsset = pathname.startsWith('/assets/');
+    const isSwOrHtml =
+      isFallbackHtml ||
+      pathname === '/' ||
+      pathname === '/index.html' ||
+      pathname === '/sw.js' ||
+      pathname === '/manifest.webmanifest';
+
+    const headers: Record<string, string> = {
+      ...SECURITY_HEADERS,
+      'Content-Type': bunFile.type || 'application/octet-stream',
+      'Cache-Control': isHashedAsset
+        ? 'public, max-age=31536000, immutable'
+        : isSwOrHtml
+          ? 'no-cache'
+          : 'public, max-age=3600',
+    };
+    if (req.headers.get('origin')) {
+      Object.assign(headers, corsHeaders(req));
+    }
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers });
+    }
+    return new Response(bunFile, { status: 200, headers });
+  };
+
   const events = new SseEventHub(options.heartbeatIntervalMs ?? 25_000);
   const exportsQueue = new ExportQueueService({
     storage,
@@ -682,7 +769,10 @@ export async function createTypoMarkServer(
         const adminUser = requireAdmin(req);
         const targetId = safeDecodeSegment(pathname.slice('/api/v1/admin/users/'.length));
         if (!targetId || targetId.includes('/')) {
-          return jsonResponse(req, { error: 'Not found' }, 404);
+          const staticResp = await tryServeStaticAsset(req, method, pathname);
+      if (staticResp) return staticResp;
+
+      return jsonResponse(req, { error: 'Not found' }, 404);
         }
 
         if (method === 'PATCH') {
@@ -1193,7 +1283,10 @@ export async function createTypoMarkServer(
           });
         }
 
-        return jsonResponse(req, { error: 'Not found' }, 404);
+        const staticResp = await tryServeStaticAsset(req, method, pathname);
+      if (staticResp) return staticResp;
+
+      return jsonResponse(req, { error: 'Not found' }, 404);
       }
 
       // ---- ZIP Archive Import (/api/v1/import/zip) ----
@@ -1430,7 +1523,10 @@ export async function createTypoMarkServer(
           return jsonResponse(req, { doc });
         }
 
-        return jsonResponse(req, { error: 'Not found' }, 404);
+        const staticResp = await tryServeStaticAsset(req, method, pathname);
+      if (staticResp) return staticResp;
+
+      return jsonResponse(req, { error: 'Not found' }, 404);
       }
 
       // ---- Native Git Version Control Endpoints (/api/v1/git/*) ----
@@ -1706,6 +1802,9 @@ export async function createTypoMarkServer(
         });
       }
 
+      const staticResp = await tryServeStaticAsset(req, method, pathname);
+      if (staticResp) return staticResp;
+
       return jsonResponse(req, { error: 'Not found' }, 404);
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
@@ -1770,13 +1869,15 @@ export async function createTypoMarkServer(
 if (import.meta.main) {
   const instance = await createTypoMarkServer();
   console.log(
-    `[typomark-server] Listening on ${instance.url} (storage=${
+    `[ohmymarkdown-server] Listening on ${instance.url} (storage=${
       instance.storage.oss.isCloudEnabled ? 'oss' : 'local'
-    }, prefix=${instance.storage.ossPrefix}, dataDir=${instance.storage.dataDir})`
+    }, prefix=${instance.storage.ossPrefix}, dataDir=${instance.storage.dataDir}${
+      process.env.STATIC_DIR ? `, staticDir=${process.env.STATIC_DIR}` : ''
+    })`
   );
 
   const shutdown = async (signal: string) => {
-    console.log(`[typomark-server] Received ${signal}, flushing pending OSS writes...`);
+    console.log(`[ohmymarkdown-server] Received ${signal}, flushing pending OSS writes...`);
     await instance.stop();
     process.exit(0);
   };

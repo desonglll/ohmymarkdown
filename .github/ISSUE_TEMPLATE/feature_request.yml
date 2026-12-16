@@ -1,0 +1,24 @@
+name: Feature Request
+description: Propose a new feature or UX improvement for OhMyMarkdown
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: What workflow or pain point does this feature solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this feature working.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: Prior Art / References
+      description: Optional examples from Typora, Obsidian, Notion, Feishu, Emacs, etc.

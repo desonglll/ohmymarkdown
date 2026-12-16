@@ -843,9 +843,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
             className="flex items-center gap-1.5 pr-2 mr-1 border-r"
             style={{ borderColor: 'var(--subtle-border-color)' }}
             title={pick(
-              'TypoMark — 沉浸式在线 Markdown 编辑器',
-              'TypoMark — Seamless Markdown Editor',
-              'TypoMark — シームレスな Markdown エディタ'
+              'OhMyMarkdown — 沉浸式在线 Markdown 工作室',
+              'OhMyMarkdown — Seamless Markdown Studio',
+              'OhMyMarkdown — シームレスな Markdown スタジオ'
             )}
           >
             <Sparkle className="w-3.5 h-3.5 shrink-0" weight="duotone" style={{ color: 'var(--accent-color)' }} />
@@ -853,7 +853,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               className="font-semibold tracking-tight text-[12px] hidden lg:inline"
               style={{ color: 'var(--heading-color)' }}
             >
-              TypoMark
+              OhMyMarkdown
             </span>
           </div>
 

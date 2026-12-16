@@ -1,6 +1,6 @@
 {
-  "name": "TypoMark — Online Markdown Editor",
-  "short_name": "TypoMark",
+  "name": "OhMyMarkdown — Online Markdown Studio",
+  "short_name": "OhMyMarkdown",
   "description": "Typora-style offline-first online Markdown editor with Emacs keybindings, Git version control, OSS sync & MCP.",
   "start_url": "/",
   "display": "standalone",

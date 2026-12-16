@@ -1,6 +1,5 @@
 export { MenuBar, type MenuBarProps } from './MenuBar';
 export { MobileToolbar, type MobileToolbarProps } from './MobileToolbar';
-export { DocumentMetaBar, type DocumentMetaBarProps } from './DocumentMetaBar';
 export { FrontmatterPanel, type FrontmatterPanelProps } from './FrontmatterPanel';
 export { NotesPanel, type NotesPanelProps } from './NotesPanel';
 export {

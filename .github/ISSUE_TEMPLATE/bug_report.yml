@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in OhMyMarkdown
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+      placeholder: Describe the unexpected behavior...
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps (and sample Markdown snippet if applicable) to reproduce the issue.
+      placeholder: |
+        1. Open a document containing ...
+        2. Press ... / Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Platform / Browser
+      options:
+        - macOS — Chrome / Edge
+        - macOS — Safari
+        - macOS — Firefox
+        - Windows — Chrome / Edge
+        - Linux — Chrome / Firefox
+        - iOS Safari / Mobile Web
+        - Android Chrome / Mobile Web
+        - Self-hosted Docker / Server
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots / Console logs
+      description: Optional screenshots, screen recordings, or browser/server logs.

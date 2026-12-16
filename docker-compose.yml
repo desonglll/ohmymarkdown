@@ -1,0 +1,34 @@
+services:
+  ohmymarkdown:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ohmymarkdown
+    restart: unless-stopped
+    ports:
+      - "${PORT:-18100}:18100"
+    environment:
+      NODE_ENV: production
+      PORT: "18100"
+      HOST: "0.0.0.0"
+      DATA_DIR: /data/ohmymarkdown
+      STATIC_DIR: /app/dist
+      # Optional: Set a strong persistent session secret (auto-generated if omitted)
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      # Optional: Restrict CORS origins for cross-origin deployments
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      # Optional: Aliyun OSS durability & cross-device cloud storage
+      ALIYUN_OSS_ACCESS_KEY_ID: ${ALIYUN_OSS_ACCESS_KEY_ID:-}
+      ALIYUN_OSS_ACCESS_KEY_SECRET: ${ALIYUN_OSS_ACCESS_KEY_SECRET:-}
+      ALIYUN_OSS_ENDPOINT: ${ALIYUN_OSS_ENDPOINT:-}
+      ALIYUN_OSS_BUCKET: ${ALIYUN_OSS_BUCKET:-}
+      ALIYUN_OSS_PREFIX: ${ALIYUN_OSS_PREFIX:-md-online}
+      # Optional: Dedicated OSS bucket for direct image/file uploads
+      ALIYUN_OSS_MEDIA_BUCKET: ${ALIYUN_OSS_MEDIA_BUCKET:-}
+      ALIYUN_OSS_MEDIA_ENDPOINT: ${ALIYUN_OSS_MEDIA_ENDPOINT:-}
+      ALIYUN_OSS_MEDIA_PUBLIC_READ: ${ALIYUN_OSS_MEDIA_PUBLIC_READ:-true}
+    volumes:
+      - ohmymarkdown_data:/data/ohmymarkdown
+
+volumes:
+  ohmymarkdown_data:

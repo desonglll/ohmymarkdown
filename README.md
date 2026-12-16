@@ -7,22 +7,29 @@
 <h3>The open-source, self-hosted Markdown studio that brings Typora's effortless Live Preview, authentic Emacs keybindings, real-time Markdown-to-PPT slides, per-user Git history, and a standard AI MCP server together on the Web.</h3>
 
 <p>
+  <strong>English</strong> ·
+  <a href="README.zh-CN.md"><strong>简体中文</strong></a>
+</p>
+
+<p>
   <a href="https://md.sd-machine.online"><strong>Live Demo</strong></a> ·
-  <a href="#-quick-start-60-seconds"><strong>Quick Start</strong></a> ·
-  <a href="#-connect-ai-agents-via-mcp"><strong>MCP for AI</strong></a> ·
-  <a href="#-architecture"><strong>Architecture</strong></a> ·
+  <a href="#quick-start-60-seconds"><strong>Quick Start</strong></a> ·
+  <a href="#connect-ai-agents-via-mcp"><strong>MCP for AI</strong></a> ·
+  <a href="#architecture"><strong>Architecture</strong></a> ·
+  <a href="CONTRIBUTING.md"><strong>Contributing</strong></a> ·
   <a href="https://github.com/desonglll/ohmymarkdown/issues"><strong>Report Bug</strong></a>
 </p>
 
 <p>
   <a href="https://github.com/desonglll/ohmymarkdown/stargazers"><img src="https://img.shields.io/github/stars/desonglll/ohmymarkdown?style=flat-square&logo=github&color=e11d48" alt="GitHub Stars" /></a>
+  <a href="https://github.com/desonglll/ohmymarkdown/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/desonglll/ohmymarkdown/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=white" alt="React 19" />
   <img src="https://img.shields.io/badge/Vite-8-646cff?style=flat-square&logo=vite&logoColor=white" alt="Vite 8" />
   <img src="https://img.shields.io/badge/Bun-1.3-f9f1e1?style=flat-square&logo=bun&logoColor=black" alt="Bun 1.3" />
-  <img src="https://img.shields.io/badge/CodeMirror-6-d30707?style=flat-square" alt="CodeMirror 6" />
+  <img src="https://img.shields.io/badge/CodeMirror-6-d30707?style=flat-square&logo=codemirror&logoColor=white" alt="CodeMirror 6" />
   <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP%20%2B%20OAuth%202.1-10b981?style=flat-square" alt="MCP Ready" />
-  <img src="https://img.shields.io/badge/Tests-157%20passing-22c55e?style=flat-square" alt="157 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-170%2B%20passing-22c55e?style=flat-square" alt="170+ Tests Passing" />
 </p>
 
 </div>
@@ -55,7 +62,9 @@ Write directly in rendered prose — syntax markers stay hidden until your curso
 - **Math & Diagrams**: inline `$...$` and display `$$...$$` **KaTeX** equations, plus live **Mermaid v11** diagrams (flowcharts, sequence, ER, class, state, Gantt, mindmap).
 - **Visual YAML Frontmatter Editor**: edit `title`, `date`, `updated`, `tags`, `author`, `description`, `draft`, and custom properties in a clean form while writing standard YAML frontmatter underneath.
 - **Feishu / Google Docs Style Inline Margin Notes**: select any phrase to attach color-coded margin comments right in the whitespace beside the document — persisted cleanly in the Markdown file without breaking other parsers.
-- **Read-Only Document Title + In-Document Outline Rail**: filename automatically renders as a crisp document H1 header, paired with a collapsible floating outline rail beside the prose.
+- **Inline-Editable Document Title + In-Document Outline & "To Learn" Study Rail**: filename renders as an inline-editable H1 header bidirectionally synced with YAML frontmatter, paired with a collapsible floating outline & "To Learn" study-bookmark rail beside the prose.
+- **4-Stage Hybrid CJK / English / Markdown Word Segmentation**: precision double-click, double-click-drag, and `Option/Ctrl+Arrow` word selection powered by Unicode UAX #24 script partitioning, browser ICU (`Intl.Segmenter`), Viterbi DAG-DP domain lexicon, and Bouma (2009) NPMI + Shannon Entropy document-adaptive OOV discovery.
+- **VSCode-Grade Nested File Explorer & Floating Selection Toolbar**: powered by `@headless-tree/react`, `@floating-ui/react`, and `motion` spring animations — multi-level subfolders, batch drag-and-drop, `F2` rename, and instant `Highlight · Note · To Learn · H1-H3 · B/I/U/S` selection pill.
 - **Drag-and-Drop Media Direct to OSS**: drop or paste images/files — images are auto-compressed client-side to `<= 200 KB` and uploaded directly to a dedicated OSS media bucket via temporary presigned PUT URLs (zero backend traffic proxy).
 
 ### 2. Real Emacs Keybindings & Cross-OS Shortcuts
@@ -139,30 +148,35 @@ flowchart LR
 
 ## Quick Start (60 Seconds)
 
-### Prerequisites
-- [Bun](https://bun.sh/) `>= 1.2` (works out of the box with local disk storage — **Aliyun OSS is optional**!)
+### Option A — One-Command Docker Self-Hosting (Recommended)
+Run the all-in-one container (serves both the built Vite frontend and the Bun + Git + MCP backend on port `18100`, with zero Nginx configuration required):
 
-### 1. Clone & Install
+```bash
+git clone https://github.com/desonglll/ohmymarkdown.git
+cd ohmymarkdown
+docker compose up -d
+```
+
+Open `http://localhost:18100`. The **first user you register automatically becomes the workspace Admin**. All data persists in the `ohmymarkdown_data` Docker volume (or set optional `ALIYUN_OSS_*` env vars in `.env` for cloud durability).
+
+### Option B — Local Development (Bun >= 1.2)
+Works out of the box with local disk storage — **Aliyun OSS is completely optional**!
+
 ```bash
 git clone https://github.com/desonglll/ohmymarkdown.git
 cd ohmymarkdown
 bun install
-```
 
-### 2. Run Locally (Development)
-Start the backend server (port `18100`) and Vite frontend dev server in two terminals:
-
-```bash
-# Terminal 1 — Backend API, Git history, SSE & MCP server
+# Terminal 1 — Backend API, Git history, SSE & MCP server (:18100)
 bun run server/index.ts
 
 # Terminal 2 — Frontend Vite 8 dev server (proxies /api and /mcp automatically)
 bun run dev
 ```
 
-Open `http://localhost:5173`. The **first user you register automatically becomes the workspace Admin**.
+Open `http://localhost:5173`.
 
-### 3. Production Build (Single Standalone Binary)
+### Option C — Single Standalone Binary Production Build
 Compile the entire backend into one zero-dependency executable and build the static frontend:
 
 ```bash

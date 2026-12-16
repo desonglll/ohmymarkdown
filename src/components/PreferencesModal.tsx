@@ -973,9 +973,9 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                 }}
               >
                 {pick(
-                  'TypoMark 中英文混排与代码字体预览',
-                  'TypoMark Mixed Typography & Code Font Preview',
-                  'TypoMark 日本語・欧文・コードフォントのプレビュー'
+                  'OhMyMarkdown 中英文混排与代码字体预览',
+                  'OhMyMarkdown Mixed Typography & Code Font Preview',
+                  'OhMyMarkdown 日本語・欧文・コードフォントのプレビュー'
                 )}
               </div>
               <p

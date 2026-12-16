@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, 'src'),
+      '@': path.resolve(import.meta.dirname, 'src'),
     },
   },
   server: {
@@ -21,30 +21,59 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/mermaid') || id.includes('node_modules/cytoscape') || id.includes('node_modules/d3')) {
-            return 'mermaid-vendor';
-          }
-          if (id.includes('node_modules/katex')) {
-            return 'katex-vendor';
-          }
-          if (id.includes('node_modules/@codemirror') || id.includes('node_modules/@lezer')) {
-            return 'codemirror-vendor';
-          }
-          if (id.includes('node_modules/unified') || id.includes('node_modules/remark') || id.includes('node_modules/rehype') || id.includes('node_modules/micromark') || id.includes('node_modules/mdast') || id.includes('node_modules/hast')) {
-            return 'markdown-export-vendor';
-          }
-          if (id.includes('node_modules/prettier')) {
-            return 'prettier-vendor';
-          }
-          if (id.includes('node_modules/pptxgenjs') || id.includes('node_modules/jszip')) {
-            return 'pptx-vendor';
-          }
-          if (id.includes('node_modules/react')) {
-            return 'react-vendor';
-          }
+        // Explicit Rolldown codeSplitting groups ensure heavy on-demand libraries
+        // (mermaid 3MB, prettier 2.3MB, pptxgenjs, unified/remark/rehype) stay
+        // strictly lazy and NEVER leak shared helpers like dompurify into mermaid-vendor.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              priority: 40,
+              test: /node_modules\/(react|react-dom|scheduler|react-error-boundary)\//,
+            },
+            {
+              name: 'dompurify-vendor',
+              priority: 38,
+              test: /node_modules\/dompurify\//,
+            },
+            {
+              name: 'codemirror-vendor',
+              priority: 35,
+              test: /node_modules\/(@codemirror|@lezer|style-mod|w3c-keyname|crelt)\//,
+            },
+            {
+              name: 'katex-vendor',
+              priority: 34,
+              test: /node_modules\/katex\//,
+            },
+            {
+              name: 'ui-vendor',
+              priority: 32,
+              test: /node_modules\/(@phosphor-icons|radix-ui|@radix-ui|motion|framer-motion|@floating-ui|@headless-tree|vaul|sonner|cmdk|zustand|idb|fflate)\//,
+            },
+            {
+              name: 'markdown-export-vendor',
+              priority: 30,
+              test: /node_modules\/(unified|remark|rehype|micromark|mdast|hast|unist|vfile|property-information|comma-separated-tokens|space-separated-tokens|decode-named-character-reference|character-entities)/,
+            },
+            {
+              name: 'prettier-vendor',
+              priority: 28,
+              test: /node_modules\/prettier\//,
+            },
+            {
+              name: 'pptx-vendor',
+              priority: 26,
+              test: /node_modules\/(pptxgenjs|jszip)\//,
+            },
+            {
+              name: 'mermaid-vendor',
+              priority: 24,
+              test: /node_modules\/(mermaid|cytoscape|d3|dagre|elkjs|khroma|stylis|dayjs|chevrotain|langium|lodash-es)/,
+            },
+          ],
         },
       },
     },
