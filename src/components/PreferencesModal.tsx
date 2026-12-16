@@ -49,6 +49,13 @@ import {
   type FontStyleCategory,
 } from '../utils/fontManager';
 import { useI18n } from '../i18n';
+import {
+  loadByokDirectConfig,
+  saveByokDirectConfig,
+  testClientDirectConnection,
+  type ByokDirectConfig,
+  type ByokDirectProtocol,
+} from '../editor/ai/clientDirectAi';
 
 export interface PreferencesModalProps {
   open: boolean;
@@ -109,6 +116,22 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
   const idPrefix = useId();
 
   const [activeTab, setActiveTab] = useState<PrefTab>(initialTab);
+  const [byokCfg, setByokCfg] = useState<ByokDirectConfig>(() => loadByokDirectConfig());
+  const [byokTesting, setByokTesting] = useState(false);
+  const [byokTestResult, setByokTestResult] = useState<{
+    ok: boolean;
+    latencyMs: number;
+    error?: string;
+  } | null>(null);
+
+  const updateByok = (patch: Partial<ByokDirectConfig>) => {
+    setByokCfg((prev) => {
+      const next = { ...prev, ...patch };
+      saveByokDirectConfig(next);
+      return next;
+    });
+    setByokTestResult(null);
+  };
   const [customUrlDraft, setCustomUrlDraft] = useState(settings.customFontCssUrl);
   const [customFamilyDraft, setCustomFamilyDraft] = useState(
     settings.customFontFamily
@@ -1116,6 +1139,186 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                     onCheckedChange={(checked) => onUpdateSettings({ aiUseKnowledgeBase: checked })}
                   />
                 </div>
+              </div>
+
+              {/* Keyboard Cheatsheet */}
+              <div
+                className="p-4 rounded-xl border space-y-3"
+                style={{
+                  backgroundColor: 'var(--bg-color)',
+                  borderColor: byokCfg.enabled
+                    ? 'color-mix(in srgb, var(--accent-color) 40%, var(--border-color))'
+                    : 'var(--subtle-border-color)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[12.5px] font-semibold" style={{ color: 'var(--heading-color)' }}>
+                      {pick(
+                        '浏览器直连模式（BYOK · 零服务器开销）',
+                        'Browser-Direct Mode (BYOK · Zero Server Load)',
+                        'ブラウザ直接接続モード (BYOK)'
+                      )}
+                    </div>
+                    <div className="text-[11.5px]" style={{ color: 'var(--muted-text-color)' }}>
+                      {pick(
+                        '填入你自己的 API Key（仅存本机浏览器，不上传服务器），前端本地秒级检索个人仓库并直连大模型 API。要求服务商支持 CORS。',
+                        'Calls the LLM directly from your browser using local-only API key & pure client-side RAG.',
+                        'API キーをローカルのみに保存し、ブラウザから直接 LLM を呼び出します。'
+                      )}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={byokCfg.enabled}
+                    onCheckedChange={(checked) => updateByok({ enabled: checked })}
+                  />
+                </div>
+
+                {byokCfg.enabled ? (
+                  <div
+                    className="pt-3 border-t space-y-2.5"
+                    style={{ borderColor: 'var(--subtle-border-color)' }}
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px]" style={{ color: 'var(--muted-text-color)' }}>
+                        快速预设:
+                      </span>
+                      {[
+                        {
+                          label: 'OpenRouter (推荐支持CORS)',
+                          protocol: 'openai-compatible' as ByokDirectProtocol,
+                          baseUrl: 'https://openrouter.ai/api/v1',
+                          modelId: 'deepseek/deepseek-chat',
+                        },
+                        {
+                          label: 'OpenAI',
+                          protocol: 'openai-compatible' as ByokDirectProtocol,
+                          baseUrl: 'https://api.openai.com/v1',
+                          modelId: 'gpt-4.1-mini',
+                        },
+                        {
+                          label: 'Gemini',
+                          protocol: 'gemini' as ByokDirectProtocol,
+                          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+                          modelId: 'gemini-2.5-flash',
+                        },
+                        {
+                          label: 'Ollama 本地',
+                          protocol: 'ollama' as ByokDirectProtocol,
+                          baseUrl: 'http://127.0.0.1:11434',
+                          modelId: 'qwen2.5:7b',
+                        },
+                      ].map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() =>
+                            updateByok({
+                              protocol: p.protocol,
+                              baseUrl: p.baseUrl,
+                              modelId: p.modelId,
+                            })
+                          }
+                          className="px-2 py-0.5 rounded-full text-[11px] border hover:bg-[var(--hover-bg)] cursor-pointer"
+                          style={{
+                            borderColor: 'var(--subtle-border-color)',
+                            color: 'var(--muted-text-color)',
+                          }}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-medium mb-1 opacity-80">协议</label>
+                        <select
+                          value={byokCfg.protocol}
+                          onChange={(e) =>
+                            updateByok({ protocol: e.target.value as ByokDirectProtocol })
+                          }
+                          className="w-full h-8 px-2 rounded-lg border text-[12px]"
+                          style={{
+                            backgroundColor: 'var(--bg-color)',
+                            borderColor: 'var(--border-color)',
+                            color: 'var(--text-color)',
+                          }}
+                        >
+                          <option value="openai-compatible">OpenAI 兼容</option>
+                          <option value="gemini">Google Gemini</option>
+                          <option value="ollama">Ollama 本地</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium mb-1 opacity-80">Model ID</label>
+                        <Input
+                          value={byokCfg.modelId}
+                          onChange={(e) => updateByok({ modelId: e.target.value })}
+                          placeholder="如 deepseek/deepseek-chat"
+                          className="h-8 text-[12px]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium mb-1 opacity-80">Base URL</label>
+                        <Input
+                          value={byokCfg.baseUrl}
+                          onChange={(e) => updateByok({ baseUrl: e.target.value })}
+                          placeholder="https://openrouter.ai/api/v1"
+                          className="h-8 text-[12px]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 flex items-end gap-2">
+                        <div className="flex-1">
+                          <label className="block text-[11px] font-medium mb-1 opacity-80">
+                            本机 API Key（仅存本机浏览器，永不上传服务器）
+                          </label>
+                          <Input
+                            type="password"
+                            value={byokCfg.apiKey}
+                            onChange={(e) => updateByok({ apiKey: e.target.value })}
+                            placeholder="sk-..."
+                            className="h-8 text-[12px]"
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={byokTesting}
+                          onClick={() => {
+                            setByokTesting(true);
+                            setByokTestResult(null);
+                            void testClientDirectConnection(byokCfg).then((res) => {
+                              setByokTestResult(res);
+                              setByokTesting(false);
+                            });
+                          }}
+                        >
+                          {byokTesting ? '测试中…' : '测试直连'}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {byokTestResult ? (
+                      <div
+                        className="px-2.5 py-1.5 rounded-lg text-[11.5px]"
+                        style={{
+                          backgroundColor: byokTestResult.ok
+                            ? 'color-mix(in srgb, var(--success-color) 10%, transparent)'
+                            : 'color-mix(in srgb, var(--danger-color) 10%, transparent)',
+                          color: byokTestResult.ok
+                            ? 'var(--success-color)'
+                            : 'var(--danger-color)',
+                        }}
+                      >
+                        {byokTestResult.ok
+                          ? `✓ 浏览器直连成功（${byokTestResult.latencyMs}ms，支持 CORS）`
+                          : `✗ ${byokTestResult.error}`}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               {/* Keyboard Cheatsheet */}

@@ -359,10 +359,44 @@ function getSelectedLineNumbers(view: CommandTarget): number[] {
   return lines;
 }
 
+function measureBlockMarkerPrefixLength(lineText: string): number {
+  const headingMatch = /^(\s*#{1,6}[ \t]+)/.exec(lineText);
+  if (headingMatch) return headingMatch[1].length;
+  const taskMatch = /^(\s*[-*+][ \t]+\[[ xX]\][ \t]+)/.exec(lineText);
+  if (taskMatch) return taskMatch[1].length;
+  const listMatch = /^(\s*(?:[-*+]|\d+[.)])[ \t]+)/.exec(lineText);
+  if (listMatch) return listMatch[1].length;
+  const quoteMatch = /^(\s*(?:>[ \t]?)+)/.exec(lineText);
+  if (quoteMatch) return quoteMatch[1].length;
+  return (/^(\s*)/.exec(lineText)?.[1].length) ?? 0;
+}
+
+/**
+ * Maps a single-line collapsed cursor across a block-prefix transform (`## `, `> `, `- `, `1. `, `- [ ] `)
+ * so the caret ALWAYS stays inside the editable content AFTER the marker — never stranded BEFORE `## `
+ * on empty lines (which previously caused `Cmd+2` then typing `Fla` -> `Fla## `).
+ */
+function computeTransformedLineSelection(
+  view: CommandTarget,
+  lineFrom: number,
+  oldText: string,
+  newText: string
+): EditorSelection | undefined {
+  const sel = view.state.selection.main;
+  if (!sel.empty) return undefined;
+  const oldCol = Math.max(0, sel.head - lineFrom);
+  const oldPrefixLen = measureBlockMarkerPrefixLength(oldText);
+  const newPrefixLen = measureBlockMarkerPrefixLength(newText);
+  const contentOffset = Math.max(0, oldCol - oldPrefixLen);
+  const nextPos = Math.min(lineFrom + newText.length, lineFrom + newPrefixLen + contentOffset);
+  return EditorSelection.single(nextPos);
+}
+
 function setHeadingLevel(view: CommandTarget, level: 0 | 1 | 2 | 3 | 4 | 5 | 6): boolean {
   const { doc } = view.state;
   const lineNums = getSelectedLineNumbers(view);
   const changes: ChangeSpec[] = [];
+  let singleLineTransform: { from: number; oldText: string; newText: string } | null = null;
 
   for (const n of lineNums) {
     const line = doc.line(n);
@@ -387,11 +421,22 @@ function setHeadingLevel(view: CommandTarget, level: 0 | 1 | 2 | 3 | 4 | 5 | 6):
 
     if (newText !== line.text) {
       changes.push({ from: line.from, to: line.to, insert: newText });
+      if (lineNums.length === 1) {
+        singleLineTransform = { from: line.from, oldText: line.text, newText };
+      }
     }
   }
 
   if (changes.length > 0) {
-    view.dispatch({ changes });
+    const selection = singleLineTransform
+      ? computeTransformedLineSelection(
+          view,
+          singleLineTransform.from,
+          singleLineTransform.oldText,
+          singleLineTransform.newText
+        )
+      : undefined;
+    view.dispatch(selection ? { changes, selection } : { changes });
   }
   return true;
 }
@@ -400,6 +445,7 @@ function adjustHeadingLevel(view: CommandTarget, direction: 'increase' | 'decrea
   const { doc } = view.state;
   const lineNums = getSelectedLineNumbers(view);
   const changes: ChangeSpec[] = [];
+  let singleLineTransform: { from: number; oldText: string; newText: string } | null = null;
 
   for (const n of lineNums) {
     const line = doc.line(n);
@@ -427,11 +473,22 @@ function adjustHeadingLevel(view: CommandTarget, direction: 'increase' | 'decrea
 
     if (newText !== line.text) {
       changes.push({ from: line.from, to: line.to, insert: newText });
+      if (lineNums.length === 1) {
+        singleLineTransform = { from: line.from, oldText: line.text, newText };
+      }
     }
   }
 
   if (changes.length > 0) {
-    view.dispatch({ changes });
+    const selection = singleLineTransform
+      ? computeTransformedLineSelection(
+          view,
+          singleLineTransform.from,
+          singleLineTransform.oldText,
+          singleLineTransform.newText
+        )
+      : undefined;
+    view.dispatch(selection ? { changes, selection } : { changes });
   }
   return true;
 }
@@ -442,13 +499,21 @@ function toggleBlockquote(view: CommandTarget): boolean {
   const lines = lineNums.map((n) => doc.line(n));
   const allQuoted = lines.every((l) => /^\s*>\s?/.test(l.text));
 
-  const changes: ChangeSpec[] = lines.map((line) => ({
+  const nextTexts = lines.map((line) =>
+    allQuoted ? line.text.replace(/^(\s*)>\s?/, '$1') : `> ${line.text}`
+  );
+  const changes: ChangeSpec[] = lines.map((line, idx) => ({
     from: line.from,
     to: line.to,
-    insert: allQuoted ? line.text.replace(/^(\s*)>\s?/, '$1') : `> ${line.text}`,
+    insert: nextTexts[idx],
   }));
 
-  view.dispatch({ changes });
+  const selection =
+    lines.length === 1
+      ? computeTransformedLineSelection(view, lines[0].from, lines[0].text, nextTexts[0])
+      : undefined;
+
+  view.dispatch(selection ? { changes, selection } : { changes });
   return true;
 }
 
@@ -509,7 +574,11 @@ function toggleList(
   }
 
   if (changes.length > 0) {
-    view.dispatch({ changes });
+    const selection =
+      lines.length === 1
+        ? computeTransformedLineSelection(view, lines[0].from, lines[0].text, converted[0])
+        : undefined;
+    view.dispatch(selection ? { changes, selection } : { changes });
   }
 
   // Auto-renumber surrounding ordered list block so toggling into/out of ordered list stays sequential
@@ -528,12 +597,34 @@ function toggleList(
   const blockText = blockLines.join('\n');
   const nextBlockText = renumbered.join('\n');
   if (nextBlockText !== blockText) {
+    const selBeforeRenumber = view.state.selection.main;
+    let mappedSelection: EditorSelection | undefined;
+    if (selBeforeRenumber.empty) {
+      const curLine = updatedDoc.lineAt(selBeforeRenumber.head);
+      const relIdx = curLine.number - blockStart;
+      if (relIdx >= 0 && relIdx < renumbered.length) {
+        const oldPrefixLen = measureBlockMarkerPrefixLength(curLine.text);
+        const newPrefixLen = measureBlockMarkerPrefixLength(renumbered[relIdx]);
+        const contentOffset = Math.max(0, selBeforeRenumber.head - curLine.from - oldPrefixLen);
+        let newLineStart = updatedDoc.line(blockStart).from;
+        for (let k = 0; k < relIdx; k++) {
+          newLineStart += renumbered[k].length + 1;
+        }
+        mappedSelection = EditorSelection.single(
+          Math.min(
+            newLineStart + renumbered[relIdx].length,
+            newLineStart + newPrefixLen + contentOffset
+          )
+        );
+      }
+    }
     view.dispatch({
       changes: {
         from: updatedDoc.line(blockStart).from,
         to: updatedDoc.line(blockEnd).to,
         insert: nextBlockText,
       },
+      ...(mappedSelection ? { selection: mappedSelection } : {}),
     });
   }
 

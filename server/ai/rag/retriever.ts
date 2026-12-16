@@ -20,6 +20,37 @@ export interface RetrievalOutput {
 
 const RRF_K = 60;
 const EMBED_BATCH_SIZE = 16;
+const RAG_CACHE_TTL_MS = 20_000;
+const RAG_CACHE_MAX_ENTRIES = 48;
+const EXTERNAL_RAG_SOFT_TIMEOUT_MS = 260;
+
+interface RagCacheEntry {
+  workspaceId: string;
+  expiresAt: number;
+  result: RetrievalOutput;
+}
+
+/**
+ * Race an external RAG API call (Embedding / Rerank) against a tight soft timeout.
+ * If the upstream API spikes, immediately returns null so local SQLite FTS5 BM25 +
+ * [[Concept]] recall serves the completion with zero perceived stutter.
+ */
+async function withSoftTimeout<T>(
+  promise: Promise<T | null>,
+  timeoutMs: number
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise.catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
 
 /**
  * Low-footprint Workspace Hybrid RAG Engine:
@@ -35,6 +66,7 @@ export class WorkspaceRagEngine {
   private readonly dirtyWorkspaces = new Set<string>();
   private readonly syncedWorkspaces = new Set<string>();
   private readonly indexingWorkspaces = new Set<string>();
+  private readonly retrievalCache = new Map<string, RagCacheEntry>();
 
   constructor(options: {
     storage: DurableStorageEngine;
@@ -55,6 +87,12 @@ export class WorkspaceRagEngine {
    */
   markWorkspaceDirty(workspaceId: string): void {
     this.dirtyWorkspaces.add(workspaceId);
+    // Invalidate short-window retrieval cache for this workspace
+    for (const [k, entry] of this.retrievalCache) {
+      if (entry.workspaceId === workspaceId) {
+        this.retrievalCache.delete(k);
+      }
+    }
   }
 
   getStats(workspaceId: string): WorkspaceRagStats {
@@ -178,6 +216,17 @@ export class WorkspaceRagEngine {
     maxChunks?: number;
     signal?: AbortSignal;
   }): Promise<RetrievalOutput> {
+    // Fast-path: 20-second short-window cache for continuous Tab->Tab->Tab in the same doc/section
+    // Skips redundant external Embedding API round-trips (~150-300ms saved per Tab!)
+    const now = Date.now();
+    const normInstruction = (params.instruction ?? '').trim().slice(0, 120);
+    const coarseBucket = Math.floor(params.prefix.length / 400);
+    const cacheKey = `${params.workspaceId}::${params.currentDocId ?? ''}::${coarseBucket}::${normInstruction}`;
+    const cached = this.retrievalCache.get(cacheKey);
+    if (cached && cached.expiresAt > now && !this.dirtyWorkspaces.has(params.workspaceId)) {
+      return cached.result;
+    }
+
     await this.syncWorkspaceIncremental(params.workspaceId);
 
     // Focus query on the immediate local window around cursor + steering instruction
@@ -252,12 +301,12 @@ export class WorkspaceRagEngine {
       });
     }
 
-    // Signal 3: External Embedding API dense semantic recall (when configured)
+    // Signal 3: External Embedding API dense semantic recall (bounded by 260ms soft timeout circuit breaker)
     const embedFp = this.router.getEmbeddingFingerprint();
     if (embedFp && !params.signal?.aborted) {
-      const queryEmbed = await this.router.embedTexts(
-        [queryText.slice(0, 1200)],
-        params.signal
+      const queryEmbed = await withSoftTimeout(
+        this.router.embedTexts([queryText.slice(0, 1200)], params.signal),
+        EXTERNAL_RAG_SOFT_TIMEOUT_MS
       );
       if (queryEmbed && queryEmbed.vectors[0]) {
         const semanticHits = this.store.searchSemantic(
@@ -294,15 +343,18 @@ export class WorkspaceRagEngine {
 
     candidates.sort((a, b) => b.score - a.score);
 
-    // Optional Stage 2: External Rerank API over top 12 candidates (offloads ranking from VPS!)
+    // Optional Stage 2: External Rerank API over top 12 candidates (bounded by 260ms soft timeout)
     const maxChunks = params.maxChunks ?? 4;
     let ranked = candidates.slice(0, 12);
     if (ranked.length > 1 && !params.signal?.aborted) {
-      const reranked = await this.router.rerank(
-        queryText.slice(0, 1000),
-        ranked.map((r) => r.chunk.contextualText),
-        maxChunks,
-        params.signal
+      const reranked = await withSoftTimeout(
+        this.router.rerank(
+          queryText.slice(0, 1000),
+          ranked.map((r) => r.chunk.contextualText),
+          maxChunks,
+          params.signal
+        ),
+        EXTERNAL_RAG_SOFT_TIMEOUT_MS
       );
       if (reranked && reranked.length > 0) {
         const reordered: typeof ranked = [];
@@ -368,6 +420,16 @@ export class WorkspaceRagEngine {
       matchKind: entry.matchKind,
     }));
 
-    return { contextText, sources };
+    const output: RetrievalOutput = { contextText, sources };
+    if (this.retrievalCache.size >= RAG_CACHE_MAX_ENTRIES) {
+      const oldestKey = this.retrievalCache.keys().next().value;
+      if (oldestKey !== undefined) this.retrievalCache.delete(oldestKey);
+    }
+    this.retrievalCache.set(cacheKey, {
+      workspaceId: params.workspaceId,
+      expiresAt: Date.now() + RAG_CACHE_TTL_MS,
+      result: output,
+    });
+    return output;
   }
 }

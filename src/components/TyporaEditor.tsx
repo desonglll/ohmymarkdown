@@ -105,6 +105,12 @@ import {
   type AiGhostState,
 } from '../editor/ai/inlineCompletion';
 import { aiApi, type AiUserStatus } from '../store/aiApi';
+import {
+  isByokDirectReady,
+  loadByokDirectConfig,
+  streamClientDirectCompletion,
+  type ByokDirectConfig,
+} from '../editor/ai/clientDirectAi';
 import { resolveSubpageByTarget } from '../editor/subpages/subpageModel';
 import {
   createEmacsExtension,
@@ -370,6 +376,9 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const aiDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const aiPendingAfterComposeRef = useRef<boolean>(false);
     const aiStatusRef = useRef<AiUserStatus | null>(null);
+    const aiByokRef = useRef<ByokDirectConfig>(loadByokDirectConfig());
+    const allDocumentsRef = useRef<MarkdownDocument[]>(allDocuments);
+    allDocumentsRef.current = allDocuments;
     const aiMetaRef = useRef({
       docId,
       docTitle: docTitle ?? '',
@@ -397,17 +406,18 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     };
     aiStatusRef.current = aiStatus;
 
-    // Fetch backend AI availability on mount & whenever admin updates AI config
+    // Fetch backend AI availability & refresh local BYOK direct config on mount / update
     useEffect(() => {
       let cancelled = false;
       const refreshAiStatus = () => {
+        aiByokRef.current = loadByokDirectConfig();
         void aiApi
           .getStatus()
           .then((res) => {
             if (!cancelled) setAiStatus(res.status);
           })
           .catch(() => {
-            // Silently treat as unavailable if offline or unauthenticated
+            // Silently treat server AI as unavailable if offline or unauthenticated
           });
       };
       refreshAiStatus();
@@ -521,105 +531,121 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         aiAbortRef.current = controller;
         const requestedDocLen = targetView.state.doc.length;
 
-        void aiApi
-          .streamInlineCompletion(
-            {
-              docId: meta.docId,
-              docTitle: meta.docTitle,
-              folder: meta.folder,
-              tags: meta.tags,
-              prefix,
-              suffix,
-              candidateCount: meta.aiCandidateCount,
-              instruction: opts.instruction,
-              previousCandidate: opts.previousCandidate,
-              instructionHistory: opts.instructionHistory,
-              useKnowledgeBase: meta.aiUseKnowledgeBase,
-            },
-            {
-              onMeta: ({ sources, modelLabel }) => {
-                if (controller.signal.aborted || viewRef.current !== targetView) return;
-                targetView.dispatch({
-                  effects: setAiGhostStateEffect.of({
-                    sources,
-                    modelLabel,
-                  }),
-                });
-              },
-              onCandidates: ({ candidates }) => {
-                if (controller.signal.aborted || viewRef.current !== targetView) return;
-                if (targetView.state.doc.length !== requestedDocLen) return;
-                targetView.dispatch({
-                  effects: setAiGhostStateEffect.of({
-                    phase: 'streaming',
-                    anchorPos: pos,
-                    candidates,
-                  }),
-                });
-              },
-              onDone: ({ candidates, sources, modelLabel }) => {
-                if (controller.signal.aborted || viewRef.current !== targetView) return;
-                if (aiAbortRef.current === controller) {
-                  aiAbortRef.current = null;
-                }
-                if (targetView.state.doc.length !== requestedDocLen) return;
-                if (candidates.length === 0) {
-                  if (opts.steeringOpen) {
-                    targetView.dispatch({
-                      effects: setAiGhostStateEffect.of({
-                        phase: 'error',
-                        errorMessage: '模型未返回可用续写内容，请换个提示方向重试',
-                      }),
-                    });
-                  } else {
-                    targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
-                  }
-                  return;
-                }
-                targetView.dispatch({
-                  effects: setAiGhostStateEffect.of({
-                    phase: 'ready',
-                    anchorPos: pos,
-                    candidates,
-                    activeIndex: 0,
-                    sources,
-                    modelLabel,
-                    errorMessage: null,
-                  }),
-                });
-              },
-              onError: (message) => {
-                if (controller.signal.aborted || viewRef.current !== targetView) return;
-                if (aiAbortRef.current === controller) {
-                  aiAbortRef.current = null;
-                }
-                targetView.dispatch({
-                  effects: setAiGhostStateEffect.of({
-                    phase: 'error',
-                    anchorPos: pos,
-                    errorMessage: message,
-                    steeringOpen: Boolean(opts.steeringOpen),
-                  }),
-                });
-                // Auto-clear transient non-steering errors after 5s so editor stays calm
-                if (!opts.steeringOpen && !opts.instruction) {
-                  window.setTimeout(() => {
-                    if (viewRef.current !== targetView) return;
-                    const cur = targetView.state.field(aiGhostStateField, false);
-                    if (cur && cur.phase === 'error' && !cur.steeringOpen) {
-                      targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
-                    }
-                  }, 5000);
-                }
-              },
-            },
-            controller.signal
-          )
-          .catch(() => {
+        const completionReq = {
+          docId: meta.docId,
+          docTitle: meta.docTitle,
+          folder: meta.folder,
+          tags: meta.tags,
+          prefix,
+          suffix,
+          candidateCount: meta.aiCandidateCount,
+          instruction: opts.instruction,
+          previousCandidate: opts.previousCandidate,
+          instructionHistory: opts.instructionHistory,
+          useKnowledgeBase: meta.aiUseKnowledgeBase,
+        };
+        const streamCallbacks = {
+          onMeta: ({ sources, modelLabel }: { sources: AiGhostState['sources']; modelLabel: string }) => {
+            if (controller.signal.aborted || viewRef.current !== targetView) return;
+            targetView.dispatch({
+              effects: setAiGhostStateEffect.of({
+                sources,
+                modelLabel,
+              }),
+            });
+          },
+          onCandidates: ({ candidates }: { candidates: AiGhostState['candidates'] }) => {
+            if (controller.signal.aborted || viewRef.current !== targetView) return;
+            if (targetView.state.doc.length !== requestedDocLen) return;
+            targetView.dispatch({
+              effects: setAiGhostStateEffect.of({
+                phase: 'streaming',
+                anchorPos: pos,
+                candidates,
+              }),
+            });
+          },
+          onDone: ({
+            candidates,
+            sources,
+            modelLabel,
+          }: {
+            candidates: AiGhostState['candidates'];
+            sources: AiGhostState['sources'];
+            modelLabel: string;
+          }) => {
+            if (controller.signal.aborted || viewRef.current !== targetView) return;
             if (aiAbortRef.current === controller) {
               aiAbortRef.current = null;
             }
-          });
+            if (targetView.state.doc.length !== requestedDocLen) return;
+            if (candidates.length === 0) {
+              if (opts.steeringOpen) {
+                targetView.dispatch({
+                  effects: setAiGhostStateEffect.of({
+                    phase: 'error',
+                    errorMessage: '模型未返回可用续写内容，请换个提示方向重试',
+                  }),
+                });
+              } else {
+                targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
+              }
+              return;
+            }
+            targetView.dispatch({
+              effects: setAiGhostStateEffect.of({
+                phase: 'ready',
+                anchorPos: pos,
+                candidates,
+                activeIndex: 0,
+                sources,
+                modelLabel,
+                errorMessage: null,
+              }),
+            });
+          },
+          onError: (message: string) => {
+            if (controller.signal.aborted || viewRef.current !== targetView) return;
+            if (aiAbortRef.current === controller) {
+              aiAbortRef.current = null;
+            }
+            targetView.dispatch({
+              effects: setAiGhostStateEffect.of({
+                phase: 'error',
+                anchorPos: pos,
+                errorMessage: message,
+                steeringOpen: Boolean(opts.steeringOpen),
+              }),
+            });
+            // Auto-clear transient non-steering errors after 5s so editor stays calm
+            if (!opts.steeringOpen && !opts.instruction) {
+              window.setTimeout(() => {
+                if (viewRef.current !== targetView) return;
+                const cur = targetView.state.field(aiGhostStateField, false);
+                if (cur && cur.phase === 'error' && !cur.steeringOpen) {
+                  targetView.dispatch({ effects: clearAiGhostEffect.of(undefined) });
+                }
+              }, 5000);
+            }
+          },
+        };
+
+        const byokCfg = aiByokRef.current;
+        const streamPromise = isByokDirectReady(byokCfg)
+          ? streamClientDirectCompletion(
+              byokCfg,
+              completionReq,
+              allDocumentsRef.current,
+              streamCallbacks,
+              controller.signal
+            )
+          : aiApi.streamInlineCompletion(completionReq, streamCallbacks, controller.signal);
+
+        void streamPromise.catch(() => {
+          if (aiAbortRef.current === controller) {
+            aiAbortRef.current = null;
+          }
+        });
       },
       [cancelAiInFlight]
     );
@@ -627,7 +653,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const scheduleAiAutoTrigger = useCallback(
       (targetView: EditorView, delayOverrideMs?: number) => {
         const meta = aiMetaRef.current;
-        const status = aiStatusRef.current;
+        const aiAvailable =
+          isByokDirectReady(aiByokRef.current) || Boolean(aiStatusRef.current?.available);
         const curAi = targetView.state.field(aiGhostStateField, false) ?? INITIAL_AI_GHOST_STATE;
         const sel = targetView.state.selection.main;
         if (
@@ -635,7 +662,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           !sel.empty ||
           !meta.aiEnabled ||
           meta.aiTriggerMode !== 'auto' ||
-          !status?.available ||
+          !aiAvailable ||
           slashStateRef.current ||
           curAi.phase !== 'idle' ||
           curAi.steeringOpen
@@ -691,18 +718,17 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             left: coords.left,
           });
         }
+        const aiAvailable =
+          isByokDirectReady(aiByokRef.current) || Boolean(aiStatusRef.current?.available);
         v.dispatch({
           effects: setAiGhostStateEffect.of({
             anchorPos: pos,
             steeringOpen: true,
             errorMessage:
-              aiStatusRef.current && !aiStatusRef.current.available
-                ? '管理员尚未配置或启用 AI 模型，请先在「账户 → AI 模型」中配置供应商'
+              !aiAvailable
+                ? '尚未配置可用 AI 模型：管理员可在「账户 → AI 模型」配置，或个人在「偏好设置 → AI 写作」开启浏览器直连（BYOK）'
                 : null,
-            phase:
-              aiStatusRef.current && !aiStatusRef.current.available
-                ? 'error'
-                : curState.phase,
+            phase: !aiAvailable ? 'error' : curState.phase,
           }),
         });
       },
@@ -1660,7 +1686,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             }
           } else {
             const intent = resolveTabIntent(update.state, nextAi, {
-              aiAvailable: Boolean(aiStatusRef.current?.available),
+              aiAvailable:
+                isByokDirectReady(aiByokRef.current) || Boolean(aiStatusRef.current?.available),
               aiEnabled: aiMetaRef.current.aiEnabled,
             });
             setAiTabYieldsToIndent(intent === 'native-indent');
@@ -1751,7 +1778,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           comp.emacsMode.of(buildEmacsExtension(settings.emacsMode)),
           createAiInlineCompletionExtension({
             getAiFlags: () => ({
-              aiAvailable: Boolean(aiStatusRef.current?.available),
+              aiAvailable:
+                isByokDirectReady(aiByokRef.current) || Boolean(aiStatusRef.current?.available),
               aiEnabled: aiMetaRef.current.aiEnabled,
             }),
             onTriggerNow: (v) => {
