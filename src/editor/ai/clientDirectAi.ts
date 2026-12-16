@@ -156,6 +156,34 @@ function joinUrl(base: string, suffix: string): string {
   return `${base.replace(/\/+$/, '')}${suffix.startsWith('/') ? suffix : `/${suffix}`}`;
 }
 
+/**
+ * Strips invisible Unicode characters (zero-width spaces, BOM, NBSP, newlines, surrounding quotes,
+ * or accidental "Bearer " prefix) and validates that the API key contains only printable ASCII
+ * characters so browser Fetch Headers never crash with "non ISO-8859-1 code point".
+ */
+export function sanitizeByokApiKey(raw: string): { key: string; error?: string } {
+  let cleaned = raw
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD\r\n\t]/g, '')
+    .replace(/\u00A0/g, ' ')
+    .trim()
+    .replace(/^['"“”‘’]+|['"“”‘’]+$/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+
+  if (!cleaned) return { key: '' };
+
+  if (/[^\x21-\x7E]/.test(cleaned)) {
+    const hasMaskDots = /[•·*…]/.test(cleaned);
+    return {
+      key: cleaned,
+      error: hasMaskDots
+        ? '检测到 API Key 中包含脱敏星号/圆点/省略号（如 •••• 或 …），请去平台重新复制完整明文 API Key（点击输入框右侧眼睛图标可检查内容）'
+        : 'API Key 包含非法字符（如中文、全角标点或中间空格），浏览器请求头仅允许纯英文数字 ASCII 字符；请点击输入框右侧眼睛图标检查并重新粘贴',
+    };
+  }
+  return { key: cleaned };
+}
+
 export async function testClientDirectConnection(
   cfg: ByokDirectConfig
 ): Promise<{ ok: boolean; latencyMs: number; error?: string }> {
@@ -164,6 +192,13 @@ export async function testClientDirectConnection(
   const model = cfg.modelId.trim();
   if (!base || !model) {
     return { ok: false, latencyMs: 0, error: '请先填写 Base URL 和 Model ID' };
+  }
+  const { key: cleanApiKey, error: keyError } = sanitizeByokApiKey(cfg.apiKey);
+  if (cfg.protocol !== 'ollama' && keyError) {
+    return { ok: false, latencyMs: 0, error: keyError };
+  }
+  if (cfg.protocol !== 'ollama' && !cleanApiKey) {
+    return { ok: false, latencyMs: 0, error: '请先填写有效的官方 API Key' };
   }
   try {
     const controller = new AbortController();
@@ -177,14 +212,14 @@ export async function testClientDirectConnection(
           'anthropic-version': '2023-06-01',
           'anthropic-dangerous-direct-browser-access': 'true',
         };
-        if (cfg.apiKey.trim()) headers['x-api-key'] = cfg.apiKey.trim();
+        if (cleanApiKey) headers['x-api-key'] = cleanApiKey;
         res = await fetch(joinUrl(base, '/models'), { headers, signal: controller.signal });
       } else if (cfg.protocol === 'gemini') {
         const cleanModel = model.replace(/^models\//, '');
         const isVertexExpress = base.includes('aiplatform.googleapis.com');
         if (isVertexExpress) {
           const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (cfg.apiKey.trim()) headers['x-goog-api-key'] = cfg.apiKey.trim();
+          if (cleanApiKey) headers['x-goog-api-key'] = cleanApiKey;
           res = await fetch(
             joinUrl(base, `/models/${encodeURIComponent(cleanModel)}:generateContent`),
             {
@@ -199,12 +234,12 @@ export async function testClientDirectConnection(
           );
         } else {
           const headers: Record<string, string> = {};
-          if (cfg.apiKey.trim()) headers['x-goog-api-key'] = cfg.apiKey.trim();
+          if (cleanApiKey) headers['x-goog-api-key'] = cleanApiKey;
           res = await fetch(joinUrl(base, '/models'), { headers, signal: controller.signal });
         }
       } else {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (cfg.apiKey.trim()) headers['Authorization'] = `Bearer ${cfg.apiKey.trim()}`;
+        if (cleanApiKey) headers['Authorization'] = `Bearer ${cleanApiKey}`;
         res = await fetch(joinUrl(base, '/models'), { headers, signal: controller.signal });
       }
       if (!res.ok) {
@@ -309,7 +344,11 @@ export async function streamClientDirectCompletion(
   let res: Response;
   try {
     const base = cfg.baseUrl.trim();
-    const apiKey = cfg.apiKey.trim();
+    const { key: apiKey, error: keyError } = sanitizeByokApiKey(cfg.apiKey);
+    if (cfg.protocol !== 'ollama' && keyError) {
+      callbacks.onError?.(keyError);
+      return;
+    }
     if (cfg.protocol === 'ollama') {
       res = await fetch(joinUrl(base, '/api/chat'), {
         method: 'POST',

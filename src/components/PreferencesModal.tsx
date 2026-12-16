@@ -3,6 +3,8 @@ import {
   ArrowCounterClockwise,
   CloudArrowDown,
   Code,
+  Eye,
+  EyeSlash,
   Globe,
   LinkSimple,
   ListNumbers,
@@ -117,6 +119,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<PrefTab>(initialTab);
   const [byokCfg, setByokCfg] = useState<ByokDirectConfig>(() => loadByokDirectConfig());
+  const [byokShowKey, setByokShowKey] = useState(false);
   const [byokTesting, setByokTesting] = useState(false);
   const [byokTestResult, setByokTestResult] = useState<{
     ok: boolean;
@@ -1280,13 +1283,31 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                           <label className="block text-[11px] font-medium mb-1 opacity-80">
                             官方 API Key（仅存本机浏览器，永不上传服务器，零封号风险）
                           </label>
-                          <Input
-                            type="password"
-                            value={byokCfg.apiKey}
-                            onChange={(e) => updateByok({ apiKey: e.target.value })}
-                            placeholder="AIza... / AQ.... / sk-... / sk-ant-..."
-                            className="h-8 text-[12px]"
-                          />
+                          <div className="relative">
+                            <Input
+                              type={byokShowKey ? 'text' : 'password'}
+                              value={byokCfg.apiKey}
+                              onChange={(e) =>
+                                updateByok({
+                                  apiKey: e.target.value.replace(
+                                    /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD\r\n]/g,
+                                    ''
+                                  ),
+                                })
+                              }
+                              placeholder="AIza... / AQ.... / sk-... / sk-ant-..."
+                              className="h-8 pr-8 text-[12px] font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setByokShowKey((v) => !v)}
+                              title={byokShowKey ? '隐藏 API Key' : '显示 API Key 检查内容'}
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded opacity-65 hover:opacity-100 cursor-pointer"
+                              style={{ color: 'var(--text-color)' }}
+                            >
+                              {byokShowKey ? <EyeSlash size={14} /> : <Eye size={14} />}
+                            </button>
+                          </div>
                         </div>
                         <Button
                           type="button"
