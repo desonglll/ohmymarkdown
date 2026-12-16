@@ -93,13 +93,6 @@ const PROVIDER_PRESETS: Array<{
     ],
   },
   {
-    label: 'OpenRouter',
-    name: 'OpenRouter',
-    protocol: 'openai-compatible',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    suggestedModels: [],
-  },
-  {
     label: 'Ollama 本地',
     name: 'Local Ollama',
     protocol: 'ollama',
@@ -609,7 +602,7 @@ export const AdminAiPanel: React.FC = () => {
           <div className="flex items-center gap-2">
             <PlugsConnected size={16} weight="duotone" style={{ color: 'var(--accent-color)' }} />
             <h3 className="text-[13.5px] font-semibold" style={{ color: 'var(--heading-color)' }}>
-              1. 模型提供商（Providers）
+              1. 模型提供商（Providers · 服务端请求）
             </h3>
           </div>
           <Button type="button" size="sm" variant="default" onClick={() => openNewProvider()}>
@@ -617,6 +610,10 @@ export const AdminAiPanel: React.FC = () => {
             <span>添加提供商</span>
           </Button>
         </div>
+
+        <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--muted-text-color)' }}>
+          此处配置由后端服务器发起请求（适合火山引擎 / DeepSeek / 硅基流动等服务器可直连服务）。如需从本机浏览器直连 Google Gemini / Vertex AI / Claude / OpenAI 等海外官方 API，请按 <kbd className="px-1 py-0.5 rounded border text-[10px] font-mono">⌘,</kbd> 打开「偏好设置 → AI 写作」开启「浏览器直连模式」。
+        </p>
 
         {/* Quick Presets */}
         <div className="flex items-center gap-1.5 flex-wrap">

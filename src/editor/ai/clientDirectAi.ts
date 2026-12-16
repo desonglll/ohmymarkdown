@@ -6,7 +6,7 @@ import type {
 } from '@/store/aiApi';
 import { retrieveLocalWorkspaceContext } from './localRag';
 
-export type ByokDirectProtocol = 'openai-compatible' | 'gemini' | 'ollama';
+export type ByokDirectProtocol = 'openai-compatible' | 'anthropic' | 'gemini' | 'ollama';
 
 export interface ByokDirectConfig {
   /** When true, calls LLM directly from browser using user's local key + pure client-side RAG (zero server load!) */
@@ -21,10 +21,10 @@ const BYOK_STORAGE_KEY = 'ohmymarkdown-byok-direct-ai';
 
 export const DEFAULT_BYOK_CONFIG: ByokDirectConfig = {
   enabled: false,
-  protocol: 'openai-compatible',
-  baseUrl: 'https://openrouter.ai/api/v1',
+  protocol: 'gemini',
+  baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
   apiKey: '',
-  modelId: '',
+  modelId: 'gemini-2.5-flash',
 };
 
 /**
@@ -39,7 +39,9 @@ export function loadByokDirectConfig(): ByokDirectConfig {
     return {
       enabled: Boolean(parsed.enabled),
       protocol:
-        parsed.protocol === 'gemini' || parsed.protocol === 'ollama'
+        parsed.protocol === 'anthropic' ||
+        parsed.protocol === 'gemini' ||
+        parsed.protocol === 'ollama'
           ? parsed.protocol
           : 'openai-compatible',
       baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : DEFAULT_BYOK_CONFIG.baseUrl,
@@ -170,17 +172,53 @@ export async function testClientDirectConnection(
       let res: Response;
       if (cfg.protocol === 'ollama') {
         res = await fetch(joinUrl(base, '/api/tags'), { signal: controller.signal });
-      } else if (cfg.protocol === 'gemini') {
-        const headers: Record<string, string> = {};
-        if (cfg.apiKey.trim()) headers['x-goog-api-key'] = cfg.apiKey.trim();
+      } else if (cfg.protocol === 'anthropic') {
+        const headers: Record<string, string> = {
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        };
+        if (cfg.apiKey.trim()) headers['x-api-key'] = cfg.apiKey.trim();
         res = await fetch(joinUrl(base, '/models'), { headers, signal: controller.signal });
+      } else if (cfg.protocol === 'gemini') {
+        const cleanModel = model.replace(/^models\//, '');
+        const isVertexExpress = base.includes('aiplatform.googleapis.com');
+        if (isVertexExpress) {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (cfg.apiKey.trim()) headers['x-goog-api-key'] = cfg.apiKey.trim();
+          res = await fetch(
+            joinUrl(base, `/models/${encodeURIComponent(cleanModel)}:generateContent`),
+            {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+                generationConfig: { maxOutputTokens: 1 },
+              }),
+              signal: controller.signal,
+            }
+          );
+        } else {
+          const headers: Record<string, string> = {};
+          if (cfg.apiKey.trim()) headers['x-goog-api-key'] = cfg.apiKey.trim();
+          res = await fetch(joinUrl(base, '/models'), { headers, signal: controller.signal });
+        }
       } else {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (cfg.apiKey.trim()) headers['Authorization'] = `Bearer ${cfg.apiKey.trim()}`;
         res = await fetch(joinUrl(base, '/models'), { headers, signal: controller.signal });
       }
       if (!res.ok) {
-        return { ok: false, latencyMs: Date.now() - started, error: `HTTP ${res.status}` };
+        let detail = '';
+        try {
+          const bodyText = await res.text();
+          const parsed = JSON.parse(bodyText) as { error?: { message?: string } | string };
+          const msg =
+            typeof parsed.error === 'string' ? parsed.error : parsed.error?.message;
+          if (msg) detail = ` — ${msg.slice(0, 140)}`;
+        } catch {
+          // Ignore parse error
+        }
+        return { ok: false, latencyMs: Date.now() - started, error: `HTTP ${res.status}${detail}` };
       }
       return { ok: true, latencyMs: Date.now() - started };
     } finally {
@@ -190,7 +228,7 @@ export async function testClientDirectConnection(
     const msg = err instanceof Error ? err.message : String(err);
     const corsHint =
       /failed to fetch|networkerror|load failed/i.test(msg)
-        ? '浏览器直连被拦截（该服务商可能不支持 CORS 跨域），建议改用支持 CORS 的网关（如 OpenRouter）或切换回「服务端托管模式」'
+        ? '浏览器直连失败（请检查本机海外网络代理，或确认该服务商支持浏览器 CORS 跨域；否则可切换回「服务端托管模式」）'
         : msg;
     return { ok: false, latencyMs: Date.now() - started, error: corsHint };
   }
@@ -284,6 +322,26 @@ export async function streamClientDirectCompletion(
         }),
         signal,
       });
+    } else if (cfg.protocol === 'anthropic') {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      };
+      if (apiKey) headers['x-api-key'] = apiKey;
+      res = await fetch(joinUrl(base, '/messages'), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: cfg.modelId.trim(),
+          max_tokens: maxTokens,
+          temperature,
+          stream: true,
+          system: messages[0].content,
+          messages: [{ role: 'user', content: messages[1].content }],
+        }),
+        signal,
+      });
     } else if (cfg.protocol === 'gemini') {
       const cleanModel = cfg.modelId.trim().replace(/^models\//, '');
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -361,10 +419,15 @@ export async function streamClientDirectCompletion(
   if (contentType.includes('application/json') && cfg.protocol !== 'ollama') {
     const parsed = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
+      content?: Array<{ type?: string; text?: string }>;
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
     const text =
       parsed.choices?.[0]?.message?.content ??
+      (parsed.content ?? [])
+        .filter((b) => b.type === 'text' && b.text)
+        .map((b) => b.text)
+        .join('') ??
       (parsed.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
     if (text) pushDelta(text);
   } else {
@@ -393,10 +456,13 @@ export async function streamClientDirectCompletion(
             if (!payload || payload === '[DONE]') continue;
             try {
               const obj = JSON.parse(payload) as {
+                type?: string;
+                delta?: { type?: string; text?: string };
                 choices?: Array<{ delta?: { content?: string }; text?: string }>;
                 candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
               };
               const delta =
+                (obj.type === 'content_block_delta' ? obj.delta?.text : undefined) ??
                 obj.choices?.[0]?.delta?.content ??
                 obj.choices?.[0]?.text ??
                 (obj.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');

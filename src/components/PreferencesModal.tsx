@@ -1185,22 +1185,28 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       </span>
                       {[
                         {
-                          label: 'OpenRouter (推荐支持CORS)',
-                          protocol: 'openai-compatible' as ByokDirectProtocol,
-                          baseUrl: 'https://openrouter.ai/api/v1',
-                          modelId: 'deepseek/deepseek-chat',
-                        },
-                        {
-                          label: 'OpenAI',
-                          protocol: 'openai-compatible' as ByokDirectProtocol,
-                          baseUrl: 'https://api.openai.com/v1',
-                          modelId: 'gpt-4.1-mini',
-                        },
-                        {
-                          label: 'Gemini',
+                          label: 'Google Gemini (AI Studio)',
                           protocol: 'gemini' as ByokDirectProtocol,
                           baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
                           modelId: 'gemini-2.5-flash',
+                        },
+                        {
+                          label: 'Google Vertex AI (AQ. Key)',
+                          protocol: 'gemini' as ByokDirectProtocol,
+                          baseUrl: 'https://aiplatform.googleapis.com/v1/publishers/google',
+                          modelId: 'gemini-2.5-flash',
+                        },
+                        {
+                          label: 'Anthropic Claude (官方)',
+                          protocol: 'anthropic' as ByokDirectProtocol,
+                          baseUrl: 'https://api.anthropic.com/v1',
+                          modelId: 'claude-3-5-haiku-latest',
+                        },
+                        {
+                          label: 'OpenAI (官方)',
+                          protocol: 'openai-compatible' as ByokDirectProtocol,
+                          baseUrl: 'https://api.openai.com/v1',
+                          modelId: 'gpt-4.1-mini',
                         },
                         {
                           label: 'Ollama 本地',
@@ -1245,8 +1251,9 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                             color: 'var(--text-color)',
                           }}
                         >
-                          <option value="openai-compatible">OpenAI 兼容</option>
-                          <option value="gemini">Google Gemini</option>
+                          <option value="gemini">Google Gemini / Vertex AI Express</option>
+                          <option value="openai-compatible">OpenAI 兼容 (OpenAI / 自定义网关)</option>
+                          <option value="anthropic">Anthropic Claude (官方直连)</option>
                           <option value="ollama">Ollama 本地</option>
                         </select>
                       </div>
@@ -1255,7 +1262,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                         <Input
                           value={byokCfg.modelId}
                           onChange={(e) => updateByok({ modelId: e.target.value })}
-                          placeholder="如 deepseek/deepseek-chat"
+                          placeholder="如 gemini-2.5-flash"
                           className="h-8 text-[12px]"
                         />
                       </div>
@@ -1264,20 +1271,20 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                         <Input
                           value={byokCfg.baseUrl}
                           onChange={(e) => updateByok({ baseUrl: e.target.value })}
-                          placeholder="https://openrouter.ai/api/v1"
+                          placeholder="https://generativelanguage.googleapis.com/v1beta"
                           className="h-8 text-[12px]"
                         />
                       </div>
                       <div className="sm:col-span-2 flex items-end gap-2">
                         <div className="flex-1">
                           <label className="block text-[11px] font-medium mb-1 opacity-80">
-                            本机 API Key（仅存本机浏览器，永不上传服务器）
+                            官方 API Key（仅存本机浏览器，永不上传服务器，零封号风险）
                           </label>
                           <Input
                             type="password"
                             value={byokCfg.apiKey}
                             onChange={(e) => updateByok({ apiKey: e.target.value })}
-                            placeholder="sk-..."
+                            placeholder="AIza... / AQ.... / sk-... / sk-ant-..."
                             className="h-8 text-[12px]"
                           />
                         </div>
@@ -1298,6 +1305,31 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                           {byokTesting ? '测试中…' : '测试直连'}
                         </Button>
                       </div>
+                    </div>
+
+                    {/* Official API Key Console Quick Links */}
+                    <div
+                      className="flex items-center gap-2 flex-wrap text-[11px] pt-0.5"
+                      style={{ color: 'var(--muted-text-color)' }}
+                    >
+                      <span>官方 Key 获取：</span>
+                      {[
+                        { name: 'Google AI Studio', url: 'https://aistudio.google.com/apikey' },
+                        { name: 'Vertex AI Studio', url: 'https://console.cloud.google.com/vertex-ai/studio' },
+                        { name: 'Anthropic Console', url: 'https://console.anthropic.com/settings/keys' },
+                        { name: 'OpenAI Platform', url: 'https://platform.openai.com/api-keys' },
+                      ].map((item) => (
+                        <a
+                          key={item.name}
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:underline"
+                          style={{ color: 'var(--accent-color)' }}
+                        >
+                          {item.name} ↗
+                        </a>
+                      ))}
                     </div>
 
                     {byokTestResult ? (
