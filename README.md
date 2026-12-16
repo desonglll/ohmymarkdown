@@ -13,11 +13,12 @@
 
 <p>
   <a href="https://md.sd-machine.online"><strong>Live Demo</strong></a> ·
+  <a href="#design-philosophy"><strong>Design Philosophy</strong></a> ·
+  <a href="#document--workspace-structure"><strong>Document Structure</strong></a> ·
   <a href="#quick-start-60-seconds"><strong>Quick Start</strong></a> ·
   <a href="#connect-ai-agents-via-mcp"><strong>MCP for AI</strong></a> ·
   <a href="#architecture"><strong>Architecture</strong></a> ·
-  <a href="CONTRIBUTING.md"><strong>Contributing</strong></a> ·
-  <a href="https://github.com/desonglll/ohmymarkdown/issues"><strong>Report Bug</strong></a>
+  <a href="CONTRIBUTING.md"><strong>Contributing</strong></a>
 </p>
 
 <p>
@@ -29,7 +30,7 @@
   <img src="https://img.shields.io/badge/Bun-1.3-f9f1e1?style=flat-square&logo=bun&logoColor=black" alt="Bun 1.3" />
   <img src="https://img.shields.io/badge/CodeMirror-6-d30707?style=flat-square&logo=codemirror&logoColor=white" alt="CodeMirror 6" />
   <img src="https://img.shields.io/badge/MCP-Streamable%20HTTP%20%2B%20OAuth%202.1-10b981?style=flat-square" alt="MCP Ready" />
-  <img src="https://img.shields.io/badge/Tests-170%2B%20passing-22c55e?style=flat-square" alt="170+ Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-199%2B%20passing-22c55e?style=flat-square" alt="199+ Tests Passing" />
 </p>
 
 </div>
@@ -54,6 +55,120 @@ Most web Markdown editors force a painful trade-off: clunky side-by-side split p
 
 ---
 
+## Design Philosophy
+
+Every feature in **OhMyMarkdown** follows seven deliberate engineering & product principles — never bolted-on gimmicks:
+
+1. **Plain Text as the Single Source of Truth (Zero Lock-In)**
+   Documents, YAML frontmatter, margin notes, "To Learn" study bookmarks, Concept Vault cards, and `[[Wiki-Links]]` are all persisted as **100% standard, human-readable `.md` files** backed by real Git repositories. Export your workspace at any time into Obsidian, VS Code, GitHub, Hugo, or Hexo without losing a single link or annotation.
+2. **Two-Layer Knowledge Architecture: Clean Trees + Atomic Concept Graph**
+   Inspired by **Zettelkasten** and **Evergreen Notes**, OhMyMarkdown separates *narrative hierarchy* from *atomic concept definitions*:
+   - Your **Files (`文件`)** tree stays calm and uncluttered, with cloud-synced **Pinned** and **Favorites** shelves for instant access.
+   - Deep concept explanations (e.g., `Softmax`, `Prefix Caching`) live in a dedicated **Concept Vault (`概念空间`)** with full Markdown + KaTeX + Mermaid support, linked bidirectionally across notes via standard `[[Concept]]` pills, hover preview cards, a side-by-side editor drawer, and automatic **Backlinks**.
+3. **Closed-Loop Active Learning**
+   Encounter an unfamiliar term while reading → mark it as **"To Learn" (`我不懂的东西`)** → search via `Google / Perplexity / 秘塔 AI / 百度` or copy a 1-click AI learning prompt → extract your explanation & equations into a reusable **Concept Card** (auto-converting the term above into `[[Concept]]`) → check **"Understood"** while keeping the permanent concept link in your note.
+4. **Quiet Flow & Progressive Disclosure**
+   - Zero layout jump and zero scroll flicker: syntax markers stay out of sight until you actively edit them, and direct clicks on `[[Concept]]` keep the inline pill crisp while opening the side drawer.
+   - **Restrained Floating Chrome**: desktop double/triple-click stays silent until the mouse actually moves (so quick typing/deleting never triggers noisy pop-ups); narrow desktop splits use compact floating popovers instead of full-screen modal backdrops.
+5. **Linguistic & Structural Intelligence Over Brittle Regex Hacks**
+   - **4-Stage Hybrid CJK/English Word Segmentation**: combines Unicode UAX #24 script partitioning, browser ICU (`Intl.Segmenter`), Viterbi DAG-DP domain lexicon, and Bouma (2009) NPMI + Shannon branching entropy document-adaptive OOV discovery.
+   - **Sequence-Consensus List Engine**: multi-script numeral decoders (Arabic, Chinese `一..九百九十九`, Roman, Unicode circled `①..㊿`, enclosed `(1)`/`（一）`, pasted bullets) paired with cross-line monotonicity scoring — heals `1.Transformer` or accidentally doubled `1. 1.Transformer` cleanly while strictly protecting `3.14`, `2026年`, `3D`, and `A. Einstein`.
+6. **Keyboard Ergonomics + 100% Mobile Touch Parity**
+   Full Emacs Kill Ring / Mark / `M-x`, cross-OS Typora shortcuts, `/` Slash Commands, and `⌘⇧F` full-text workspace search — balanced with native Vaul bottom drawers, keyboard-docked mobile formatting bar, and touch-safe viewport geometry.
+7. **Offline-First Durability, Performance & AI-Native Openness**
+   IndexedDB offline WAL + 3-way Git merge + SSE real-time sync + lazy-loaded heavy engines (Mermaid, Prettier, PptxGenJS, 100+ language grammars loaded strictly on demand) + native **Streamable HTTP MCP (OAuth 2.1 PKCE)** so AI agents collaborate on the exact same Markdown files.
+
+---
+
+## Document & Workspace Structure
+
+### 1. Logical Workspace Organization
+```text
+Workspace (Isolated Per User)
+├── 📌 Pinned & ⭐ Favorites        # Cloud-synced quick-access shelves (stored in preferences.json)
+├── Guides/                        # Clean nested folder hierarchy (shown in "Files" tab)
+│   └── Welcome.md
+├── Notes/
+│   ├── AI Agent.md                # References [[Softmax]] & [[Attention]] inline
+│   └── Engineering/
+│       └── LLM Infra.md           # Reuses the exact same [[Softmax]] Concept Card
+└── _subpages/                     # Dedicated Concept Vault (hidden from Files tree, managed in "Concepts" tab)
+    ├── Softmax.md                 # Full Markdown + KaTeX + YAML `type: subpage` + automatic Backlinks
+    └── Attention.md
+```
+
+### 2. Anatomy of a Portable `.md` Document
+Every file remains 100% valid CommonMark/GFM across all Markdown tools:
+```markdown
+---
+title: AI Agent
+date: 2026-12-16 14:10:00
+updated: 2026-12-16 15:20:00
+tags:
+  - AI
+  - LLM
+---
+
+## Activation Functions
+
+Multi-class: [[Softmax]]
+
+$$
+\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V
+$$
+
+---
+
+<!-- Next PPT slide starts cleanly after `---` -->
+
+<!-- typomark-notes:v1 [...] -->
+```
+- **YAML Frontmatter**: edited visually via the header form; Concept Cards add `type: subpage`, `parent`, and `parentId`.
+- **Body**: pure Markdown + KaTeX + Mermaid + `[[Concept]]` / `[[Concept|Alias]]` wiki-links + `---` slide breaks.
+- **Annotations**: Margin Notes and "To Learn" bookmarks are tucked inside a standard HTML comment at EOF (`<!-- typomark-notes:v1 ... -->`), invisible in GitHub/Typora/Obsidian and automatically stripped on HTML/PPT export.
+
+### 3. Codebase & Durable Storage Layout
+```text
+ohmymarkdown/
+├── src/
+│   ├── components/                # TyporaEditor, Sidebar (Files & Concept Vault), SubpageDrawer,
+│   │                              # LivePptSidebar, PresentationView, GlobalSearchModal, SlashCommandMenu
+│   ├── editor/
+│   │   ├── livePreview/           # CM6 block widgets, inline preview, [[Wiki-Links]], scroll navigation
+│   │   ├── keymaps/               # Typora + Emacs engine, list outliner, smartListConvert, smartPaste
+│   │   ├── wordSegmentation/      # 4-stage hybrid CJK/English/Markdown word segmentation
+│   │   ├── subpages/              # Pure Concept Vault graph model, [[Wiki-Link]] parser & backlinks
+│   │   ├── notes/                 # Margin notes & "To Learn" bookmark persistence + CM6 decorations
+│   │   ├── frontmatter/           # Standard YAML frontmatter parser/serializer
+│   │   ├── format/                # Official Prettier engine + cursor-preserving minimal diff + CJK spacing
+│   │   ├── slides/                # Markdown-to-PPT parser, live renderer & PptxGenJS exporter
+│   │   └── export/                # Unified remark/rehype/KaTeX/DOMPurify HTML exporter
+│   └── store/                     # Zustand workspace store, IndexedDB offline WAL & cloudSync SSE client
+├── server/
+│   ├── index.ts                   # Bun HTTP + SSE + static SPA + REST API entry
+│   ├── storage.ts                 # Durable WAL + Aliyun OSS REST v1 sync + preferences
+│   ├── gitHistory.ts              # Per-user isolated Git repos, 3-way merge & repo.bundle backups
+│   ├── mcpServer.ts               # Standard MCP Streamable HTTP + OAuth 2.1 PKCE server
+│   └── backupService.ts           # Scheduled OSS backups & SHA-256 verified full-system export/import
+└── public/sw.js                   # Offline-first PWA Service Worker (no-cache HTML + LRU hashed assets)
+```
+
+On the server / Aliyun OSS, each user workspace is strictly isolated:
+```text
+<OSS_PREFIX>/
+├── _auth/                         # Users, RBAC, revoked sessions & scoped API/MCP tokens
+├── _backups/                      # Scheduled & on-demand SHA-256 verified full-system ZIP snapshots
+└── workspaces/<workspaceId>/
+    ├── index.json                 # Workspace manifest (documents, folders, tags, soft-delete trash)
+    ├── preferences.json           # Cloud-synced theme, fonts, layout, pinned & favorite doc IDs
+    ├── docs/<docId>/
+    │   ├── current.md             # Latest canonical Markdown snapshot
+    │   └── revisions/             # Timestamped content-deduplicated revision history
+    └── git/repo.bundle            # Portable per-user Git repository archive
+```
+
+---
+
 ## Key Features
 
 ### 1. Seamless Typora-Grade Live Preview (100% Markdown)
@@ -62,9 +177,11 @@ Write directly in rendered prose — syntax markers stay hidden until your curso
 - **Math & Diagrams**: inline `$...$` and display `$$...$$` **KaTeX** equations, plus live **Mermaid v11** diagrams (flowcharts, sequence, ER, class, state, Gantt, mindmap).
 - **Visual YAML Frontmatter Editor**: edit `title`, `date`, `updated`, `tags`, `author`, `description`, `draft`, and custom properties in a clean form while writing standard YAML frontmatter underneath.
 - **Feishu / Google Docs Style Inline Margin Notes**: select any phrase to attach color-coded margin comments right in the whitespace beside the document — persisted cleanly in the Markdown file without breaking other parsers.
-- **Inline-Editable Document Title + In-Document Outline & "To Learn" Study Rail**: filename renders as an inline-editable H1 header bidirectionally synced with YAML frontmatter, paired with a collapsible floating outline & "To Learn" study-bookmark rail beside the prose.
+- **Inline-Editable Document Title + In-Document Outline, "To Learn" & Concept Vault Rail**: filename renders as an inline-editable H1 header bidirectionally synced with YAML frontmatter, paired with collapsible floating **Outline**, **"To Learn"** (with `Google / Perplexity / 秘塔 AI / 百度` search + 1-click AI prompt), and **Concept Cards** panels.
+- **Atomic Concept Vault & Bidirectional `[[Wiki-Links]]`**: manage reusable Markdown + KaTeX concept cards in a dedicated **Concepts (`概念空间`)** sidebar tab without cluttering your folder tree — with inline clickable `[[Concept]]` pills, rendered hover preview popovers, 1-click selection extraction, a resizable side-by-side Concept Editor Drawer, and automatic **Backlinks**.
+- **Pinned & Favorites Quick Access**: pin important notes to the top of every folder and star any document or concept card into a cloud-synced **Favorites** shelf across Sidebar, Document Header, and Context Menu.
 - **4-Stage Hybrid CJK / English / Markdown Word Segmentation**: precision double-click, double-click-drag, and `Option/Ctrl+Arrow` word selection powered by Unicode UAX #24 script partitioning, browser ICU (`Intl.Segmenter`), Viterbi DAG-DP domain lexicon, and Bouma (2009) NPMI + Shannon Entropy document-adaptive OOV discovery.
-- **VSCode-Grade Nested File Explorer & Floating Selection Toolbar**: powered by `@headless-tree/react`, `@floating-ui/react`, and `motion` spring animations — multi-level subfolders, batch drag-and-drop, `F2` rename, and instant `Highlight · Note · To Learn · H1-H3 · B/I/U/S` selection pill.
+- **VSCode-Grade Nested File Explorer, Slash Commands (`/`) & Global Full-Text Search (`⌘⇧F`)**: powered by `@headless-tree/react`, `@floating-ui/react`, and `motion` spring animations — multi-level subfolders, batch drag-and-drop, `F2` rename, Notion-style `/` block insertion, instant regex-capable cross-document search, and smart selection toolbar (deferred on desktop multi-click until mouse moves).
 - **Drag-and-Drop Media Direct to OSS**: drop or paste images/files — images are auto-compressed client-side to `<= 200 KB` and uploaded directly to a dedicated OSS media bucket via temporary presigned PUT URLs (zero backend traffic proxy).
 
 ### 2. Real Emacs Keybindings & Cross-OS Shortcuts
@@ -292,7 +409,7 @@ All `/api/v1/admin/*` endpoints require an authenticated Admin session (`Cache-C
 Contributions, feature ideas, and bug reports are warmly welcome!
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feat/amazing-feature`)
-3. Run `bun run typecheck && bun test` to verify all 157+ tests pass
+3. Run `bun run typecheck && bun test` to verify all 199+ tests pass
 4. Open a Pull Request
 
 ---
