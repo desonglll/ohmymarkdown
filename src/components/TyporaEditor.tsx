@@ -34,6 +34,10 @@ import {
   selectionHighlightOverlayExtension,
 } from '../editor/livePreview';
 import { documentStructureField } from '../editor/livePreview/blockWidgets';
+import {
+  scrollEditorToLine,
+  scrollEditorToRange,
+} from '../editor/livePreview/scrollNavigation';
 import { computeMinimalTextChanges } from '../editor/format';
 import { createSmartWordSelectionExtension } from '../editor/wordSegmentation';
 import {
@@ -719,13 +723,10 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         onJumpToLine: (line: number) => {
           const view = viewRef.current;
           if (!view) return;
-          const clamped = Math.min(Math.max(1, line), view.state.doc.lines);
-          const lineInfo = view.state.doc.line(clamped);
-          view.dispatch({
-            selection: { anchor: lineInfo.from },
-            effects: EditorView.scrollIntoView(lineInfo.from, { y: 'start', yMargin: 60 }),
+          scrollEditorToLine(view, line, {
+            topOffset: 28,
+            isDocTitle: false,
           });
-          view.focus();
         },
       });
     };
@@ -1349,25 +1350,17 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           executeEditorAction(view, action, payload);
           view.contentDOM.focus({ preventScroll: true });
         },
-        jumpToLine(line: number) {
+        jumpToLine(line: number, isDocTitle = false) {
           const view = viewRef.current;
           if (!view) return;
-          if (line <= 1) {
-            const bodyStart = computeBodyStartOffset(view.state.doc.toString());
-            view.dispatch({
-              selection: { anchor: bodyStart },
-            });
-            view.scrollDOM.scrollTop = 0;
-            view.focus();
-            return;
-          }
-          const clamped = Math.min(Math.max(1, line), view.state.doc.lines);
-          const lineInfo = view.state.doc.line(clamped);
-          view.dispatch({
-            selection: { anchor: lineInfo.from },
-            effects: EditorView.scrollIntoView(lineInfo.from, { y: 'start', yMargin: 60 }),
+          const bodyStart = isDocTitle
+            ? computeBodyStartOffset(view.state.doc.toString())
+            : undefined;
+          scrollEditorToLine(view, line, {
+            topOffset: 28,
+            isDocTitle,
+            docTitleCaretPos: bodyStart,
           });
-          view.focus();
         },
         focusEditor() {
           viewRef.current?.focus();
@@ -1442,14 +1435,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         selectRangeAndScroll(from: number, to: number) {
           const view = viewRef.current;
           if (!view) return;
-          const len = view.state.doc.length;
-          const safeFrom = Math.max(0, Math.min(from, len));
-          const safeTo = Math.max(safeFrom, Math.min(to, len));
-          view.dispatch({
-            selection: { anchor: safeFrom, head: safeTo },
-            effects: EditorView.scrollIntoView(safeFrom, { y: 'center' }),
-          });
-          view.focus();
+          scrollEditorToRange(view, from, to, { align: 'center' });
         },
         setOrderedListStart(lineNumber: number, newStart: number) {
           const view = viewRef.current;
@@ -1657,7 +1643,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           const target = e.target as HTMLElement | null;
           if (
             target?.closest(
-              '.typomark-selection-bubble, .typomark-margin-note, .typomark-slide-flag-overlay'
+              '.typomark-selection-bubble, .typomark-margin-note, .typomark-slide-flag-overlay, .typomark-doc-outline-rail, .typomark-doc-outline-popover'
             )
           ) {
             return;

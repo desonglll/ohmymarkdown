@@ -229,7 +229,7 @@ export interface EditorSettings {
 
 export interface EditorBridge {
   executeAction: (action: EditorActionId, payload?: unknown) => void;
-  jumpToLine: (line: number) => void;
+  jumpToLine: (line: number, isDocTitle?: boolean) => void;
   focusEditor: () => void;
   blurEditor: () => void;
   uploadImageFile: (file: File) => void;

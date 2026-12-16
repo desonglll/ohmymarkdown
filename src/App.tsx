@@ -377,9 +377,9 @@ export function App() {
   // Update browser document title
   useEffect(() => {
     if (currentUser && activeDoc) {
-      document.title = `${activeDoc.title.replace(/\.md$/i, '')} — TypoMark`;
+      document.title = `${activeDoc.title.replace(/\.md$/i, '')} — OhMyMarkdown`;
     } else {
-      document.title = 'TypoMark — Seamless Online Markdown Editor';
+      document.title = 'OhMyMarkdown — Seamless Online Markdown Studio';
     }
   }, [currentUser, activeDoc]);
 
@@ -996,7 +996,7 @@ export function App() {
   );
 
   const handleJumpToHeading = useCallback((item: OutlineItem) => {
-    editorRef.current?.jumpToLine(item.line);
+    editorRef.current?.jumpToLine(item.line, item.id.startsWith('__doc_title__'));
   }, []);
 
   // Notify user gently when a new offline Service Worker version is ready

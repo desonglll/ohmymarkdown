@@ -144,6 +144,10 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
 
         <button
           type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
           onClick={() => {
             onJumpToUnknown?.(item);
             if (!inlineMode) onClose();
@@ -340,6 +344,11 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
                 key={item.id}
                 ref={isActive ? activeBtnRef : null}
                 type="button"
+                onMouseDown={(e) => {
+                  // Prevent stealing focus from CodeMirror before jumpToLine scrolls
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onClick={() => {
                   onJumpToHeading(item);
                   if (!inlineMode) onClose();
