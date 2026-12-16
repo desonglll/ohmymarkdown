@@ -165,6 +165,7 @@ export interface TyporaEditorProps {
   allDocuments?: MarkdownDocument[];
   existingWikiTargets?: ReadonlySet<string>;
   onOpenWikiLink?: (target: string) => void;
+  onOpenWikiLinkInTab?: (target: string) => void;
   onOpenWikiLinkFull?: (docId: string) => void;
   onCreateSubpage?: (from: number, to: number, text: string) => void;
   onAddNote?: (from: number, to: number) => void;
@@ -317,6 +318,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       allDocuments = [],
       existingWikiTargets,
       onOpenWikiLink,
+      onOpenWikiLinkInTab,
       onOpenWikiLinkFull,
       onCreateSubpage,
       onAddNote,
@@ -446,6 +448,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onRenameTitle,
       existingWikiTargets,
       onOpenWikiLink,
+      onOpenWikiLinkInTab,
     });
     callbacksRef.current = {
       onChange,
@@ -469,6 +472,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onRenameTitle,
       existingWikiTargets,
       onOpenWikiLink,
+      onOpenWikiLinkInTab,
     };
 
     const getEditorScrollTop = useCallback(
@@ -839,6 +843,10 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         onOpenWikiLink: (target: string) => {
           setWikiHover(null);
           callbacksRef.current.onOpenWikiLink?.(target);
+        },
+        onOpenWikiLinkInTab: (target: string) => {
+          setWikiHover(null);
+          callbacksRef.current.onOpenWikiLinkInTab?.(target);
         },
         onJumpToLine: (line: number) => {
           const view = viewRef.current;

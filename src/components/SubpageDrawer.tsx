@@ -53,6 +53,7 @@ export interface SubpageDrawerProps {
   onDeleteSubpage: (docId: string) => void;
   onOpenFullView: (docId: string) => void;
   onOpenNestedWikiLink: (target: string) => void;
+  onOpenNestedWikiLinkInTab?: (target: string) => void;
   onSelectSubpageId: (docId: string) => void;
   onCreateNewConcept: (title: string) => void;
   onNavigateBack: () => void;
@@ -81,6 +82,7 @@ export const SubpageDrawer: React.FC<SubpageDrawerProps> = ({
   onDeleteSubpage,
   onOpenFullView,
   onOpenNestedWikiLink,
+  onOpenNestedWikiLinkInTab,
   onSelectSubpageId,
   onCreateNewConcept,
   onNavigateBack,
@@ -562,6 +564,7 @@ export const SubpageDrawer: React.FC<SubpageDrawerProps> = ({
           allDocuments={allDocuments}
           existingWikiTargets={existingWikiTargets}
           onOpenWikiLink={onOpenNestedWikiLink}
+          onOpenWikiLinkInTab={onOpenNestedWikiLinkInTab}
           onOpenWikiLinkFull={onOpenFullView}
           onChange={(nextContent) => onChangeContent(subpageDoc.id, nextContent)}
           onActiveLineChange={NOOP}

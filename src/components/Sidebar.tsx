@@ -206,6 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const resizingRef = useRef(false);
   const inlineCreateInputRef = useRef<HTMLInputElement | null>(null);
   const hasInitializedExpandedRef = useRef(false);
+  const conceptClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const regularDocCount = useMemo(
     () => documents.filter((d) => !isSubpageDocument(d)).length,
@@ -1135,8 +1136,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={doc.id}
                     onClick={() => {
                       if (isRenamingThis) return;
-                      if (onOpenSubpage) onOpenSubpage(doc.id);
-                      else onSelectDoc(doc.id);
+                      if (conceptClickTimerRef.current) {
+                        clearTimeout(conceptClickTimerRef.current);
+                        conceptClickTimerRef.current = null;
+                      }
+                      if (isMobile) {
+                        if (onOpenSubpage) onOpenSubpage(doc.id);
+                        else onSelectDoc(doc.id);
+                        onClose?.();
+                        return;
+                      }
+                      conceptClickTimerRef.current = setTimeout(() => {
+                        conceptClickTimerRef.current = null;
+                        if (onOpenSubpage) onOpenSubpage(doc.id);
+                        else onSelectDoc(doc.id);
+                      }, 200);
+                    }}
+                    onDoubleClick={(e) => {
+                      if (isRenamingThis) return;
+                      e.preventDefault();
+                      if (conceptClickTimerRef.current) {
+                        clearTimeout(conceptClickTimerRef.current);
+                        conceptClickTimerRef.current = null;
+                      }
+                      onSelectDoc(doc.id);
                       if (isMobile) onClose?.();
                     }}
                     onContextMenu={(e) => {

@@ -8,8 +8,10 @@ export interface LivePreviewOptions {
   getImageUrl?: (src: string) => string | Promise<string | null> | null;
   /** Optional handler when user Ctrl/Cmd+Clicks a link */
   onOpenLink?: (url: string) => void;
-  /** Optional handler when user clicks a [[Concept]] wiki-link pill */
+  /** Optional handler when user single-clicks a [[Concept]] wiki-link pill (right preview drawer) */
   onOpenWikiLink?: (target: string) => void;
+  /** Optional handler when user double-clicks (or Cmd/Ctrl+Clicks) a [[Concept]] pill (open as Document Tab) */
+  onOpenWikiLinkInTab?: (target: string) => void;
   /** Set of lowercased existing concept/document titles (without .md) for styling created vs pending wiki-links */
   existingWikiTargets?: ReadonlySet<string>;
   /** Optional callback when clicking a TOC item or footnote */
@@ -27,6 +29,7 @@ export interface ResolvedLivePreviewOptions {
   getImageUrl?: (src: string) => string | Promise<string | null> | null;
   onOpenLink?: (url: string) => void;
   onOpenWikiLink?: (target: string) => void;
+  onOpenWikiLinkInTab?: (target: string) => void;
   existingWikiTargets?: ReadonlySet<string>;
   onJumpToLine?: (line: number) => void;
   showLineNumbersInCode: boolean;
@@ -43,6 +46,7 @@ export const livePreviewOptionsFacet = Facet.define<
     let getImageUrl: LivePreviewOptions['getImageUrl'];
     let onOpenLink: LivePreviewOptions['onOpenLink'];
     let onOpenWikiLink: LivePreviewOptions['onOpenWikiLink'];
+    let onOpenWikiLinkInTab: LivePreviewOptions['onOpenWikiLinkInTab'];
     let existingWikiTargets: LivePreviewOptions['existingWikiTargets'];
     let onJumpToLine: LivePreviewOptions['onJumpToLine'];
     let showLineNumbersInCode = false;
@@ -54,6 +58,7 @@ export const livePreviewOptionsFacet = Facet.define<
       if (v.getImageUrl !== undefined) getImageUrl = v.getImageUrl;
       if (v.onOpenLink !== undefined) onOpenLink = v.onOpenLink;
       if (v.onOpenWikiLink !== undefined) onOpenWikiLink = v.onOpenWikiLink;
+      if (v.onOpenWikiLinkInTab !== undefined) onOpenWikiLinkInTab = v.onOpenWikiLinkInTab;
       if (v.existingWikiTargets !== undefined) existingWikiTargets = v.existingWikiTargets;
       if (v.onJumpToLine !== undefined) onJumpToLine = v.onJumpToLine;
       if (v.showLineNumbersInCode !== undefined) {
@@ -72,6 +77,7 @@ export const livePreviewOptionsFacet = Facet.define<
       getImageUrl,
       onOpenLink,
       onOpenWikiLink,
+      onOpenWikiLinkInTab,
       existingWikiTargets,
       onJumpToLine,
       showLineNumbersInCode,

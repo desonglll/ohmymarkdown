@@ -1348,6 +1348,31 @@ export function App() {
     [activeDoc?.id, activeDoc?.title, createSubpageDocument, documents, echoMessage, openSubpageIdInDrawer]
   );
 
+  // Double-click (or Cmd/Ctrl+Click) on [[Concept]] pill opens/creates the Concept Card directly in a Workbench Tab
+  const handleOpenWikiLinkInTab = useCallback(
+    (target: string) => {
+      const cleanTarget = normalizeConceptTitle(target);
+      if (!cleanTarget) return;
+
+      const existing = resolveSubpageByTarget(documents, cleanTarget);
+      if (existing) {
+        setSubpageStack([]);
+        setActiveDoc(existing.id);
+        return;
+      }
+
+      const created = createSubpageDocument({
+        title: cleanTarget,
+        parentTitle: activeDoc?.title,
+        parentId: activeDoc?.id,
+      });
+      setSubpageStack([]);
+      setActiveDoc(created.id);
+      echoMessage(`已在新标签页创建概念卡「${cleanTarget}」`);
+    },
+    [activeDoc?.id, activeDoc?.title, createSubpageDocument, documents, echoMessage, setActiveDoc]
+  );
+
   const handleCreateSubpageFromSelection = useCallback(
     (from: number, to: number, selectedText: string) => {
       if (!activeDoc) return;
@@ -2002,6 +2027,7 @@ export function App() {
                 allDocuments={documents}
                 existingWikiTargets={existingWikiTargets}
                 onOpenWikiLink={(target) => handleOpenWikiLink(target, false)}
+                onOpenWikiLinkInTab={handleOpenWikiLinkInTab}
                 onOpenWikiLinkFull={(targetDocId) => {
                   setSubpageStack([]);
                   setActiveDoc(targetDocId);
@@ -2118,6 +2144,7 @@ export function App() {
                   setActiveDoc(targetDocId);
                 }}
                 onOpenNestedWikiLink={(target) => handleOpenWikiLink(target, true)}
+                onOpenNestedWikiLinkInTab={handleOpenWikiLinkInTab}
                 onSelectSubpageId={(docId) => openSubpageIdInDrawer(docId, true)}
                 onCreateNewConcept={(title) => handleOpenWikiLink(title, true)}
                 onNavigateBack={() => {

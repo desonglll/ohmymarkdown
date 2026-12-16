@@ -1947,28 +1947,82 @@ export const inlinePreviewPlugin = ViewPlugin.fromClass(
 /**
  * Handles:
  * 1. Ctrl/Cmd+Click on `.cm-md-link` tokens to open external URLs safely.
- * 2. Direct click on `.cm-md-wikilink` pills to open/create the linked Concept Subpage
- *    in the Right-Side Drawer (Alt/Option+Click places caret inside for raw syntax editing).
+ * 2. Single-click on `.cm-md-wikilink` pills -> opens/creates the Concept Card in the Right-Side Preview Drawer.
+ * 3. Double-click (or Cmd/Ctrl+Click) on `.cm-md-wikilink` pills -> opens/creates the Concept Card directly as a Document Tab
+ *    (Alt/Option+Click still places caret inside for raw `[[Concept]]` syntax editing).
  */
-let pendingWikiClick: { x: number; y: number; target: string; endPos: number | null } | null = null;
+const WIKI_DBLCLICK_WINDOW_MS = 220;
+
+let pendingWikiClick: {
+  x: number;
+  y: number;
+  target: string;
+  endPos: number | null;
+  detail: number;
+  openInTabModifier: boolean;
+} | null = null;
+
+let wikiSingleClickTimer: ReturnType<typeof setTimeout> | null = null;
+let lastWikiTabOpen: { target: string; at: number } | null = null;
+
+function cancelPendingWikiSingleClick(): void {
+  if (wikiSingleClickTimer !== null) {
+    clearTimeout(wikiSingleClickTimer);
+    wikiSingleClickTimer = null;
+  }
+}
+
+function moveCaretAfterWikiPill(view: EditorView, endPos: number | null): void {
+  if (endPos === null) return;
+  const safeEnd = Math.max(0, Math.min(endPos, view.state.doc.length));
+  view.dispatch({ selection: EditorSelection.cursor(safeEnd) });
+}
+
+function triggerWikiOpenInTab(view: EditorView, target: string, endPos: number | null): boolean {
+  const options = view.state.facet(livePreviewOptionsFacet);
+  const handler = options.onOpenWikiLinkInTab ?? options.onOpenWikiLink;
+  if (!handler) return false;
+
+  const now = Date.now();
+  if (lastWikiTabOpen && lastWikiTabOpen.target === target && now - lastWikiTabOpen.at < 260) {
+    return true;
+  }
+  lastWikiTabOpen = { target, at: now };
+
+  cancelPendingWikiSingleClick();
+  moveCaretAfterWikiPill(view, endPos);
+  handler(target);
+  return true;
+}
 
 export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
   mousedown(event, view) {
     const targetEl = event.target as HTMLElement | null;
 
-    // Wiki-link pill tracking (allow Alt+Click or drag-selection without intercepting)
+    // Wiki-link pill tracking (allow Alt+Click or Shift+Click selection without intercepting)
     const wikiEl = targetEl?.closest('.cm-md-wikilink') as HTMLElement | null;
     if (wikiEl && event.button === 0 && !event.altKey && !event.shiftKey) {
       const wikiTarget = wikiEl.getAttribute('data-wiki-target');
       const rawEnd = wikiEl.getAttribute('data-wiki-end');
       const endPos = rawEnd !== null ? Number.parseInt(rawEnd, 10) : NaN;
       if (wikiTarget) {
+        const safeEnd = Number.isFinite(endPos) ? endPos : null;
         pendingWikiClick = {
           x: event.clientX,
           y: event.clientY,
           target: wikiTarget,
-          endPos: Number.isFinite(endPos) ? endPos : null,
+          endPos: safeEnd,
+          detail: event.detail,
+          openInTabModifier: event.metaKey || event.ctrlKey,
         };
+        // Prevent CodeMirror from moving the caret inside `[[Concept]]` (which would expand
+        // raw `[[` `]]` brackets and shift the pill horizontally right before the 2nd click
+        // of a double-click, or double-click-select the word). Alt/Option+Click still edits raw syntax.
+        if (event.detail >= 2 || event.metaKey || event.ctrlKey) {
+          cancelPendingWikiSingleClick();
+        }
+        event.preventDefault();
+        return true;
       }
       return false;
     }
@@ -1998,7 +2052,19 @@ export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
     if (!pending || event.altKey || event.shiftKey) return false;
 
     const dist = Math.hypot(event.clientX - pending.x, event.clientY - pending.y);
-    if (dist > 5 || !view.state.selection.main.empty) return false;
+    if (dist > 6) return false;
+
+    const clickCount = Math.max(event.detail, pending.detail);
+
+    // Double-click or Cmd/Ctrl+Click -> open Concept Card directly in a Document Tab
+    if (clickCount >= 2 || pending.openInTabModifier) {
+      event.preventDefault();
+      event.stopPropagation();
+      return triggerWikiOpenInTab(view, pending.target, pending.endPos);
+    }
+
+    // Single-click: ignore if user dragged a text selection
+    if (!view.state.selection.main.empty) return false;
 
     const options = view.state.facet(livePreviewOptionsFacet);
     if (!options.onOpenWikiLink) return false;
@@ -2006,13 +2072,39 @@ export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
     event.preventDefault();
     event.stopPropagation();
     // Keep the clicked [[Concept]] pill visually crisp by placing caret right after `]]`
-    // (Alt/Option+Click or arrow keys still reveal raw `[[Concept]]` syntax for editing)
-    if (pending.endPos !== null) {
-      const safeEnd = Math.max(0, Math.min(pending.endPos, view.state.doc.length));
-      view.dispatch({ selection: EditorSelection.cursor(safeEnd) });
+    moveCaretAfterWikiPill(view, pending.endPos);
+
+    // If a Tab handler is wired, briefly wait to disambiguate single-click vs double-click
+    // so double-clicking opens the Tab directly without flashing the right-side drawer first.
+    if (options.onOpenWikiLinkInTab) {
+      cancelPendingWikiSingleClick();
+      const targetName = pending.target;
+      wikiSingleClickTimer = setTimeout(() => {
+        wikiSingleClickTimer = null;
+        options.onOpenWikiLink?.(targetName);
+      }, WIKI_DBLCLICK_WINDOW_MS);
+    } else {
+      options.onOpenWikiLink(pending.target);
     }
-    options.onOpenWikiLink(pending.target);
     return true;
+  },
+  dblclick(event, view) {
+    const targetEl = event.target as HTMLElement | null;
+    const wikiEl = targetEl?.closest('.cm-md-wikilink') as HTMLElement | null;
+    if (!wikiEl || event.altKey || event.shiftKey) return false;
+
+    const wikiTarget = wikiEl.getAttribute('data-wiki-target');
+    if (!wikiTarget) return false;
+    const rawEnd = wikiEl.getAttribute('data-wiki-end');
+    const endPos = rawEnd !== null ? Number.parseInt(rawEnd, 10) : NaN;
+
+    event.preventDefault();
+    event.stopPropagation();
+    return triggerWikiOpenInTab(
+      view,
+      wikiTarget,
+      Number.isFinite(endPos) ? endPos : null
+    );
   },
 });
 
