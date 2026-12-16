@@ -127,15 +127,14 @@
   text-indent: 2em;
 }
 
-/* Steady zero-jump Typora paragraph gap for blank lines in Live Preview.
-   Height never changes on click or focus — zero layout flash or jump,
-   while keeping the blinking caret vertically centered in the line box. */
+/* Steady zero-jump Typora blank-line geometry in Live Preview.
+   Matches .cm-md-paragraph font-size, line-height, and vertical padding 1:1 so
+   starting to type on any blank line produces 0px caret drop and 0px reflow. */
 .cm-editor:not(.cm-source-mode) .cm-line.cm-md-blank-line {
-  font-size: 0.9em;
-  line-height: 1.18;
-  min-height: 1.18em;
-  padding-top: 0;
-  padding-bottom: 0;
+  font-size: 1em;
+  line-height: inherit;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 
 .cm-editor .cm-cursor,
@@ -1361,9 +1360,9 @@
 .cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-item {
   padding-left: calc(var(--list-gutter) + var(--list-depth, 0) * var(--list-step)) !important;
   text-indent: calc(-1 * var(--list-gutter));
-  padding-top: 2.5px;
-  padding-bottom: 2.5px;
-  line-height: 1.68;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  line-height: inherit;
 }
 
 .cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-first {
