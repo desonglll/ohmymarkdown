@@ -13,6 +13,10 @@ import {
   getEditableBodyBounds,
 } from '@/editor/livePreview/blockWidgets';
 import {
+  findNextWordEndInDoc,
+  findPrevWordStartInDoc,
+} from '@/editor/wordSegmentation';
+import {
   emacsDecorationsExtension,
   emacsQuitEffect,
   emacsStateField,
@@ -53,21 +57,11 @@ function isWordChar(ch: string | undefined): boolean {
 }
 
 export function findWordForward(text: string, pos: number, count = 1): number {
-  let p = Math.max(0, Math.min(pos, text.length));
-  for (let i = 0; i < count; i++) {
-    while (p < text.length && !isWordChar(text[p])) p++;
-    while (p < text.length && isWordChar(text[p])) p++;
-  }
-  return p;
+  return findNextWordEndInDoc(text, pos, count);
 }
 
 export function findWordBackward(text: string, pos: number, count = 1): number {
-  let p = Math.max(0, Math.min(pos, text.length));
-  for (let i = 0; i < count; i++) {
-    while (p > 0 && !isWordChar(text[p - 1])) p--;
-    while (p > 0 && isWordChar(text[p - 1])) p--;
-  }
-  return p;
+  return findPrevWordStartInDoc(text, pos, count);
 }
 
 function findSentenceForward(text: string, pos: number, count = 1): number {

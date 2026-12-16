@@ -15,6 +15,7 @@ import {
 } from '@/editor/livePreview/blockWidgets';
 import { getHiddenLinePrefixLength } from '@/editor/livePreview/inlinePreview';
 import { findNotesCommentRange } from '@/editor/notes/noteStore';
+import { findWordBoundsInDoc } from '@/editor/wordSegmentation';
 import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import { findListBlockRange, renumberListLines } from './listEngine';
 
@@ -26,12 +27,6 @@ export type CommandTarget = Pick<EditorView, 'state' | 'dispatch'> &
       'focus' | 'scrollDOM' | 'dom' | 'contentDOM' | 'hasFocus' | 'lineBlockAt' | 'requestMeasure'
     >
   >;
-
-const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
-
-function isWordChar(ch: string | undefined): boolean {
-  return ch !== undefined && WORD_CHAR_RE.test(ch);
-}
 
 function countRepeatedBefore(text: string, pos: number, ch: string): number {
   let count = 0;
@@ -92,15 +87,7 @@ function isAlreadyWrappedInside(
 }
 
 function findWordBoundsAt(docText: string, pos: number): { from: number; to: number } | null {
-  const hasLeft = pos > 0 && isWordChar(docText[pos - 1]);
-  const hasRight = pos < docText.length && isWordChar(docText[pos]);
-  if (!hasLeft && !hasRight) return null;
-
-  let from = pos;
-  while (from > 0 && isWordChar(docText[from - 1])) from--;
-  let to = pos;
-  while (to < docText.length && isWordChar(docText[to])) to++;
-  return from < to ? { from, to } : null;
+  return findWordBoundsInDoc(docText, pos);
 }
 
 const INLINE_BLOCK_PREFIX_RE =

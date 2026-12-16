@@ -35,6 +35,7 @@ import {
 } from '../editor/livePreview';
 import { documentStructureField } from '../editor/livePreview/blockWidgets';
 import { computeMinimalTextChanges } from '../editor/format';
+import { createSmartWordSelectionExtension } from '../editor/wordSegmentation';
 import {
   getSlideBreakLineStatus,
   insertSlideBreakAfterLine,
@@ -810,22 +811,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             return false;
           }
 
-          // 1. Clean triple-click line selection: select only the line content [line.from, line.to]
-          //    without bleeding the trailing newline onto the start of the next line!
-          if (event.button === 0 && event.detail === 3) {
-            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-            if (pos !== null) {
-              const line = view.state.doc.lineAt(pos);
-              event.preventDefault();
-              view.dispatch({
-                selection: { anchor: line.from, head: line.to },
-              });
-              view.focus();
-              return true;
-            }
-          }
-
-          // 2. Click in the empty space below the last line:
+          // 1. Click in the empty space below the last line:
           //    If the last visible content line is non-empty, automatically append a new blank line!
           if (
             event.button === 0 &&
@@ -1007,6 +993,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           history(),
           drawSelection(),
           selectionHighlightOverlayExtension,
+          createSmartWordSelectionExtension(),
           dropCursor(),
           indentOnInput(),
           bracketMatching(),
