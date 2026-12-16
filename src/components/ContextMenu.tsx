@@ -674,6 +674,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         },
         {
           kind: 'action',
+          id: 'quick.underline',
+          label: t('menu.underline'),
+          icon: <TextUnderline size={16} weight="regular" />,
+          shortcut: getActionShortcutLabel('format.underline'),
+          onSelect: () => runAndClose(() => onAction('format.underline')),
+        },
+        {
+          kind: 'action',
           id: 'quick.addNote',
           label: pickLocale(locale, {
             en: 'Add Note',

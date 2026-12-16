@@ -23,6 +23,7 @@ import {
   TextItalic,
   TextOutdent,
   TextStrikethrough,
+  TextUnderline,
 } from '@phosphor-icons/react';
 import type { EditorActionId } from '../types';
 import { useI18n } from '../i18n';
@@ -72,6 +73,7 @@ export const MobileToolbar: React.FC<MobileToolbarProps> = ({
 
     { id: 'bold', label: t('menu.bold'), icon: <TextB className="w-[18px] h-[18px]" weight="regular" />, action: 'format.bold' },
     { id: 'italic', label: t('menu.italic'), icon: <TextItalic className="w-[18px] h-[18px]" weight="regular" />, action: 'format.italic' },
+    { id: 'underline', label: t('menu.underline'), icon: <TextUnderline className="w-[18px] h-[18px]" weight="regular" />, action: 'format.underline' },
     { id: 'strike', label: t('menu.strikethrough'), icon: <TextStrikethrough className="w-[18px] h-[18px]" weight="regular" />, action: 'format.strike' },
     { id: 'code', label: t('menu.inlineCode'), icon: <Code className="w-[18px] h-[18px]" weight="regular" />, action: 'format.code' },
     { id: 'highlight', label: t('menu.highlight'), icon: <Highlighter className="w-[18px] h-[18px]" weight="regular" />, action: 'format.highlight', dividerAfter: true },

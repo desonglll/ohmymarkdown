@@ -398,13 +398,6 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
   > = [
     {
       type: 'item',
-      label: pick('下划线', 'Underline', '下線'),
-      shortcut: sc('format.underline'),
-      icon: <TextUnderline size={14} weight="regular" />,
-      onClick: () => runFormat('format.underline'),
-    },
-    {
-      type: 'item',
       label: pick('行内公式 ($)', 'Inline Math ($)', 'インライン数式'),
       icon: <Sigma size={14} weight="regular" />,
       onClick: () => runFormat('format.inlineMath'),
@@ -665,6 +658,17 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
                   className={`${iconBtnClass} rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]`}
                 >
                   <TextItalic size={iconSize} weight="regular" />
+                </motion.button>
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.9 }}
+                  onClick={() => runFormat('format.underline')}
+                  title={`${pick('下划线', 'Underline', '下線')} (${sc('format.underline')})`}
+                  aria-label={pick('下划线', 'Underline', '下線')}
+                  className={`${iconBtnClass} rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]`}
+                >
+                  <TextUnderline size={iconSize} weight="regular" />
                 </motion.button>
 
                 <motion.button

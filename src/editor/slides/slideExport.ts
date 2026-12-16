@@ -735,6 +735,7 @@ interface InlineRun {
   text: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
   code?: boolean;
   strike?: boolean;
   highlight?: boolean;
@@ -743,7 +744,7 @@ interface InlineRun {
 function parseInlineRuns(text: string): InlineRun[] {
   const runs: InlineRun[] = [];
   const tokenRe =
-    /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|~~[^~\n]+?~~|==[^=\n]+?==|\*[^*\n]+?\*|\[([^\]\n]+)\]\([^)\n]+\))/g;
+    /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|~~[^~\n]+?~~|==[^=\n]+?==|<u>[^\n]+?<\/u>|\*[^*\n]+?\*|\[([^\]\n]+)\]\([^)\n]+\))/gi;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -760,6 +761,8 @@ function parseInlineRuns(text: string): InlineRun[] {
       runs.push({ text: tok.slice(2, -2), strike: true });
     } else if (tok.startsWith('==')) {
       runs.push({ text: tok.slice(2, -2), highlight: true });
+    } else if (/^<u>/i.test(tok)) {
+      runs.push({ text: tok.slice(3, -4), underline: true });
     } else if (tok.startsWith('*')) {
       runs.push({ text: tok.slice(1, -1), italic: true });
     } else if (match[2] !== undefined) {
@@ -1002,6 +1005,7 @@ export async function exportDeckToPptx(
         color: run.code ? accentHex : baseColor,
         bold: Boolean(run.bold),
         italic: Boolean(run.italic),
+        underline: run.underline ? { style: 'sng' as const } : undefined,
         strike: Boolean(run.strike),
         highlight: run.highlight ? 'FEF08A' : undefined,
       },
