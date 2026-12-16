@@ -90,7 +90,7 @@
 .cm-editor .cm-line {
   padding: 0.5px 0;
   position: relative;
-  --list-gutter: 2.35em;
+  --list-gutter: 2.5em;
   --list-step: 1.65em;
 }
 
@@ -236,7 +236,7 @@
   }
 
   .cm-editor .cm-line {
-    --list-gutter: 2.15em;
+    --list-gutter: 2.25em;
     --list-step: 1.35em;
   }
 
@@ -1507,13 +1507,18 @@
   background-color: color-mix(in srgb, var(--text-color) 48%, var(--muted-text-color));
 }
 
-.cm-md-ol-marker {
-  display: inline-block;
+.cm-editor .cm-md-ol-marker {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
   min-width: var(--list-gutter);
   width: auto;
-  white-space: nowrap;
+  white-space: nowrap !important;
+  text-wrap: nowrap !important;
+  word-break: keep-all !important;
+  overflow-wrap: normal !important;
   box-sizing: border-box;
-  padding-right: 0.45em;
+  padding-right: 0.48em;
   text-align: right;
   text-indent: 0;
   color: var(--text-color);
@@ -1528,7 +1533,7 @@
   transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
 }
 
-.cm-md-ol-marker:hover {
+.cm-editor .cm-md-ol-marker:hover {
   background-color: var(--hover-bg);
   color: var(--accent-color);
   opacity: 1;

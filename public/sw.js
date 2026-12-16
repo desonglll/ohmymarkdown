@@ -4,8 +4,8 @@
 //  - /assets/* (Vite content-hashed immutable bundles/fonts) -> Cache-First + bounded LRU pruning
 //  - HTML navigations & app shell -> Network-First with Cache fallback (works in airplane mode!)
 
-const SHELL_CACHE = 'ohmymarkdown-shell-v2';
-const ASSETS_CACHE = 'ohmymarkdown-assets-v2';
+const SHELL_CACHE = 'ohmymarkdown-shell-v3';
+const ASSETS_CACHE = 'ohmymarkdown-assets-v3';
 const MAX_ASSET_ENTRIES = 120;
 
 async function pruneAssetsCache(cache) {
@@ -17,7 +17,14 @@ async function pruneAssetsCache(cache) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(['/', '/index.html']).catch(() => {}))
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) =>
+        cache.addAll([
+          new Request('/', { cache: 'no-cache' }),
+          new Request('/index.html', { cache: 'no-cache' }),
+        ]).catch(() => {})
+      )
   );
 });
 
@@ -78,10 +85,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell & navigation -> Network-First, fall back to cached shell when offline
+  // App shell & navigation -> Network-First with cache revalidation, fall back to cache when offline
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
-      fetch(req)
+      fetch(new Request(req, { cache: 'no-cache' }))
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();

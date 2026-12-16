@@ -171,6 +171,7 @@ class OrderedListMarkerWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span');
     span.className = 'cm-md-ol-marker';
+    span.style.whiteSpace = 'nowrap';
     span.textContent = this.marker;
     span.setAttribute('role', 'button');
     span.setAttribute('aria-label', `Ordered list ${this.marker}`);
