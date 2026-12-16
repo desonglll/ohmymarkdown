@@ -720,6 +720,9 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                             cjkFont: pair.cjkFont,
                             latinFont: pair.latinFont,
                             monoFont: pair.monoFont,
+                            ...(pair.recommendedWeight
+                              ? { bodyFontWeight: pair.recommendedWeight }
+                              : {}),
                             customFontCssUrl: '',
                             customFontFamily: '',
                           });
@@ -939,7 +942,90 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
               </div>
             </TabsContent>
 
-            {/* Live Typography Preview Card (always visible at bottom of modal!) */}
+              {/* Optical Body Ink Weight Selector (400 / 450 Adobe Crisp / 500 Rich) */}
+              <div
+                className="p-3.5 rounded-xl border space-y-2.5"
+                style={{
+                  backgroundColor: 'var(--bg-color)',
+                  borderColor: 'var(--subtle-border-color)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div
+                      className="text-[12.5px] font-semibold"
+                      style={{ color: 'var(--heading-color)' }}
+                    >
+                      {pick(
+                        '正文字重（Adobe 墨黑清晰度）',
+                        'Body Ink Weight (Optical Crispness)',
+                        '本文フォントウェイト'
+                      )}
+                    </div>
+                    <div
+                      className="text-[11px] mt-0.5"
+                      style={{ color: 'var(--muted-text-color)' }}
+                    >
+                      {pick(
+                        '搭配「Adobe 思源黑体 / 思源宋体」等可变字体，450 与 500 字重可呈现饱满清晰的印刷黑度。',
+                        'Pairs with variable fonts like Adobe Source Han Sans/Serif for crisp, substantial ink density.',
+                        '可変フォントと組み合わせて、くっきりした印字品質の太さに調整できます。'
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        value: 400 as const,
+                        zh: '400 · 轻盈常规',
+                        en: '400 · Regular',
+                        ja: '400 · 標準',
+                      },
+                      {
+                        value: 450 as const,
+                        zh: '450 · Adobe 墨黑',
+                        en: '450 · Adobe Crisp',
+                        ja: '450 · くっきり',
+                      },
+                      {
+                        value: 500 as const,
+                        zh: '500 · 饱满厚重',
+                        en: '500 · Medium Bold',
+                        ja: '500 · やや太め',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const currentWeight = settings.bodyFontWeight ?? 450;
+                    const active = currentWeight === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => onUpdateSettings({ bodyFontWeight: opt.value })}
+                        className="px-2.5 py-2 rounded-lg border text-[12px] transition-all cursor-pointer hover:bg-[var(--hover-bg)]"
+                        style={{
+                          fontWeight: opt.value,
+                          backgroundColor: active
+                            ? 'var(--active-item-bg)'
+                            : 'transparent',
+                          borderColor: active
+                            ? 'var(--accent-color)'
+                            : 'var(--border-color)',
+                          color: active
+                            ? 'var(--accent-color)'
+                            : 'var(--heading-color)',
+                        }}
+                      >
+                        {pick(opt.zh, opt.en, opt.ja)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Live Typography Preview Card (always visible at bottom of modal!) */}
             <div
               className="p-4 rounded-xl border space-y-2"
               style={{
@@ -947,6 +1033,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                 borderColor: 'var(--border-color)',
                 fontFamily: 'var(--font-body)',
                 fontSize: `${settings.fontSize}px`,
+                fontWeight: settings.bodyFontWeight ?? 450,
                 lineHeight: settings.lineHeight || 1.65,
               }}
             >
@@ -958,7 +1045,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                   {pick('实时排版预览', 'Live Typography Preview', 'ライブプレビュー')}
                 </span>
                 <span className="font-mono normal-case tabular-nums">
-                  {settings.fontSize}px · LH{' '}
+                  {settings.fontSize}px · W{settings.bodyFontWeight ?? 450} · LH{' '}
                   {Number(settings.lineHeight || 1.65).toFixed(2)}
                   {settings.paragraphFirstLineIndent
                     ? pick(' · 首行空两格', ' · 2em Indent', ' · 2文字字下げ')

@@ -15,10 +15,10 @@
   --status-bg-color: #fafbfc;
   --panel-bg-color: #ffffff;
 
-  /* Ink & Typography */
-  --text-color: #24292f;
-  --heading-color: #1b1f24;
-  --muted-text-color: #656d76;
+  /* Ink & Typography (Adobe-grade deep crisp ink on white canvas) */
+  --text-color: #16191d;
+  --heading-color: #0f1216;
+  --muted-text-color: #57606a;
   --syntax-marker-color: #9aa3ad;
 
   /* Accents & Borders */
@@ -30,7 +30,7 @@
   --link-color: #0969da;
   --border-color: #e6e9ed;
   --subtle-border-color: #eef0f3;
-  --caret-color: #24292f;
+  --caret-color: #16191d;
 
   /* Code */
   --code-bg: #f6f8fa;

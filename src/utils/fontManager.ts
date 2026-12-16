@@ -29,6 +29,8 @@ export interface FontPairingPreset {
   cjkFont: string;
   latinFont: string;
   monoFont: string;
+  /** Optional recommended optical body ink weight (400 / 450 / 500) */
+  recommendedWeight?: 400 | 450 | 500;
   descriptionZh: string;
   descriptionEn: string;
 }
@@ -49,25 +51,57 @@ export const CJK_FONT_PRESETS: FontPreset[] = [
   },
   {
     id: 'noto-sans-sc',
-    name: 'Noto Sans SC',
-    nativeName: '思源黑体',
+    name: 'Source Han / Noto Sans SC',
+    nativeName: 'Adobe 思源黑体',
     category: 'sans',
     cssFamily: '"Noto Sans SC"',
     genericFallback: 'sans-serif',
-    googleFamilyQuery: 'Noto+Sans+SC:wght@400;500;600;700',
-    descriptionZh: 'Google & Adobe 经典无衬线，清晰现代',
-    descriptionEn: 'Crisp modern Chinese sans-serif by Google & Adobe',
+    googleFamilyQuery: 'Noto+Sans+SC:wght@300..900',
+    descriptionZh: 'Adobe × Google 可变字重无衬线，支持 450/500 墨黑清晰质感',
+    descriptionEn: 'Adobe & Google variable Chinese sans-serif (supports crisp 450/500 ink weight)',
+  },
+  {
+    id: 'sarasa-ui-sc',
+    name: 'Sarasa UI SC',
+    nativeName: '更纱黑体 (Adobe 骨架)',
+    category: 'sans',
+    cssFamily: '"Sarasa UI SC"',
+    genericFallback: 'sans-serif',
+    directCssUrl: 'https://fontsapi.zeoseven.com/214/main/result.css',
+    descriptionZh: '以 Adobe 思源黑体 + Inter 融合，中英混排极其锐利饱满',
+    descriptionEn: 'Built on Adobe Source Han Sans + Inter for razor-sharp CJK/Latin clarity',
+  },
+  {
+    id: 'lxgw-neo-xihei',
+    name: 'LXGW Neo XiHei',
+    nativeName: '霞鹜新晰黑',
+    category: 'sans',
+    cssFamily: '"LXGW Neo XiHei"',
+    genericFallback: 'sans-serif',
+    directCssUrl: 'https://fontsapi.zeoseven.com/19/main/result.css',
+    descriptionZh: '开源高分屏显黑体，中宫饱满、笔画清晰厚实不发虚',
+    descriptionEn: 'Crisp open-source HiDPI Chinese sans-serif with balanced stroke density',
+  },
+  {
+    id: 'local-hidpi-sans',
+    name: 'HarmonyOS / MiSans / PuHuiTi',
+    nativeName: '鸿蒙 · MiSans · 普惠体 (本机)',
+    category: 'sans',
+    cssFamily: '"HarmonyOS Sans SC", "MiSans", "Alibaba PuHuiTi 3.0", "Source Han Sans SC", "PingFang SC"',
+    genericFallback: 'sans-serif',
+    descriptionZh: '优先调用本机已安装的鸿蒙黑体 / MiSans / 阿里普惠体 / 思源黑体（零流量）',
+    descriptionEn: 'Uses locally installed HarmonyOS Sans, MiSans, PuHuiTi 3.0, or Source Han Sans',
   },
   {
     id: 'noto-serif-sc',
-    name: 'Noto Serif SC',
-    nativeName: '思源宋体',
+    name: 'Source Han / Noto Serif SC',
+    nativeName: 'Adobe 思源宋体',
     category: 'serif',
     cssFamily: '"Noto Serif SC"',
     genericFallback: 'serif',
-    googleFamilyQuery: 'Noto+Serif+SC:wght@400;600;700',
-    descriptionZh: '优雅出版级衬线宋体，适合长文精读',
-    descriptionEn: 'Editorial Chinese serif ideal for long-form reading',
+    googleFamilyQuery: 'Noto+Serif+SC:wght@300..900',
+    descriptionZh: 'Adobe 出版级可变衬线宋体，450/500 字重下极具纸书墨黑质感',
+    descriptionEn: 'Adobe editorial variable Chinese serif ideal for crisp long-form reading',
   },
   {
     id: 'lxgw-wenkai',
@@ -119,15 +153,26 @@ export const LATIN_FONT_PRESETS: FontPreset[] = [
     descriptionEn: 'SF Pro / Segoe UI · Zero network',
   },
   {
+    id: 'source-sans-3',
+    name: 'Source Sans 3',
+    nativeName: 'Adobe Source Sans 3',
+    category: 'sans',
+    cssFamily: '"Source Sans 3"',
+    genericFallback: 'sans-serif',
+    googleFamilyQuery: 'Source+Sans+3:wght@300..900',
+    descriptionZh: 'Adobe 思源黑体同源英文可变字体，笔画饱满极清晰',
+    descriptionEn: 'Adobe official Latin companion to Source Han Sans (variable 300-900)',
+  },
+  {
     id: 'inter',
     name: 'Inter',
     nativeName: 'Inter',
     category: 'sans',
     cssFamily: '"Inter"',
     genericFallback: 'sans-serif',
-    googleFamilyQuery: 'Inter:wght@400;500;600;700',
-    descriptionZh: '现代屏幕阅读标杆无衬线体',
-    descriptionEn: 'Modern UI & documentation sans-serif standard',
+    googleFamilyQuery: 'Inter:wght@300..900',
+    descriptionZh: '现代屏幕阅读标杆可变无衬线体',
+    descriptionEn: 'Modern UI & documentation variable sans-serif standard',
   },
   {
     id: 'plus-jakarta-sans',
@@ -285,6 +330,42 @@ export const MONO_FONT_PRESETS: FontPreset[] = [
 // ---------------------------------------------------------------------------
 export const FONT_PAIRING_PRESETS: FontPairingPreset[] = [
   {
+    id: 'adobe-ink-sans',
+    nameZh: 'Adobe 思源墨黑',
+    nameEn: 'Adobe Ink Crisp',
+    badge: '推荐',
+    cjkFont: 'noto-sans-sc',
+    latinFont: 'source-sans-3',
+    monoFont: 'jetbrains-mono',
+    recommendedWeight: 450,
+    descriptionZh: 'Adobe Source Sans 3 + 思源黑体 (450 墨黑字重) + JetBrains Mono',
+    descriptionEn: 'Adobe Source Sans 3 + Source Han Sans (450 crisp weight) + JetBrains Mono',
+  },
+  {
+    id: 'sarasa-sharp',
+    nameZh: '更纱锐利工程',
+    nameEn: 'Sarasa Sharp',
+    badge: '锐利',
+    cjkFont: 'sarasa-ui-sc',
+    latinFont: 'inter',
+    monoFont: 'jetbrains-mono',
+    recommendedWeight: 450,
+    descriptionZh: '更纱黑体 (Adobe 思源骨架) + Inter + JetBrains Mono',
+    descriptionEn: 'Sarasa UI SC (Adobe Source Han skeleton) + Inter + JetBrains Mono',
+  },
+  {
+    id: 'xihei-hidpi',
+    nameZh: '霞鹜高清黑体',
+    nameEn: 'XiHei HiDPI',
+    badge: '清晰',
+    cjkFont: 'lxgw-neo-xihei',
+    latinFont: 'inter',
+    monoFont: 'maple-mono',
+    recommendedWeight: 450,
+    descriptionZh: '霞鹜新晰黑 + Inter + Maple Mono 中英等宽',
+    descriptionEn: 'LXGW Neo XiHei + Inter + Maple Mono CN',
+  },
+  {
     id: 'system-native',
     nameZh: '系统原生极速',
     nameEn: 'System Native',
@@ -296,26 +377,16 @@ export const FONT_PAIRING_PRESETS: FontPairingPreset[] = [
     descriptionEn: 'Zero downloads, uses native OS & theme fonts',
   },
   {
-    id: 'modern-sans',
-    nameZh: '现代无衬线',
-    nameEn: 'Modern Sans',
-    badge: 'Sans',
-    cjkFont: 'noto-sans-sc',
-    latinFont: 'inter',
-    monoFont: 'jetbrains-mono',
-    descriptionZh: 'Inter + 思源黑体 + JetBrains Mono',
-    descriptionEn: 'Inter + Noto Sans SC + JetBrains Mono',
-  },
-  {
     id: 'source-editorial-serif',
-    nameZh: '思源出版衬线',
-    nameEn: 'Editorial Serif',
+    nameZh: 'Adobe 思源宋体',
+    nameEn: 'Adobe Editorial Serif',
     badge: 'Serif',
     cjkFont: 'noto-serif-sc',
     latinFont: 'source-serif-4',
     monoFont: 'source-code-pro',
-    descriptionZh: 'Source Serif 4 + 思源宋体 + Source Code Pro（同源一致）',
-    descriptionEn: 'Source Serif 4 + Noto Serif SC + Source Code Pro',
+    recommendedWeight: 450,
+    descriptionZh: 'Source Serif 4 + Adobe 思源宋体 (450 字重) + Source Code Pro',
+    descriptionEn: 'Source Serif 4 + Source Han Serif (450 ink weight) + Source Code Pro',
   },
   {
     id: 'wenkai-literary',
@@ -325,6 +396,7 @@ export const FONT_PAIRING_PRESETS: FontPairingPreset[] = [
     cjkFont: 'lxgw-wenkai',
     latinFont: 'lora',
     monoFont: 'maple-mono',
+    recommendedWeight: 450,
     descriptionZh: 'Lora + 霞鹜文楷 + Maple Mono 中英等宽',
     descriptionEn: 'Lora + LXGW WenKai + Maple Mono CN',
   },
@@ -336,19 +408,21 @@ export const FONT_PAIRING_PRESETS: FontPairingPreset[] = [
     cjkFont: 'noto-sans-sc',
     latinFont: 'ibm-plex-sans',
     monoFont: 'ibm-plex-mono',
+    recommendedWeight: 450,
     descriptionZh: 'IBM Plex Sans + 思源黑体 + IBM Plex Mono',
     descriptionEn: 'IBM Plex Sans + Noto Sans SC + IBM Plex Mono',
   },
   {
-    id: 'newsprint-classic',
-    nameZh: '报刊经典阅读',
-    nameEn: 'Newsprint Classic',
-    badge: 'Book',
-    cjkFont: 'noto-serif-sc',
-    latinFont: 'newsreader',
-    monoFont: 'fira-code',
-    descriptionZh: 'Newsreader + 思源宋体 + Fira Code',
-    descriptionEn: 'Newsreader + Noto Serif SC + Fira Code',
+    id: 'local-brand-sans',
+    nameZh: '大厂本机黑体',
+    nameEn: 'Local HiDPI Sans',
+    badge: '本机',
+    cjkFont: 'local-hidpi-sans',
+    latinFont: 'system',
+    monoFont: 'system',
+    recommendedWeight: 450,
+    descriptionZh: '本机鸿蒙黑体 / MiSans / 普惠体 / 思源黑体（零下载）',
+    descriptionEn: 'Local HarmonyOS Sans / MiSans / PuHuiTi / Source Han Sans',
   },
 ];
 
@@ -513,7 +587,7 @@ export function applyTypographyToDocument(
     | 'customFontCssUrl'
     | 'customFontFamily'
     | 'lineHeight'
-  >
+  > & { bodyFontWeight?: EditorSettings['bodyFontWeight'] }
 ): ComputedFontStacks {
   const computed = computeFontStacks(settings);
 
@@ -540,6 +614,14 @@ export function applyTypographyToDocument(
 
   const clampedLineHeight = Math.min(2.2, Math.max(1.35, Number(settings.lineHeight || 1.65)));
   root.style.setProperty('--editor-line-height', String(clampedLineHeight));
+
+  const bodyWeight =
+    settings.bodyFontWeight === 400 ||
+    settings.bodyFontWeight === 450 ||
+    settings.bodyFontWeight === 500
+      ? settings.bodyFontWeight
+      : 450;
+  root.style.setProperty('--editor-body-weight', String(bodyWeight));
 
   // Sync external CDN <link rel="stylesheet"> tags cleanly
   const desiredUrls = new Map<string, string>();

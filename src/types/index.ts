@@ -193,6 +193,8 @@ export interface CommandDescriptor {
 
 export type FontCdnSource = 'mirror' | 'google';
 
+export type BodyFontWeight = 400 | 450 | 500;
+
 export interface EditorSettings {
   theme: TyporaTheme;
   sourceMode: boolean;
@@ -205,6 +207,8 @@ export interface EditorSettings {
   /** Whether the in-document left-margin outline is expanded */
   outlineOpen: boolean;
   fontSize: number;
+  /** Optical body ink weight: 400 (regular), 450 (Adobe crisp), 500 (rich bold-regular) */
+  bodyFontWeight: BodyFontWeight;
   lineHeight: number;
   maxEditorWidth: number;
   showLineNumbersInCode: boolean;

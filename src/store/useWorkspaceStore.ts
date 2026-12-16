@@ -56,6 +56,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   sidebarWidth: 260,
   outlineOpen: true,
   fontSize: 16,
+  bodyFontWeight: 450,
   lineHeight: 1.65,
   maxEditorWidth: 860,
   showLineNumbersInCode: false,
@@ -92,6 +93,11 @@ function mergeEditorSettings(raw?: Partial<EditorSettings> | Record<string, unkn
       : DEFAULT_EDITOR_SETTINGS.theme;
   const sidebarWidth = Number(parsed.sidebarWidth ?? DEFAULT_EDITOR_SETTINGS.sidebarWidth);
   const fontSize = Number(parsed.fontSize ?? DEFAULT_EDITOR_SETTINGS.fontSize);
+  const rawWeight = Number(parsed.bodyFontWeight ?? DEFAULT_EDITOR_SETTINGS.bodyFontWeight);
+  const bodyFontWeight: EditorSettings['bodyFontWeight'] =
+    rawWeight === 400 || rawWeight === 450 || rawWeight === 500
+      ? rawWeight
+      : DEFAULT_EDITOR_SETTINGS.bodyFontWeight;
   const lineHeight = Number(parsed.lineHeight ?? DEFAULT_EDITOR_SETTINGS.lineHeight);
   const maxEditorWidth = Number(parsed.maxEditorWidth ?? DEFAULT_EDITOR_SETTINGS.maxEditorWidth);
   return {
@@ -104,6 +110,7 @@ function mergeEditorSettings(raw?: Partial<EditorSettings> | Record<string, unkn
     fontSize: Number.isFinite(fontSize)
       ? Math.min(28, Math.max(12, fontSize))
       : DEFAULT_EDITOR_SETTINGS.fontSize,
+    bodyFontWeight,
     lineHeight: Number.isFinite(lineHeight)
       ? Math.min(2.4, Math.max(1.2, lineHeight))
       : DEFAULT_EDITOR_SETTINGS.lineHeight,

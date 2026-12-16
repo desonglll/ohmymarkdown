@@ -44,6 +44,7 @@
   box-sizing: border-box;
   caret-color: var(--caret-color, var(--text-color));
   font-family: var(--font-body);
+  font-weight: var(--editor-body-weight, 450);
   word-wrap: break-word;
   overflow-wrap: break-word;
   transition: margin-left 180ms ease, max-width 180ms ease;

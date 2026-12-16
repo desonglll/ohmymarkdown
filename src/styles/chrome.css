@@ -21,9 +21,17 @@
     background-color: var(--bg-color);
     color: var(--text-color);
     font-family: var(--font-body);
+    /* Light themes keep native full-density stroke rendering (avoid macOS antialiased thinning) */
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Dark theme keeps antialiased smoothing to prevent bright-on-dark halation */
+  [data-theme="night"],
+  [data-theme="night"] body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
   }
 
   * {
