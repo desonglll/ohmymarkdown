@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
 import rehypeStringify from 'rehype-stringify';
+import remarkBreaks from 'remark-breaks';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -159,14 +160,45 @@ function preprocessMarkdownForExport(markdown: string): string {
 
   const structure = scanDocumentStructure(markdown);
   const tocLines = new Set(structure.tocBlocks.map((t) => t.line));
+  const mathStartLines = new Map<number, (typeof structure.mathBlocks)[number]>();
+  const mathEndLines = new Set<number>();
+  for (const mb of structure.mathBlocks) {
+    mathStartLines.set(mb.startLine, mb);
+    mathEndLines.add(mb.endLine);
+  }
 
-  // Pass 1: apply inline Typora extensions on non-protected lines first
-  const transformedLines = structure.lines.map((line) => {
-    if (structure.protectedLines.has(line.number) || tocLines.has(line.number)) {
-      return line.text;
+  // Pass 1: apply inline Typora extensions on non-protected lines first,
+  // and normalize display math blocks (`$$...$$`) with surrounding blank lines
+  // so `remark-math` always renders them as centered display math blocks
+  // (matching Live Preview even when users omit blank lines around `$$`).
+  const transformedLines: string[] = [];
+  for (const line of structure.lines) {
+    const mathStart = mathStartLines.get(line.number);
+    if (mathStart) {
+      if (
+        transformedLines.length > 0 &&
+        transformedLines[transformedLines.length - 1].trim() !== ''
+      ) {
+        transformedLines.push('');
+      }
+      if (mathStart.singleLine) {
+        transformedLines.push('$$', mathStart.tex, '$$', '');
+      } else {
+        transformedLines.push(line.text);
+      }
+      continue;
     }
-    return transformInlineTyporaExtensions(line.text);
-  });
+
+    if (structure.protectedLines.has(line.number) || tocLines.has(line.number)) {
+      transformedLines.push(line.text);
+      if (mathEndLines.has(line.number)) {
+        transformedLines.push('');
+      }
+      continue;
+    }
+
+    transformedLines.push(transformInlineTyporaExtensions(line.text));
+  }
 
   if (tocLines.size === 0) {
     return transformedLines.join('\n');
@@ -174,9 +206,10 @@ function preprocessMarkdownForExport(markdown: string): string {
 
   // Pass 2: build [TOC] from the transformed text so heading text & slug IDs
   // match the rendered HTML headings (e.g. after emoji shortcode expansion).
-  const tocHtml = buildTocHtml(extractOutline(transformedLines.join('\n')));
+  const joined = transformedLines.join('\n');
+  const tocHtml = buildTocHtml(extractOutline(joined));
   return transformedLines
-    .map((text, idx) => (tocLines.has(idx + 1) ? tocHtml : text))
+    .map((text) => (/^[ \t]{0,3}\[TOC\][ \t]*$/i.test(text) ? tocHtml : text))
     .join('\n');
 }
 
@@ -778,6 +811,7 @@ export async function renderMarkdownToHtml(
     .use(remarkParse)
     .use(remarkFrontmatter, ['yaml', 'toml'])
     .use(remarkGfm)
+    .use(remarkBreaks)
     .use(remarkMath)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)

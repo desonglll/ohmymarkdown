@@ -894,7 +894,15 @@ function parseSlideBlocks(markdown: string): SlideBlock[] {
       continue;
     }
 
-    // Math block $$...$$
+    // Single-line display math $$...$$
+    const singleMath = /^\$\$(.+?)\$\$$/.exec(trimmed);
+    if (singleMath) {
+      blocks.push({ kind: 'code', lang: 'latex', code: singleMath[1].trim() });
+      i += 1;
+      continue;
+    }
+
+    // Multi-line math block $$...$$
     if (trimmed === '$$') {
       const mathLines: string[] = [];
       i += 1;
@@ -907,7 +915,7 @@ function parseSlideBlocks(markdown: string): SlideBlock[] {
       continue;
     }
 
-    // Paragraph
+    // Paragraph (preserve intentional single-newline breaks just like Live Preview)
     const pLines: string[] = [trimmed];
     i += 1;
     while (
@@ -918,7 +926,7 @@ function parseSlideBlocks(markdown: string): SlideBlock[] {
       pLines.push(lines[i].trim());
       i += 1;
     }
-    blocks.push({ kind: 'paragraph', text: pLines.join(' ') });
+    blocks.push({ kind: 'paragraph', text: pLines.join('\n') });
   }
 
   return blocks;

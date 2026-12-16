@@ -8,6 +8,7 @@ import {
   insertSlideBreakAfterLine,
   parseMarkdownToSlideDeck,
   removeSlideBreakAtLine,
+  renderSlideHtml,
 } from '../index';
 import type { CommandTarget } from '../../keymaps/markdownCommands';
 
@@ -277,5 +278,37 @@ describe('MiaoYan-Style Markdown PPT Slide Engine & Multi-Format Export', () => 
     const afterRemove = state.doc.toString();
     expect(afterRemove).toContain('Paragraph A\n\nParagraph B');
     expect(afterRemove.includes('\n---\n\nParagraph B')).toBe(false);
+  });
+
+  test('preserves single-newline line breaks and isolates $$ display math blocks in Live PPT / HTML rendering', async () => {
+    const md = [
+      '**激活函数 (Activation Functions)**',
+      '二分类: Sigmoid(Logistic)',
+      '多分类: Softmax',
+      '回归预测: 无激活函数 Linear/Identity',
+      '**经典缩放点积注意力 (Scaled Dot-Product Attention) 的核心公式**',
+      '$$Attention(Q, K, V) = \\text{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V$$',
+      'QKV 随机初始化 Random Initialization',
+      '第 1 步: 算相关性打分 ($Q \\cdot K^T$)',
+    ].join('\n');
+
+    const { html } = await renderSlideHtml(
+      {
+        index: 0,
+        markdown: md,
+        layout: 'content',
+        title: '激活函数',
+        snippet: '',
+        speakerNotes: '',
+        startLine: 1,
+        endLine: 8,
+      },
+      'github'
+    );
+
+    // Every single-newline prose break must render as <br> (never mashed into one flat line)
+    expect(html).toContain('<br>');
+    // $$...$$ adjacent to prose without blank lines must still render as a centered KaTeX display block
+    expect(html).toContain('katex-display');
   });
 });
