@@ -104,6 +104,11 @@ const ConceptReviewModal = lazy(() =>
     default: m.ConceptReviewModal,
   }))
 );
+const ShareModal = lazy(() =>
+  import('./components/ShareModal').then((m) => ({
+    default: m.ShareModal,
+  }))
+);
 import type { SubpageExtractConfirmPayload } from './components/SubpageExtractModal';
 import {
   applySubpageExtractionToMarkdown,
@@ -296,6 +301,7 @@ export function App() {
   } | null>(null);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [reviewFocusDocId, setReviewFocusDocId] = useState<string | null>(null);
+  const [shareDocId, setShareDocId] = useState<string | null>(null);
   const [srsUpdateSeq, setSrsUpdateSeq] = useState(0);
   const [dailyPushState, setDailyPushState] = useState<DailyConceptPushState>(() =>
     loadDailyPushState()
@@ -1712,6 +1718,7 @@ export function App() {
         }}
         presentationMode={presentationMode}
         livePptOpen={livePptOpen}
+        onShareDoc={activeDoc ? () => setShareDocId(activeDoc.id) : undefined}
         onSelectViewMode={(mode) => {
           if (mode === 'ppt') {
             setPresentationMode(true);
@@ -2522,6 +2529,25 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
+      {/* Public Document Share Dialog (lazy-loaded on demand) */}
+      {shareDocId ? (() => {
+        const shareDoc = documents.find((d) => d.id === shareDocId);
+        if (!shareDoc) return null;
+        return (
+          <AppErrorBoundary level="panel" title="分享窗口出现异常" resetKeys={[shareDocId]}>
+            <Suspense fallback={null}>
+              <ShareModal
+                open={Boolean(shareDocId)}
+                docId={shareDoc.id}
+                docTitle={shareDoc.title}
+                onBeforeShare={() => flushSave(false)}
+                onClose={() => setShareDocId(null)}
+              />
+            </Suspense>
+          </AppErrorBoundary>
+        );
+      })() : null}
+
       {/* Global Custom Right-Click Context Menu */}
       <ContextMenu
         menu={contextMenu}
@@ -2592,6 +2618,7 @@ export function App() {
             echoMessage(`Exported ${target.title}`);
           }
         }}
+        onShareDoc={(docId) => setShareDocId(docId)}
         onCreateSubfolder={(parentFolder) => {
           if (!effectiveSidebarOpen) {
             if (isMobile) setMobileSidebarOpen(true);

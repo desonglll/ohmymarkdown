@@ -1,8 +1,13 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
 import './styles/index.css';
 import { App } from './App';
 import { AppErrorBoundary } from './components/ErrorBoundary';
+import { extractShareTokenFromPathname } from './store/shareApi';
+
+const PublicShareView = lazy(() =>
+  import('./components/PublicShareView').then((m) => ({ default: m.PublicShareView }))
+);
 
 if (
   typeof window !== 'undefined' &&
@@ -60,10 +65,27 @@ if (
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
+  const publicShareToken =
+    typeof window !== 'undefined'
+      ? extractShareTokenFromPathname(window.location.pathname)
+      : null;
+
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
       <AppErrorBoundary level="app">
-        <App />
+        {publicShareToken ? (
+          <Suspense
+            fallback={
+              <div className="min-h-screen flex items-center justify-center text-sm opacity-70">
+                Loading shared document…
+              </div>
+            }
+          >
+            <PublicShareView token={publicShareToken} />
+          </Suspense>
+        ) : (
+          <App />
+        )}
       </AppErrorBoundary>
     </React.StrictMode>
   );

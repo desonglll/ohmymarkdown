@@ -48,6 +48,7 @@ import {
   Question,
   Quotes,
   Scissors,
+  ShareNetwork,
   SplitHorizontal,
   Star,
   Table,
@@ -128,6 +129,7 @@ export interface ContextMenuProps {
   onMoveDocsToFolder?: (docIds: string[], folder: string) => void;
   onClearSelection?: () => void;
   onExportDocMarkdown: (docId: string) => void;
+  onShareDoc?: (docId: string) => void;
   onCreateSubfolder?: (parentFolder: string) => void;
   onRenameFolder: (folder: string) => void;
   onDeleteFolder: (folder: string) => void;
@@ -210,6 +212,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onMoveDocsToFolder,
   onClearSelection,
   onExportDocMarkdown,
+  onShareDoc,
   onCreateSubfolder,
   onRenameFolder,
   onDeleteFolder,
@@ -989,6 +992,21 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           icon: <FolderSimple size={15} weight="duotone" />,
           items: moveItems,
         },
+        ...(onShareDoc
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'file.share',
+                label: pickLocale(locale, {
+                  en: 'Share Public Link…',
+                  zh: '分享文档链接…',
+                  ja: '公開リンクを共有…',
+                }),
+                icon: <ShareNetwork size={15} weight="duotone" style={{ color: 'var(--accent-color)' }} />,
+                onSelect: () => runAndClose(() => onShareDoc(target.docId)),
+              },
+            ]
+          : []),
         {
           kind: 'action',
           id: 'file.exportMd',
@@ -1232,6 +1250,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     onMoveDocsToFolder,
     onClearSelection,
     onExportDocMarkdown,
+    onShareDoc,
     onCreateSubfolder,
     onRenameFolder,
     onDeleteFolder,

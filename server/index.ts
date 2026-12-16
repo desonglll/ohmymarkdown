@@ -25,6 +25,11 @@ import { GitWorkspaceHistory } from './gitHistory.ts';
 import { McpServerHandler } from './mcp.ts';
 import { OssClient } from './ossClient.ts';
 import {
+  ShareManager,
+  isAssetReferencedInMarkdown,
+  sanitizeSharedMarkdown,
+} from './shareService.ts';
+import {
   DurableStorageEngine,
   MAX_ASSET_BYTES,
   StorageConflictError,
@@ -426,6 +431,14 @@ export async function createTypoMarkServer(
   });
   await auth.init();
 
+  const shares = new ShareManager({
+    oss,
+    dataDir,
+    ossPrefix: storage.ossPrefix,
+    disableRateLimit: options.disableRateLimit,
+  });
+  await shares.init();
+
   const resolvedStaticDir = (() => {
     const raw = (options.staticDir ?? process.env.STATIC_DIR ?? '').trim();
     if (!raw) return null;
@@ -620,6 +633,176 @@ export async function createTypoMarkServer(
           authRequired: true,
           needsSetup: auth.needsSetup(),
         });
+      }
+
+      // ---- Public: Anonymous Shared Document Reader & Scoped Assets ----
+      if (pathname.startsWith('/api/v1/public/shares/')) {
+        const rest = pathname.slice('/api/v1/public/shares/'.length).split('/');
+        const shareToken = safeDecodeSegment(rest[0] ?? '');
+        if (!shareToken || shareToken.includes('/')) {
+          return jsonResponse(req, { error: 'Share link not found' }, 404);
+        }
+
+        const lookup = shares.getActiveRecordByToken(shareToken);
+        if (lookup.status === 'not_found') {
+          return jsonResponse(req, { error: 'Share link not found or revoked' }, 404);
+        }
+        if (lookup.status === 'expired') {
+          return jsonResponse(req, { error: 'Share link has expired', expired: true }, 410);
+        }
+
+        const { record } = lookup;
+        const doc = await storage.getDoc(record.workspaceId, record.docId);
+        if (!doc || doc.deletedAt) {
+          return jsonResponse(req, { error: 'Shared document no longer exists' }, 404);
+        }
+
+        const clientIp = getClientIp(req, bunServer);
+
+        // GET /api/v1/public/shares/:token/assets/:filename (strictly scoped to referenced assets)
+        if (rest.length === 3 && rest[1] === 'assets' && method === 'GET') {
+          const filename = safeDecodeSegment(rest[2] ?? '');
+          if (!isAssetReferencedInMarkdown(doc.content, filename)) {
+            return jsonResponse(req, { error: 'Asset not found' }, 404);
+          }
+          if (record.passcodeHash) {
+            const supplied =
+              req.headers.get('x-share-passcode') ?? url.searchParams.get('passcode');
+            const verified = shares.verifyPasscode(record, supplied, clientIp);
+            if (!verified.ok) {
+              return jsonResponse(
+                req,
+                { error: verified.rateLimited ? 'Too many passcode attempts' : 'Passcode required' },
+                verified.rateLimited ? 429 : 403
+              );
+            }
+          }
+          const asset = await storage.getAsset(record.workspaceId, filename);
+          if (!asset) {
+            return jsonResponse(req, { error: 'Asset not found' }, 404);
+          }
+          const assetHeaders: Record<string, string> = {
+            'Content-Type': asset.contentType,
+            'Content-Length': String(asset.bytes.byteLength),
+            'Cache-Control': 'public, max-age=3600',
+            ...SECURITY_HEADERS,
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+            ...buildCorsHeaders(req),
+          };
+          if (isActiveAsset(asset.contentType, filename)) {
+            assetHeaders['Content-Disposition'] = 'attachment';
+          }
+          return new Response(Buffer.from(asset.bytes), {
+            status: 200,
+            headers: assetHeaders,
+          });
+        }
+
+        // POST /api/v1/public/shares/:token/verify (passcode unlock)
+        if (rest.length === 2 && rest[1] === 'verify' && method === 'POST') {
+          const body = await readJsonBody<{ passcode?: string }>(req);
+          const supplied = typeof body.passcode === 'string' ? body.passcode : '';
+          const verified = shares.verifyPasscode(record, supplied, clientIp);
+          if (!verified.ok) {
+            return jsonResponse(
+              req,
+              {
+                error: verified.rateLimited
+                  ? 'Too many attempts. Please try again later.'
+                  : 'Invalid passcode',
+                requiresPasscode: true,
+              },
+              verified.rateLimited ? 429 : 403,
+              { 'Cache-Control': 'no-store' }
+            );
+          }
+          const viewCount = await shares.incrementViewCount(record.token);
+          const cleanContent = sanitizeSharedMarkdown(doc.content, record.token);
+          return jsonResponse(
+            req,
+            {
+              requiresPasscode: false,
+              token: record.token,
+              title: doc.title,
+              tags: doc.tags,
+              content: cleanContent,
+              authorName: record.authorName,
+              createdAt: doc.createdAt,
+              updatedAt: doc.updatedAt,
+              expiresAt: record.expiresAt,
+              allowDownload: record.allowDownload,
+              viewCount,
+            },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+
+        // GET /api/v1/public/shares/:token
+        if (rest.length === 1 && method === 'GET') {
+          if (record.passcodeHash) {
+            const supplied = req.headers.get('x-share-passcode');
+            if (!supplied) {
+              return jsonResponse(
+                req,
+                {
+                  requiresPasscode: true,
+                  token: record.token,
+                  title: doc.title,
+                  authorName: record.authorName,
+                  updatedAt: doc.updatedAt,
+                  expiresAt: record.expiresAt,
+                },
+                200,
+                { 'Cache-Control': 'no-store' }
+              );
+            }
+            const verified = shares.verifyPasscode(record, supplied, clientIp);
+            if (!verified.ok) {
+              return jsonResponse(
+                req,
+                {
+                  error: verified.rateLimited
+                    ? 'Too many attempts. Please try again later.'
+                    : 'Invalid passcode',
+                  requiresPasscode: true,
+                },
+                verified.rateLimited ? 429 : 403,
+                { 'Cache-Control': 'no-store' }
+              );
+            }
+          }
+
+          const viewCount = await shares.incrementViewCount(record.token);
+          const cleanContent = sanitizeSharedMarkdown(doc.content, record.token);
+          return jsonResponse(
+            req,
+            {
+              requiresPasscode: false,
+              token: record.token,
+              title: doc.title,
+              tags: doc.tags,
+              content: cleanContent,
+              authorName: record.authorName,
+              createdAt: doc.createdAt,
+              updatedAt: doc.updatedAt,
+              expiresAt: record.expiresAt,
+              allowDownload: record.allowDownload,
+              viewCount,
+            },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      // ---- Authenticated: List All Active Shares in Workspace ----
+      if (pathname === '/api/v1/shares' && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        return jsonResponse(req, { shares: shares.listShares(ws) });
       }
 
       // ---- Public: Auth Status & Session Lifecycle ----
@@ -1464,6 +1647,53 @@ export async function createTypoMarkServer(
               clientId,
             });
             return jsonResponse(req, { id: deleted.id, deletedAt: deleted.deletedAt });
+          }
+
+          return jsonResponse(req, { error: 'Method not allowed' }, 405);
+        }
+
+        // /api/v1/docs/:id/share (Authenticated Share Link Management)
+        if (rest.length === 2 && rest[1] === 'share') {
+          if (method === 'GET') {
+            const doc = await storage.getDoc(ws, docId);
+            if (!doc || doc.deletedAt) {
+              return jsonResponse(req, { error: 'Document not found' }, 404);
+            }
+            return jsonResponse(req, {
+              share: shares.getShareForDoc(ws, docId),
+            });
+          }
+
+          if (method === 'POST') {
+            requireAuth(req, 'write');
+            const doc = await storage.getDoc(ws, docId);
+            if (!doc || doc.deletedAt) {
+              return jsonResponse(req, { error: 'Document not found' }, 404);
+            }
+            const body = await readJsonBody<{
+              expiresInDays?: number | null;
+              passcode?: string | null;
+              allowDownload?: boolean;
+              regenerateToken?: boolean;
+            }>(req);
+
+            const share = await shares.upsertShare({
+              workspaceId: ws,
+              docId,
+              ownerUserId: sessionUser.id,
+              authorName: sessionUser.displayName || sessionUser.username,
+              expiresInDays: body.expiresInDays,
+              passcode: body.passcode,
+              allowDownload: body.allowDownload,
+              regenerateToken: Boolean(body.regenerateToken),
+            });
+            return jsonResponse(req, { share }, 200, { 'Cache-Control': 'no-store' });
+          }
+
+          if (method === 'DELETE') {
+            requireAuth(req, 'write');
+            await shares.revokeShare(ws, docId);
+            return jsonResponse(req, { ok: true, revoked: true });
           }
 
           return jsonResponse(req, { error: 'Method not allowed' }, 405);

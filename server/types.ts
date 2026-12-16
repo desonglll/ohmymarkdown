@@ -190,3 +190,30 @@ export interface PublicUser {
 export interface AuthConfig {
   allowRegistration: boolean; // default true until admin disables it
 }
+
+export interface ShareLinkRecord {
+  token: string;
+  workspaceId: string;
+  docId: string;
+  ownerUserId: string;
+  authorName: string;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number | null;
+  passcodeHash: string | null;
+  allowDownload: boolean;
+  viewCount: number;
+  revokedAt: number | null;
+}
+
+export interface PublicShareInfo {
+  token: string;
+  docId: string;
+  authorName: string;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number | null;
+  hasPasscode: boolean;
+  allowDownload: boolean;
+  viewCount: number;
+}

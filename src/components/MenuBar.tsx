@@ -19,6 +19,7 @@ import {
   Plus,
   Presentation,
   Question,
+  ShareNetwork,
   ShieldCheck,
   SidebarSimple,
   Sparkle,
@@ -75,6 +76,7 @@ export interface MenuBarProps {
   presentationMode?: boolean;
   livePptOpen?: boolean;
   onSelectViewMode?: (mode: 'preview' | 'source' | 'ppt') => void;
+  onShareDoc?: () => void;
 }
 
 interface MenuItemDef {
@@ -129,6 +131,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   presentationMode = false,
   livePptOpen = false,
   onSelectViewMode,
+  onShareDoc,
 }) => {
   const { locale, setLocale, t } = useI18n();
   const pick = (zh: string, en: string, ja: string) =>
@@ -605,6 +608,15 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   active: presentationMode,
                   onClick: () => onAction('view.togglePresentationMode'),
                 },
+                ...(onShareDoc && activeDoc
+                  ? [
+                      {
+                        label: pick('分享公开链接', 'Share Public Link', '公開リンクを共有'),
+                        icon: <ShareNetwork className="w-4 h-4" weight="duotone" />,
+                        onClick: () => onShareDoc(),
+                      },
+                    ]
+                  : []),
                 {
                   label: t('menu.focusMode'),
                   icon: <Eye className="w-4 h-4" weight="duotone" />,
@@ -1209,6 +1221,25 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span>{pick('演示', 'PPT', 'PPT')}</span>
               </button>
             </div>
+
+            {/* Public Document Share Button */}
+            {onShareDoc && activeDoc ? (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onShareDoc}
+                title={pick('分享当前文档给他人阅读', 'Share this document', 'ドキュメントを共有')}
+                className="inline-flex items-center gap-1 h-[24px] px-2 rounded-md border text-[11px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--accent-color) 9%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--accent-color) 28%, var(--subtle-border-color))',
+                  color: 'var(--accent-color)',
+                }}
+              >
+                <ShareNetwork className="w-3.5 h-3.5" weight="duotone" />
+                <span>{pick('分享', 'Share', '共有')}</span>
+              </button>
+            ) : null}
 
             {/* Quick Theme Switcher (Radix DropdownMenu) */}
             <DropdownMenu
