@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import {
   AlignCenterVertical,
   ArrowCounterClockwise,
+  Article,
   CaretRight,
   ChatText,
   Check,
@@ -110,6 +111,7 @@ export interface ContextMenuProps {
   onAction: (action: EditorActionId) => void;
   onAddNote: (from: number, to: number) => void;
   onAddUnknown?: (from: number, to: number) => void;
+  onCreateSubpage?: (from: number, to: number, text: string) => void;
   onClipboardAction: (op: 'copy' | 'cut' | 'paste') => void;
   onCreateDocInFolder: (folder: string) => void;
   onRenameDoc: (docId: string) => void;
@@ -187,6 +189,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onAction,
   onAddNote,
   onAddUnknown,
+  onCreateSubpage,
   onClipboardAction,
   onCreateDocInFolder,
   onRenameDoc,
@@ -723,6 +726,42 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 onSelect: () =>
                   runAndClose(() =>
                     onAddUnknown(target.selectionFrom, target.selectionTo)
+                  ),
+              },
+            ]
+          : []),
+        ...(onCreateSubpage
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'quick.createSubpage',
+                label: pickLocale(locale, {
+                  en: 'Create / Extract Concept Card',
+                  zh: '创建 / 抽离为概念详解卡',
+                  ja: '概念カードを作成・抽出',
+                }),
+                hint: !hasSel
+                  ? pickLocale(locale, {
+                      en: 'Select text',
+                      zh: '需选中文本',
+                      ja: 'テキスト選択',
+                    })
+                  : undefined,
+                icon: (
+                  <Article
+                    size={16}
+                    weight="duotone"
+                    style={{ color: 'var(--accent-color)' }}
+                  />
+                ),
+                disabled: !hasSel,
+                onSelect: () =>
+                  runAndClose(() =>
+                    onCreateSubpage(
+                      target.selectionFrom,
+                      target.selectionTo,
+                      target.selectedText
+                    )
                   ),
               },
             ]

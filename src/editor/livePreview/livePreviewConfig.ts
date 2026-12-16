@@ -8,6 +8,10 @@ export interface LivePreviewOptions {
   getImageUrl?: (src: string) => string | Promise<string | null> | null;
   /** Optional handler when user Ctrl/Cmd+Clicks a link */
   onOpenLink?: (url: string) => void;
+  /** Optional handler when user clicks a [[Concept]] wiki-link pill */
+  onOpenWikiLink?: (target: string) => void;
+  /** Set of lowercased existing concept/document titles (without .md) for styling created vs pending wiki-links */
+  existingWikiTargets?: ReadonlySet<string>;
   /** Optional callback when clicking a TOC item or footnote */
   onJumpToLine?: (line: number) => void;
   /** Whether to show line numbers in code blocks */
@@ -22,6 +26,8 @@ export interface ResolvedLivePreviewOptions {
   theme: TyporaTheme;
   getImageUrl?: (src: string) => string | Promise<string | null> | null;
   onOpenLink?: (url: string) => void;
+  onOpenWikiLink?: (target: string) => void;
+  existingWikiTargets?: ReadonlySet<string>;
   onJumpToLine?: (line: number) => void;
   showLineNumbersInCode: boolean;
   documentTitle: string;
@@ -36,6 +42,8 @@ export const livePreviewOptionsFacet = Facet.define<
     let theme: TyporaTheme = 'github';
     let getImageUrl: LivePreviewOptions['getImageUrl'];
     let onOpenLink: LivePreviewOptions['onOpenLink'];
+    let onOpenWikiLink: LivePreviewOptions['onOpenWikiLink'];
+    let existingWikiTargets: LivePreviewOptions['existingWikiTargets'];
     let onJumpToLine: LivePreviewOptions['onJumpToLine'];
     let showLineNumbersInCode = false;
     let documentTitle = '';
@@ -45,6 +53,8 @@ export const livePreviewOptionsFacet = Facet.define<
       if (v.theme !== undefined) theme = v.theme;
       if (v.getImageUrl !== undefined) getImageUrl = v.getImageUrl;
       if (v.onOpenLink !== undefined) onOpenLink = v.onOpenLink;
+      if (v.onOpenWikiLink !== undefined) onOpenWikiLink = v.onOpenWikiLink;
+      if (v.existingWikiTargets !== undefined) existingWikiTargets = v.existingWikiTargets;
       if (v.onJumpToLine !== undefined) onJumpToLine = v.onJumpToLine;
       if (v.showLineNumbersInCode !== undefined) {
         showLineNumbersInCode = v.showLineNumbersInCode;
@@ -61,6 +71,8 @@ export const livePreviewOptionsFacet = Facet.define<
       theme,
       getImageUrl,
       onOpenLink,
+      onOpenWikiLink,
+      existingWikiTargets,
       onJumpToLine,
       showLineNumbersInCode,
       documentTitle,

@@ -1,4 +1,5 @@
 import type { TyporaTheme } from '@/types';
+import { stripWikiLinksForPlainText } from '../subpages/subpageModel';
 import { renderMarkdownToHtml } from '@/editor/export';
 import {
   parseMarkdownToSlideDeck,
@@ -741,7 +742,8 @@ interface InlineRun {
   highlight?: boolean;
 }
 
-function parseInlineRuns(text: string): InlineRun[] {
+function parseInlineRuns(rawText: string): InlineRun[] {
+  const text = stripWikiLinksForPlainText(rawText);
   const runs: InlineRun[] = [];
   const tokenRe =
     /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|~~[^~\n]+?~~|==[^=\n]+?==|<u>[^\n]+?<\/u>|\*[^*\n]+?\*|\[([^\]\n]+)\]\([^)\n]+\))/gi;

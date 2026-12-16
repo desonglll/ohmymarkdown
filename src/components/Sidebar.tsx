@@ -11,6 +11,7 @@ import {
 import { useTree } from '@headless-tree/react';
 import {
   ArrowsInSimple,
+  Article,
   CaretDown,
   CaretRight,
   Check,
@@ -27,6 +28,10 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { MarkdownDocument } from '../types';
+import {
+  getConceptDisplayName,
+  isSubpageDocument,
+} from '../editor/subpages/subpageModel';
 import type { ContextMenuTarget } from './ContextMenu';
 import { useI18n } from '../i18n';
 import {
@@ -75,6 +80,8 @@ export interface SidebarProps {
   onDeleteDocs?: (docIds: string[]) => void;
   onMoveDocToFolder?: (docId: string, folder: string) => void;
   onMoveDocsToFolder?: (docIds: string[], folder: string) => void;
+  onOpenSubpage?: (docId: string) => void;
+  activeSubpageId?: string | null;
   clearSelectionSeq?: number;
   onContextMenuTarget?: (
     event: React.MouseEvent,
@@ -116,6 +123,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDeleteDocs,
   onMoveDocToFolder,
   onMoveDocsToFolder,
+  onOpenSubpage,
+  activeSubpageId = null,
   clearSelectionSeq,
   onContextMenuTarget,
   externalRenameDocId,
@@ -138,6 +147,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [inlineCreate, setInlineCreate] = useState<InlineFolderCreateState | null>(null);
   const [batchMoveTarget, setBatchMoveTarget] = useState('');
   const [rootDropActive, setRootDropActive] = useState(false);
+  const [subpagesExpanded, setSubpagesExpanded] = useState(false);
 
   // Controlled @headless-tree state
   const [expandedItems, setExpandedItems] = useState<string[]>(() => {
@@ -164,10 +174,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const inlineCreateInputRef = useRef<HTMLInputElement | null>(null);
   const hasInitializedExpandedRef = useRef(false);
 
-  // Collect all tags across workspace for quick tag filter pills
+  // Collect hidden atomic concept subpages separately so they never clutter the main folder tree
+  const subpageDocs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return documents
+      .filter((doc) => {
+        if (!isSubpageDocument(doc)) return false;
+        if (!q) return true;
+        return (
+          doc.title.toLowerCase().includes(q) ||
+          doc.content.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [documents, searchQuery]);
+
+  // Collect all tags across main workspace documents for quick tag filter pills
   const allTags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const doc of documents) {
+      if (isSubpageDocument(doc)) continue;
       for (const tag of doc.tags ?? []) {
         counts.set(tag, (counts.get(tag) ?? 0) + 1);
       }
@@ -1275,6 +1301,93 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ) : null}
         </div>
       </div>
+
+      {/* Quiet Collapsible Footer for Atomic Concept Subpages (never clutters main tree) */}
+      {subpageDocs.length > 0 ? (
+        <div
+          className="shrink-0 border-t"
+          style={{ borderColor: 'var(--subtle-border-color)' }}
+        >
+          <button
+            type="button"
+            onClick={() => setSubpagesExpanded((v) => !v)}
+            className="w-full px-3 py-1.5 flex items-center justify-between text-[11px] font-medium hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+            style={{ color: 'var(--muted-text-color)' }}
+            aria-expanded={subpagesExpanded}
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              {subpagesExpanded ? (
+                <CaretDown size={11} weight="bold" />
+              ) : (
+                <CaretRight size={11} weight="bold" />
+              )}
+              <Article size={13} weight="duotone" style={{ color: 'var(--accent-color)' }} />
+              <span className="truncate">
+                {pick('概念子页', 'Concept Subpages', '概念サブページ')}
+              </span>
+            </span>
+            <span
+              className="px-1.5 py-0.2 rounded-full text-[10px] font-mono"
+              style={{
+                backgroundColor: 'var(--hover-bg)',
+                color: 'var(--muted-text-color)',
+              }}
+            >
+              {subpageDocs.length}
+            </span>
+          </button>
+
+          {subpagesExpanded ? (
+            <div className="max-h-[200px] overflow-y-auto px-1.5 pb-1.5 space-y-0.5">
+              {subpageDocs.map((sub) => {
+                const isOpen = sub.id === activeSubpageId || sub.id === activeDocId;
+                const displayTitle = getConceptDisplayName(sub.title);
+                return (
+                  <div
+                    key={sub.id}
+                    className="group flex items-center justify-between gap-1 px-2 py-1 rounded text-[12px] cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
+                    style={{
+                      backgroundColor: isOpen ? 'var(--active-item-bg)' : undefined,
+                      color: isOpen ? 'var(--accent-color)' : 'var(--text-color)',
+                    }}
+                    onClick={() => {
+                      if (onOpenSubpage) {
+                        onOpenSubpage(sub.id);
+                      } else {
+                        onSelectDoc(sub.id);
+                      }
+                      if (isMobile) onClose?.();
+                    }}
+                    title={displayTitle}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <Article
+                        size={12}
+                        weight="duotone"
+                        className="shrink-0 opacity-75"
+                      />
+                      <span className="truncate">{displayTitle}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteDoc(sub.id);
+                      }}
+                      className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-color)] transition-opacity cursor-pointer"
+                      style={{ color: 'var(--danger-color, #dc2626)' }}
+                      title={pick('移至回收站', 'Move to Trash', 'ゴミ箱へ移動')}
+                      aria-label={pick('删除子页', 'Delete subpage', 'サブページを削除')}
+                    >
+                      <Trash size={11} weight="regular" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 

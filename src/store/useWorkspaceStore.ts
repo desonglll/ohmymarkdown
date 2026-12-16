@@ -35,6 +35,13 @@ import {
   syncFrontmatterUpdatedTime,
   upsertFrontmatter,
 } from '../editor/frontmatter/frontmatterManager';
+import {
+  buildSubpageMarkdown,
+  isSubpageDocument,
+  isSubpageFolder,
+  normalizeConceptTitle,
+  SUBPAGES_FOLDER,
+} from '../editor/subpages/subpageModel';
 
 const SETTINGS_STORAGE_KEY = 'typomark-settings';
 const ACTIVE_DOC_STORAGE_KEY = 'typomark-active-doc-id';
@@ -256,6 +263,14 @@ let pendingPrefsPatch: PreferencesPatch | null = null;
 let disconnectEvents: (() => void) | null = null;
 let unsubscribeLocaleSync: (() => void) | null = null;
 const dirtyCloudIds = new Set<string>();
+const secondarySaveTimers = new Map<
+  string,
+  {
+    localTimer: ReturnType<typeof setTimeout> | null;
+    cloudTimer: ReturnType<typeof setTimeout> | null;
+    doc: MarkdownDocument;
+  }
+>();
 
 export interface ImportedDocumentInput {
   title: string;
@@ -285,6 +300,7 @@ export interface WorkspaceState {
   resetWorkspace: () => Promise<void>;
   setActiveDoc: (id: string) => void;
   updateActiveDocContent: (content: string) => void;
+  updateDocumentContentById: (id: string, content: string) => void;
   applyProgrammaticContent: (
     id: string,
     content: string,
@@ -293,6 +309,13 @@ export interface WorkspaceState {
   flushSave: (forceRevision?: boolean) => Promise<void>;
   flushBeforeUnload: () => void;
   createDocument: (title?: string, folder?: string, content?: string, tags?: string[]) => MarkdownDocument;
+  createSubpageDocument: (options: {
+    title: string;
+    body?: string;
+    parentTitle?: string;
+    parentId?: string;
+    tags?: string[];
+  }) => MarkdownDocument;
   renameDocument: (id: string, newTitle: string) => void;
   moveDocumentToFolder: (id: string, folder: string) => void;
   moveDocumentsToFolder: (ids: string[], folder: string) => number;
@@ -808,11 +831,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       }
 
       const savedActiveId = loadPersistedActiveDocId();
+      const firstRegularLocal = localDocs.find((d) => !isSubpageDocument(d));
       const initialActiveId =
         (savedActiveId && localDocs.some((d) => d.id === savedActiveId) && savedActiveId) ||
         (localDocs.some((d) => d.id === STARTER_WELCOME_ID)
           ? STARTER_WELCOME_ID
-          : localDocs[0]?.id ?? '');
+          : firstRegularLocal?.id ?? localDocs[0]?.id ?? '');
 
       if (initialActiveId) {
         persistActiveDocId(initialActiveId);
@@ -871,7 +895,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             .catch(() => {});
         }
         if (Array.isArray(remoteFolders)) {
-          set({ folders: remoteFolders });
+          set({ folders: remoteFolders.filter((f) => !isSubpageFolder(f)) });
         }
         const activeMetas = remoteMetaList.filter((m) => !m.deletedAt);
         const trashMetas: TrashedDocInfo[] = remoteMetaList
@@ -961,11 +985,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           if (remoteDocs.length > 0) {
             remoteDocs.sort((a, b) => b.updatedAt - a.updatedAt);
             const currentActive = get().activeDocId;
+            const firstRegularRemote = remoteDocs.find((d) => !isSubpageDocument(d));
             const resolvedActive =
               (remoteDocs.some((d) => d.id === currentActive) && currentActive) ||
               (remoteDocs.some((d) => d.id === STARTER_WELCOME_ID)
                 ? STARTER_WELCOME_ID
-                : remoteDocs[0].id);
+                : firstRegularRemote?.id ?? remoteDocs[0].id);
 
             persistActiveDocId(resolvedActive);
             set((s) => ({
@@ -1052,6 +1077,58 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       });
 
       scheduleSaves(updatedDoc);
+    },
+
+    updateDocumentContentById: (id: string, content: string) => {
+      const { activeDocId, documents } = get();
+      if (id === activeDocId) {
+        get().updateActiveDocContent(content);
+        return;
+      }
+      const idx = documents.findIndex((d) => d.id === id);
+      if (idx === -1) return;
+
+      const current = documents[idx];
+      if (current.content === content) return;
+
+      const updatedDoc: MarkdownDocument = {
+        ...current,
+        content,
+        updatedAt: Date.now(),
+      };
+
+      const nextDocuments = [...documents];
+      nextDocuments[idx] = updatedDoc;
+
+      set({
+        documents: nextDocuments,
+        lastSavedAt: updatedDoc.updatedAt,
+      });
+
+      const prev = secondarySaveTimers.get(id);
+      if (prev?.localTimer) clearTimeout(prev.localTimer);
+      if (prev?.cloudTimer) clearTimeout(prev.cloudTimer);
+
+      const entry = {
+        doc: updatedDoc,
+        localTimer: setTimeout(() => {
+          const latest = secondarySaveTimers.get(id);
+          if (!latest) return;
+          latest.localTimer = null;
+          void saveDocumentToDb(latest.doc);
+        }, AUTOSAVE_DEBOUNCE_MS),
+        cloudTimer: setTimeout(() => {
+          const latest = secondarySaveTimers.get(id);
+          if (!latest) return;
+          latest.cloudTimer = null;
+          const docToPush = latest.doc;
+          if (!latest.localTimer) {
+            secondarySaveTimers.delete(id);
+          }
+          void pushDocToCloud(docToPush, false);
+        }, CLOUD_SYNC_DEBOUNCE_MS),
+      };
+      secondarySaveTimers.set(id, entry);
     },
 
     applyProgrammaticContent: (
@@ -1153,18 +1230,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         cloudSync.savePreferencesKeepalive(toSend);
       }
       const target = pendingCloudDoc ?? pendingSaveDoc;
-      if (!target) return;
-      const baseVersion = get().docVersions[target.id];
-      cloudSync.saveDocKeepalive(
-        {
-          id: target.id,
-          title: target.title,
-          folder: target.folder,
-          tags: target.tags ?? [],
-          content: target.content,
-        },
-        baseVersion
-      );
+      if (target) {
+        const baseVersion = get().docVersions[target.id];
+        cloudSync.saveDocKeepalive(
+          {
+            id: target.id,
+            title: target.title,
+            folder: target.folder,
+            tags: target.tags ?? [],
+            content: target.content,
+          },
+          baseVersion
+        );
+      }
+      for (const entry of secondarySaveTimers.values()) {
+        const subDoc = entry.doc;
+        cloudSync.saveDocKeepalive(
+          {
+            id: subDoc.id,
+            title: subDoc.title,
+            folder: subDoc.folder,
+            tags: subDoc.tags ?? [],
+            content: subDoc.content,
+          },
+          get().docVersions[subDoc.id]
+        );
+      }
     },
 
     createDocument: (title?: string, folder = 'Notes', content?: string, tags?: string[]) => {
@@ -1205,6 +1296,74 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         folders: nextFolders,
         activeDocId: newDoc.id,
         isDirty: false,
+        lastSavedAt: now,
+      });
+
+      void saveDocumentToDb(newDoc);
+      void cloudSync
+        .createDoc({
+          id: newDoc.id,
+          title: newDoc.title,
+          folder: newDoc.folder,
+          tags: newDoc.tags,
+          content: newDoc.content,
+        })
+        .then((created) => {
+          void saveBaseSnapshot({
+            docId: created.id,
+            version: created.version,
+            content: created.content,
+            syncedAt: Date.now(),
+          });
+          set((s) => ({
+            docVersions: { ...s.docVersions, [created.id]: created.version },
+            syncStatus: { ...s.syncStatus, state: 'synced', lastSyncedAt: Date.now() },
+          }));
+        })
+        .catch(() => {
+          void markDocOfflineDirty(newDoc, 'upsert');
+          set((s) => ({
+            syncStatus: { ...s.syncStatus, state: 'offline' },
+          }));
+        });
+
+      return newDoc;
+    },
+
+    createSubpageDocument: (options: {
+      title: string;
+      body?: string;
+      parentTitle?: string;
+      parentId?: string;
+      tags?: string[];
+    }) => {
+      const { documents } = get();
+      const now = Date.now();
+      const cleanConcept = normalizeConceptTitle(options.title) || `Concept ${documents.length + 1}`;
+      const normalizedTitle = `${cleanConcept}.md`;
+      const normalizedTags = normalizeTagsClient(options.tags);
+
+      const initialContent = buildSubpageMarkdown({
+        title: cleanConcept,
+        body: options.body,
+        parentTitle: options.parentTitle,
+        parentId: options.parentId,
+        createdAt: now,
+        tags: normalizedTags,
+      });
+
+      const newDoc: MarkdownDocument = {
+        id: generateDocumentId(),
+        title: normalizedTitle,
+        folder: SUBPAGES_FOLDER,
+        tags: normalizedTags,
+        content: initialContent,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      set({
+        documents: [newDoc, ...documents],
         lastSavedAt: now,
       });
 
@@ -1527,7 +1686,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           });
       }
 
-      const nextActiveId = idSet.has(activeDocId) ? remaining[0].id : activeDocId;
+      const firstRegularRemaining = remaining.find((d) => !isSubpageDocument(d));
+      const nextActiveId = idSet.has(activeDocId)
+        ? (firstRegularRemaining?.id ?? remaining[0].id)
+        : activeDocId;
       persistActiveDocId(nextActiveId);
       set({
         documents: remaining,

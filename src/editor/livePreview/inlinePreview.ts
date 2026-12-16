@@ -888,6 +888,60 @@ function decorateInlineMarkdown(
   }
 
   // -------------------------------------------------------------------------
+  // Pass 5.5: Standard Wiki-Links [[Concept]] & [[Concept|Alias]]
+  // -------------------------------------------------------------------------
+  const wikiLinkRe = /(?<!\\)\[\[([^\]|\n]+?)(?:\|([^\]\n]+?))?\]\]/g;
+  while ((m = wikiLinkRe.exec(slice)) !== null) {
+    if (countPrecedingBackslashes(slice, m.index) % 2 === 1) {
+      wikiLinkRe.lastIndex = m.index + 1;
+      continue;
+    }
+    const start = contentStartOffset + m.index;
+    const end = start + m[0].length;
+    const absStart = abs(start);
+    const absEnd = abs(end);
+    if (collector.isAtomic(absStart, absEnd)) continue;
+
+    const targetRaw = m[1];
+    const aliasRaw = m[2];
+    const targetClean = targetRaw.trim();
+    if (!targetClean) continue;
+
+    const hasAlias = aliasRaw !== undefined && aliasRaw.length > 0;
+    const displayStart = hasAlias
+      ? absStart + 2 + targetRaw.length + 1
+      : absStart + 2;
+    const displayEnd = absEnd - 2;
+    if (displayStart >= displayEnd) continue;
+
+    const active = caretIntersectsRange(state, absStart, absEnd);
+    const targetKey = targetClean.replace(/\.md$/i, '').trim().toLowerCase();
+    const exists = options.existingWikiTargets
+      ? options.existingWikiTargets.has(targetKey)
+      : true;
+
+    const wikiClasses = exists
+      ? 'cm-md-wikilink'
+      : 'cm-md-wikilink cm-md-wikilink-missing';
+
+    collector.addMark(displayStart, displayEnd, wikiClasses, {
+      'data-wiki-target': targetClean,
+      'data-wiki-exists': exists ? 'true' : 'false',
+      'data-wiki-end': String(absEnd),
+    });
+
+    if (active) {
+      collector.addMark(absStart, displayStart, 'cm-md-marker');
+      collector.addMark(displayEnd, absEnd, 'cm-md-marker');
+    } else {
+      collector.addReplace(absStart, displayStart);
+      collector.addReplace(displayEnd, absEnd);
+    }
+
+    collector.markAtomic(absStart, absEnd);
+  }
+
+  // -------------------------------------------------------------------------
   // Pass 6: Inline Links [text](url "title") & Reference Links [text][ref]
   // -------------------------------------------------------------------------
   const inlineLinkRe =
@@ -1890,13 +1944,30 @@ export const inlinePreviewPlugin = ViewPlugin.fromClass(
 );
 
 /**
- * Handles Ctrl/Cmd+Click on `.cm-md-link` tokens to open URLs safely in a new tab.
+ * Handles:
+ * 1. Ctrl/Cmd+Click on `.cm-md-link` tokens to open external URLs safely.
+ * 2. Direct click on `.cm-md-wikilink` pills to open/create the linked Concept Subpage
+ *    in the Right-Side Drawer (Alt/Option+Click places caret inside for raw syntax editing).
  */
+let pendingWikiClick: { x: number; y: number; target: string } | null = null;
+
 export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
   mousedown(event, view) {
+    const targetEl = event.target as HTMLElement | null;
+
+    // Wiki-link pill tracking (allow Alt+Click or drag-selection without intercepting)
+    const wikiEl = targetEl?.closest('.cm-md-wikilink') as HTMLElement | null;
+    if (wikiEl && event.button === 0 && !event.altKey && !event.shiftKey) {
+      const wikiTarget = wikiEl.getAttribute('data-wiki-target');
+      if (wikiTarget) {
+        pendingWikiClick = { x: event.clientX, y: event.clientY, target: wikiTarget };
+      }
+      return false;
+    }
+    pendingWikiClick = null;
+
     if (!(event.metaKey || event.ctrlKey)) return false;
-    const target = event.target as HTMLElement | null;
-    const linkEl = target?.closest('.cm-md-link') as HTMLElement | null;
+    const linkEl = targetEl?.closest('.cm-md-link') as HTMLElement | null;
     if (!linkEl) return false;
 
     const href = linkEl.getAttribute('data-href');
@@ -1911,6 +1982,22 @@ export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
     } else if (/^(https?:|mailto:)/i.test(href)) {
       window.open(href, '_blank', 'noopener,noreferrer');
     }
+    return true;
+  },
+  click(event, view) {
+    const pending = pendingWikiClick;
+    pendingWikiClick = null;
+    if (!pending || event.altKey || event.shiftKey) return false;
+
+    const dist = Math.hypot(event.clientX - pending.x, event.clientY - pending.y);
+    if (dist > 5 || !view.state.selection.main.empty) return false;
+
+    const options = view.state.facet(livePreviewOptionsFacet);
+    if (!options.onOpenWikiLink) return false;
+
+    event.preventDefault();
+    event.stopPropagation();
+    options.onOpenWikiLink(pending.target);
     return true;
   },
 });

@@ -43,7 +43,8 @@ export interface SlashCommandItem {
     | 'toc'
     | 'hr'
     | 'date'
-    | 'image';
+    | 'image'
+    | 'concept';
   exec: SlashCommandExecution;
 }
 
@@ -171,6 +172,31 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ['math', 'latex', 'katex', 'formula', 'gongshi', 'shuxue', '公式', '数学'],
     iconKey: 'math',
     exec: { kind: 'snippet', insert: '$$\n\n$$', cursorOffset: 3 },
+  },
+  {
+    id: 'concept',
+    category: 'block',
+    labelZh: '概念卡引用 [[...]]',
+    labelEn: 'Concept Card Link [[...]]',
+    labelJa: '概念カードリンク [[...]]',
+    descZh: '插入 [[概念名]] 双向关联独立概念详解卡',
+    descEn: 'Link an atomic concept card via [[Concept]]',
+    keywords: [
+      'concept',
+      'subpage',
+      'wiki',
+      'wikilink',
+      'card',
+      'gainian',
+      'ziye',
+      '概念',
+      '概念卡',
+      '子页',
+      '详解',
+      '[[',
+    ],
+    iconKey: 'concept',
+    exec: { kind: 'snippet', insert: '[[]]', cursorOffset: 2 },
   },
   {
     id: 'slide-break',

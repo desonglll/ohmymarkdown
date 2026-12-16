@@ -1,4 +1,8 @@
 import type { MarkdownDocument } from '../types';
+import {
+  isSubpageDocument,
+  isSubpageFolder,
+} from '../editor/subpages/subpageModel';
 
 export const TREE_ROOT_ID = '__root__';
 export const FOLDER_NODE_PREFIX = 'folder:';
@@ -154,14 +158,19 @@ export function buildWorkspaceFileTree(
   options: {
     searchQuery?: string;
     activeTag?: string | null;
+    includeSubpages?: boolean;
   } = {}
 ): WorkspaceFileTree {
   const query = (options.searchQuery ?? '').trim().toLowerCase();
   const activeTagLower = (options.activeTag ?? '').trim().toLowerCase();
+  const includeSubpages = options.includeSubpages ?? false;
   const isFiltering = Boolean(query || activeTagLower);
 
-  // 1. Filter documents
+  // 1. Filter documents (hide atomic concept subpages from main explorer by default)
   const visibleDocs = documents.filter((doc) => {
+    if (!includeSubpages && isSubpageDocument(doc)) {
+      return false;
+    }
     if (activeTagLower) {
       const hasTag = (doc.tags ?? []).some(
         (t) => t.toLowerCase() === activeTagLower
@@ -186,6 +195,7 @@ export function buildWorkspaceFileTree(
 
   if (!isFiltering) {
     for (const raw of explicitFolders) {
+      if (!includeSubpages && isSubpageFolder(raw)) continue;
       for (const ancestor of getAncestorFolderPaths(raw)) {
         folderPathSet.add(ancestor);
       }
@@ -193,6 +203,7 @@ export function buildWorkspaceFileTree(
   } else if (query && !activeTagLower) {
     // Also surface folders whose names match the search query
     for (const raw of explicitFolders) {
+      if (!includeSubpages && isSubpageFolder(raw)) continue;
       const norm = normalizeFolderPath(raw);
       if (norm && norm.toLowerCase().includes(query)) {
         for (const ancestor of getAncestorFolderPaths(norm)) {

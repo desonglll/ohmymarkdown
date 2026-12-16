@@ -21,6 +21,7 @@ import {
   findInlineMathSpans,
 } from '@/editor/livePreview/tableParser';
 import { stripNotesComment } from '@/editor/notes/noteStore';
+import { transformWikiLinksToHtml } from '@/editor/subpages/subpageModel';
 
 export interface RenderMarkdownOptions {
   standalone?: boolean;
@@ -145,6 +146,9 @@ function transformInlineTyporaExtensions(line: string): string {
     /(?<!\[)(?<!\\)\^(?!\s)([^^\s][^^\n]*?)(?<!\s)\^/g,
     '<sup>$1</sup>'
   );
+
+  // [[Concept]] & [[Concept|Alias]] wiki-links -> styled inline pill
+  out = transformWikiLinksToHtml(out);
 
   // :emoji: shortcodes -> Unicode
   out = replaceEmojiShortcodes(out);
@@ -637,6 +641,14 @@ h4 { font-size: 1.05em; }
 p { margin: 0.85em 0; }
 a { color: ${p.accent}; text-decoration: none; }
 a:hover { text-decoration: underline; }
+.md-wikilink {
+  color: ${p.accent};
+  background: rgba(37, 99, 235, 0.09);
+  border-bottom: 1px solid rgba(37, 99, 235, 0.35);
+  border-radius: 3px;
+  padding: 0.04em 0.28em;
+  font-weight: 500;
+}
 hr { border: 0; border-top: 2px solid ${p.border}; margin: 2em 0; }
 blockquote {
   margin: 1em 0;

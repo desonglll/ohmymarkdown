@@ -17,6 +17,7 @@ import {
   searchWorkspaceDocuments,
   type SearchMatchItem,
 } from '@/utils/workspaceSearch';
+import { isSubpageFolder } from '@/editor/subpages/subpageModel';
 
 export interface GlobalSearchModalProps {
   open: boolean;
@@ -359,10 +360,19 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       </span>
                       {res.doc.folder ? (
                         <span
-                          className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--hover-bg)] truncate max-w-[140px]"
-                          style={{ color: 'var(--muted-text-color)' }}
+                          className="text-[10.5px] px-1.5 py-0.5 rounded truncate max-w-[140px]"
+                          style={{
+                            backgroundColor: isSubpageFolder(res.doc.folder)
+                              ? 'color-mix(in srgb, var(--accent-color) 12%, transparent)'
+                              : 'var(--hover-bg)',
+                            color: isSubpageFolder(res.doc.folder)
+                              ? 'var(--accent-color)'
+                              : 'var(--muted-text-color)',
+                          }}
                         >
-                          {res.doc.folder}
+                          {isSubpageFolder(res.doc.folder)
+                            ? pick('概念卡', 'Concept', '概念')
+                            : res.doc.folder}
                         </span>
                       ) : null}
                       {isCurrent ? (

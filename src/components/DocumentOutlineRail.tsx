@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Article,
   Check,
   CheckCircle,
   ListBullets,
@@ -9,6 +10,7 @@ import {
   Trash,
   X,
 } from '@phosphor-icons/react';
+import { normalizeConceptKey } from '../editor/subpages/subpageModel';
 import type { OutlineItem } from '../types';
 import type { DocumentNote } from '../editor/notes/noteStore';
 import { useI18n } from '../i18n';
@@ -85,6 +87,8 @@ export interface DocumentOutlineRailProps {
   railWidth?: number;
   onJumpToHeading: (item: OutlineItem) => void;
   onJumpToUnknown?: (item: UnknownBookmarkItem) => void;
+  onOpenUnknownConcept?: (item: UnknownBookmarkItem) => void;
+  existingWikiTargets?: ReadonlySet<string>;
   onToggleUnknownResolved?: (id: string, resolved: boolean) => void;
   onDeleteUnknown?: (id: string) => void;
   onClose: () => void;
@@ -107,6 +111,8 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   railWidth = 212,
   onJumpToHeading,
   onJumpToUnknown,
+  onOpenUnknownConcept,
+  existingWikiTargets,
   onToggleUnknownResolved,
   onDeleteUnknown,
   onClose,
@@ -208,6 +214,9 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   const renderUnknownRow = (item: UnknownBookmarkItem) => {
     const isActive = item.note.id === activeUnknownId;
     const isResolved = Boolean(item.note.resolved);
+    const hasConceptCard = Boolean(
+      existingWikiTargets?.has(normalizeConceptKey(item.note.quote))
+    );
     return (
       <div
         key={item.note.id}
@@ -262,14 +271,56 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
           </div>
         </button>
 
-        {/* Compact learning review actions: Search / Mark Mastered / Delete */}
+        {/* Compact learning review actions: Concept Card / Search / AI / Mark Mastered / Delete */}
         <div
-          className={`flex items-center justify-end gap-0.5 px-1.5 pb-1 -mt-0.5 transition-opacity ${
+          className={`flex flex-wrap items-center justify-end gap-0.5 px-1.5 pb-1 -mt-0.5 transition-opacity ${
             inlineMode
               ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
               : 'opacity-100'
           }`}
         >
+          {onOpenUnknownConcept ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenUnknownConcept(item);
+                if (!inlineMode) onClose();
+              }}
+              title={
+                hasConceptCard
+                  ? pick(
+                      '打开此概念的专属详解卡',
+                      'Open concept card in side drawer',
+                      'この概念カードを開く'
+                    )
+                  : pick(
+                      '为此概念创建独立 Markdown 详解卡并双向关联',
+                      'Create dedicated Markdown concept card & link',
+                      '概念カードを作成してリンク'
+                    )
+              }
+              aria-label={
+                hasConceptCard
+                  ? pick('查看详解', 'View concept', '解説を見る')
+                  : pick('写详解', 'Write concept', '解説を書く')
+              }
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10.5px] font-medium hover:bg-[var(--bg-color)] cursor-pointer"
+              style={{
+                color: hasConceptCard
+                  ? 'var(--success-color, #059669)'
+                  : 'var(--accent-color)',
+              }}
+            >
+              <Article size={11} weight="duotone" />
+              <span>
+                {hasConceptCard
+                  ? pick('看详解', 'Card', '解説')
+                  : pick('写详解', 'Explain', '解説作成')}
+              </span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={(e) => openWebSearch(e, item.note.quote)}

@@ -10,6 +10,7 @@ import {
 } from '@floating-ui/react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
+  Article,
   CaretDown,
   ChatText,
   Check,
@@ -138,6 +139,7 @@ export interface SelectionBubbleToolbarProps {
   onAction: (action: EditorActionId) => void;
   onAddNote?: (from: number, to: number) => void;
   onAddUnknown?: (from: number, to: number) => void;
+  onCreateSubpage?: (from: number, to: number, text: string) => void;
   onClipboard: (op: 'copy' | 'cut') => void;
   onDismiss: () => void;
 }
@@ -166,6 +168,7 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
   onAction,
   onAddNote,
   onAddUnknown,
+  onCreateSubpage,
   onClipboard,
   onDismiss,
 }) => {
@@ -302,6 +305,13 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
     if (!selection) return;
     setOpenMenu('none');
     onAddUnknown?.(selection.from, selection.to);
+    onDismiss();
+  };
+
+  const handleSubpage = () => {
+    if (!selection) return;
+    setOpenMenu('none');
+    onCreateSubpage?.(selection.from, selection.to, selection.text);
     onDismiss();
   };
 
@@ -552,6 +562,29 @@ export const SelectionBubbleToolbar: React.FC<SelectionBubbleToolbarProps> = ({
                   >
                     <Question size={pillIconSize} weight="duotone" />
                     <span>{pick('不懂', 'Learn', '不明')}</span>
+                  </motion.button>
+                ) : null}
+
+                {onCreateSubpage ? (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.92 }}
+                    onClick={handleSubpage}
+                    title={pick(
+                      '创建 / 抽离为独立概念详解卡（[[概念]] 双向关联）',
+                      'Create / Extract Concept Card ([[Wiki-Link]])',
+                      '概念カードを作成・抽出'
+                    )}
+                    aria-label={pick('概念卡', 'Concept Card', '概念カード')}
+                    className={`${pillBtnClass} rounded-lg flex items-center justify-center gap-1 font-medium shrink-0 transition-colors cursor-pointer hover:brightness-95`}
+                    style={{
+                      backgroundColor:
+                        'color-mix(in srgb, var(--accent-color) 13%, transparent)',
+                      color: 'var(--accent-color)',
+                    }}
+                  >
+                    <Article size={pillIconSize} weight="duotone" />
+                    <span>{pick('概念卡', 'Concept', '概念')}</span>
                   </motion.button>
                 ) : null}
 

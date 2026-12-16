@@ -31,6 +31,7 @@ import type {
   EditorBridge,
   EditorSettings,
   EmacsStatusState,
+  MarkdownDocument,
   OutlineItem,
 } from '../types';
 import {
@@ -90,6 +91,8 @@ import {
   OrderedListMarkerPopover,
   type OrderedListMarkerPopoverState,
 } from './OrderedListMarkerPopover';
+import { WikiLinkPopover } from './WikiLinkPopover';
+import { resolveSubpageByTarget } from '../editor/subpages/subpageModel';
 import {
   createEmacsExtension,
   createTyporaKeymapExtension,
@@ -138,8 +141,8 @@ export interface TyporaEditorProps {
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
   onSwitchBuffer: () => void;
-  onUploadImage: (file: File | Blob, filename?: string) => Promise<string | DirectUploadResult>;
-  onDropMarkdownFiles: (files: Array<{ title: string; content: string }>) => void;
+  onUploadImage?: (file: File | Blob, filename?: string) => Promise<string | DirectUploadResult>;
+  onDropMarkdownFiles?: (files: Array<{ title: string; content: string }>) => void;
   activeNoteId?: string | null;
   notes?: DocumentNote[];
   showMarginNotes?: boolean;
@@ -151,12 +154,19 @@ export interface TyporaEditorProps {
   onToggleOutline?: () => void;
   onJumpToHeading?: (item: OutlineItem) => void;
   onJumpToUnknown?: (item: UnknownBookmarkItem) => void;
+  onOpenUnknownConcept?: (item: UnknownBookmarkItem) => void;
   onToggleUnknownResolved?: (id: string, resolved: boolean) => void;
   onDeleteUnknown?: (id: string) => void;
   isMobile?: boolean;
   isKeyboardOpen?: boolean;
   livePptOpen?: boolean;
   contextMenuOpen?: boolean;
+  isSubpageEditor?: boolean;
+  allDocuments?: MarkdownDocument[];
+  existingWikiTargets?: ReadonlySet<string>;
+  onOpenWikiLink?: (target: string) => void;
+  onOpenWikiLinkFull?: (docId: string) => void;
+  onCreateSubpage?: (from: number, to: number, text: string) => void;
   onAddNote?: (from: number, to: number) => void;
   onAddUnknown?: (from: number, to: number) => void;
   onClickNote?: (noteId: string, kind: NoteKind) => void;
@@ -296,12 +306,19 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onToggleOutline,
       onJumpToHeading,
       onJumpToUnknown,
+      onOpenUnknownConcept,
       onToggleUnknownResolved,
       onDeleteUnknown,
       isMobile = false,
       isKeyboardOpen = false,
       livePptOpen = false,
       contextMenuOpen = false,
+      isSubpageEditor = false,
+      allDocuments = [],
+      existingWikiTargets,
+      onOpenWikiLink,
+      onOpenWikiLinkFull,
+      onCreateSubpage,
       onAddNote,
       onAddUnknown,
       onClickNote,
@@ -345,6 +362,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const [flagHovered, setFlagHovered] = useState(false);
     const [scrollSpyLine, setScrollSpyLine] = useState<number | null>(null);
     const [lightboxImage, setLightboxImage] = useState<LightboxImagePayload | null>(null);
+    const [wikiHover, setWikiHover] = useState<{
+      anchorEl: HTMLElement;
+      target: string;
+    } | null>(null);
+    const wikiHoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const wikiHoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const slashUploadInputRef = useRef<HTMLInputElement>(null);
     const [slashState, setSlashState] = useState<{
       from: number;
@@ -414,6 +437,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       showLineNumbersInCode: settings.showLineNumbersInCode,
       docTitle,
       onRenameTitle,
+      existingWikiTargets,
+      onOpenWikiLink,
     });
     callbacksRef.current = {
       onChange,
@@ -435,6 +460,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       showLineNumbersInCode: settings.showLineNumbersInCode,
       docTitle,
       onRenameTitle,
+      existingWikiTargets,
+      onOpenWikiLink,
     };
 
     const getEditorScrollTop = useCallback(
@@ -761,6 +788,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             window.open(href, '_blank', 'noopener,noreferrer');
           }
         },
+        existingWikiTargets: callbacksRef.current.existingWikiTargets,
+        onOpenWikiLink: (target: string) => {
+          setWikiHover(null);
+          callbacksRef.current.onOpenWikiLink?.(target);
+        },
         onJumpToLine: (line: number) => {
           const view = viewRef.current;
           if (!view) return;
@@ -784,6 +816,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     };
 
     const insertUploadedMedia = async (view: EditorView, file: File) => {
+      if (!callbacksRef.current.onUploadImage) return;
       const isImage = (file.type || '').startsWith('image/');
       const displayName = file.name || (isImage ? 'image' : 'file');
       const placeholder = isImage
@@ -1057,14 +1090,14 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             return true;
           }
 
-          if (mdFiles.length > 0) {
+          if (mdFiles.length > 0 && callbacksRef.current.onDropMarkdownFiles) {
             event.preventDefault();
             void Promise.all(
               mdFiles.map(async (f) => ({
                 title: f.name,
                 content: await f.text(),
               }))
-            ).then((loaded) => callbacksRef.current.onDropMarkdownFiles(loaded));
+            ).then((loaded) => callbacksRef.current.onDropMarkdownFiles?.(loaded));
             return true;
           }
 
@@ -1281,7 +1314,56 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           view.requestMeasure();
         }
       };
+
+      // Hover-intent preview popover for [[Concept]] wiki-link pills (desktop)
+      const clearWikiTimers = () => {
+        if (wikiHoverOpenTimerRef.current !== null) {
+          clearTimeout(wikiHoverOpenTimerRef.current);
+          wikiHoverOpenTimerRef.current = null;
+        }
+        if (wikiHoverCloseTimerRef.current !== null) {
+          clearTimeout(wikiHoverCloseTimerRef.current);
+          wikiHoverCloseTimerRef.current = null;
+        }
+      };
+      const onWikiMouseOver = (event: MouseEvent) => {
+        const el = (event.target as HTMLElement | null)?.closest(
+          '.cm-md-wikilink'
+        ) as HTMLElement | null;
+        if (!el) return;
+        const target = el.getAttribute('data-wiki-target');
+        if (!target) return;
+        if (wikiHoverCloseTimerRef.current !== null) {
+          clearTimeout(wikiHoverCloseTimerRef.current);
+          wikiHoverCloseTimerRef.current = null;
+        }
+        if (wikiHoverOpenTimerRef.current !== null) {
+          clearTimeout(wikiHoverOpenTimerRef.current);
+        }
+        wikiHoverOpenTimerRef.current = setTimeout(() => {
+          wikiHoverOpenTimerRef.current = null;
+          if (!el.isConnected) return;
+          setWikiHover({ anchorEl: el, target });
+        }, 220);
+      };
+      const onWikiMouseOut = (event: MouseEvent) => {
+        const el = (event.target as HTMLElement | null)?.closest('.cm-md-wikilink');
+        if (!el) return;
+        const related = event.relatedTarget as HTMLElement | null;
+        if (related && el.contains(related)) return;
+        if (wikiHoverOpenTimerRef.current !== null) {
+          clearTimeout(wikiHoverOpenTimerRef.current);
+          wikiHoverOpenTimerRef.current = null;
+        }
+        wikiHoverCloseTimerRef.current = setTimeout(() => {
+          wikiHoverCloseTimerRef.current = null;
+          setWikiHover(null);
+        }, 190);
+      };
+
       view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+      view.dom.addEventListener('mouseover', onWikiMouseOver);
+      view.dom.addEventListener('mouseout', onWikiMouseOut);
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
       view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
       window.addEventListener('beforeunload', onBeforeUnload);
@@ -1315,10 +1397,13 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
       return () => {
         cancelAnimationFrame(restoreRaf1);
+        clearWikiTimers();
         if (scrollSpyRaf !== null) cancelAnimationFrame(scrollSpyRaf);
         if (saveCursorTimer !== null) clearTimeout(saveCursorTimer);
         persistCurrentCursorNow(view, currentDocIdRef.current);
         view.scrollDOM.removeEventListener('scroll', onScroll);
+        view.dom.removeEventListener('mouseover', onWikiMouseOver);
+        view.dom.removeEventListener('mouseout', onWikiMouseOut);
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
         view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
         window.removeEventListener('beforeunload', onBeforeUnload);
@@ -1458,7 +1543,13 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           comp.sourceGutter.reconfigure(settings.sourceMode ? lineNumbers() : []),
         ],
       });
-    }, [settings.sourceMode, settings.theme, settings.showLineNumbersInCode, docTitle]);
+    }, [
+      settings.sourceMode,
+      settings.theme,
+      settings.showLineNumbersInCode,
+      docTitle,
+      existingWikiTargets,
+    ]);
 
     useEffect(() => {
       const view = viewRef.current;
@@ -1928,6 +2019,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             inlineMode={canDockInlineOutline}
             onJumpToHeading={onJumpToHeading}
             onJumpToUnknown={onJumpToUnknown}
+            onOpenUnknownConcept={onOpenUnknownConcept}
+            existingWikiTargets={existingWikiTargets}
             onToggleUnknownResolved={onToggleUnknownResolved}
             onDeleteUnknown={onDeleteUnknown}
             onClose={onToggleOutline}
@@ -1962,6 +2055,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           }}
           onAddNote={onAddNote}
           onAddUnknown={onAddUnknown}
+          onCreateSubpage={onCreateSubpage}
           onClipboard={(op) => {
             const view = viewRef.current;
             if (!view) return;
@@ -2023,6 +2117,38 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             e.target.value = '';
           }}
         />
+        {wikiHover && !isMobile ? (
+          <WikiLinkPopover
+            anchorEl={wikiHover.anchorEl}
+            target={wikiHover.target}
+            resolvedDoc={resolveSubpageByTarget(allDocuments, wikiHover.target)}
+            theme={settings.theme}
+            onOpenInDrawer={(target) => {
+              setWikiHover(null);
+              callbacksRef.current.onOpenWikiLink?.(target);
+            }}
+            onOpenFull={
+              onOpenWikiLinkFull
+                ? (targetDocId) => {
+                    setWikiHover(null);
+                    onOpenWikiLinkFull(targetDocId);
+                  }
+                : undefined
+            }
+            onMouseEnter={() => {
+              if (wikiHoverCloseTimerRef.current !== null) {
+                clearTimeout(wikiHoverCloseTimerRef.current);
+                wikiHoverCloseTimerRef.current = null;
+              }
+            }}
+            onMouseLeave={() => {
+              wikiHoverCloseTimerRef.current = setTimeout(() => {
+                wikiHoverCloseTimerRef.current = null;
+                setWikiHover(null);
+              }, 160);
+            }}
+          />
+        ) : null}
         {lightboxImage ? (
           <Suspense fallback={null}>
             <ImageLightbox
@@ -2042,7 +2168,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           </Suspense>
         ) : null}
         {/* Hover Between-Lines Right-Edge PPT Slide-Break Flag Indicator */}
-        {hoverSlideBreak && !settings.sourceMode && !isMobile ? (
+        {hoverSlideBreak && !settings.sourceMode && !isMobile && !isSubpageEditor ? (
           <div
             className="typomark-slide-flag-overlay pointer-events-none absolute z-20 flex items-center"
             style={{

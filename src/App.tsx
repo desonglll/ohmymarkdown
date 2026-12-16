@@ -83,6 +83,29 @@ const VersionHistoryModal = lazy(() =>
     default: m.VersionHistoryModal,
   }))
 );
+const SubpageDrawer = lazy(() =>
+  import('./components/SubpageDrawer').then((m) => ({
+    default: m.SubpageDrawer,
+  }))
+);
+const SubpageExtractModal = lazy(() =>
+  import('./components/SubpageExtractModal').then((m) => ({
+    default: m.SubpageExtractModal,
+  }))
+);
+import type { SubpageExtractConfirmPayload } from './components/SubpageExtractModal';
+import {
+  applySubpageExtractionToMarkdown,
+  buildExistingWikiTargetsSet,
+  getConceptDisplayName,
+  inferSubpageFromSelection,
+  isSubpageFolder,
+  linkOccurrenceInMarkdown,
+  normalizeConceptTitle,
+  resolveSubpageByTarget,
+  type BacklinkItem,
+  type InferredSubpagePlan,
+} from './editor/subpages/subpageModel';
 import { COMMAND_REGISTRY, isMacPlatform, matchTyporaDomShortcut } from './editor/keymaps';
 import { formatFileSize, uploadMediaDirectToOss } from './utils/mediaUpload';
 import {
@@ -129,10 +152,12 @@ export function App() {
     resetWorkspace,
     setActiveDoc,
     updateActiveDocContent,
+    updateDocumentContentById,
     applyProgrammaticContent,
     flushSave,
     flushBeforeUnload,
     createDocument,
+    createSubpageDocument,
     renameDocument,
     moveDocumentToFolder,
     moveDocumentsToFolder,
@@ -209,6 +234,22 @@ export function App() {
     splitMode: SlideSplitMode;
   }>({ slideIndex: 0, splitMode: 'auto' });
   const [livePptOpen, setLivePptOpen] = useState(false);
+  const [subpageStack, setSubpageStack] = useState<string[]>([]);
+  const [subpageDrawerWidth, setSubpageDrawerWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return 480;
+    try {
+      const saved = Number(window.localStorage.getItem('typomark-subpage-width'));
+      if (Number.isFinite(saved) && saved >= 340 && saved <= 780) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 480;
+  });
+  const [extractModalState, setExtractModalState] = useState<{
+    plan: InferredSubpagePlan;
+    from: number;
+    to: number;
+  } | null>(null);
   const [leftRailMode, setLeftRailMode] = useState<LeftRailMode>('outline');
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [externalRenameDocId, setExternalRenameDocId] = useState<string | null>(null);
@@ -368,12 +409,35 @@ export function App() {
   }, [currentUser]);
 
   const allFolders = useMemo(() => {
-    const set = new Set<string>(folders);
+    const set = new Set<string>();
+    for (const f of folders) {
+      if (f && !isSubpageFolder(f)) set.add(f);
+    }
     for (const d of documents) {
-      if (d.folder) set.add(d.folder);
+      if (d.folder && !isSubpageFolder(d.folder)) set.add(d.folder);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [folders, documents]);
+
+  const existingWikiTargets = useMemo(
+    () => buildExistingWikiTargetsSet(documents),
+    [documents]
+  );
+
+  const activeSubpageId = subpageStack[subpageStack.length - 1] ?? null;
+  const activeSubpageDoc = useMemo(
+    () => (activeSubpageId ? documents.find((d) => d.id === activeSubpageId) ?? null : null),
+    [activeSubpageId, documents]
+  );
+
+  // Auto-prune deleted docs from subpageStack
+  useEffect(() => {
+    if (subpageStack.length === 0) return;
+    const validIds = new Set(documents.map((d) => d.id));
+    if (subpageStack.some((id) => !validIds.has(id))) {
+      setSubpageStack((prev) => prev.filter((id) => validIds.has(id)));
+    }
+  }, [documents, subpageStack]);
 
   const allTags = useMemo(() => {
     const map = new Map<string, string>();
@@ -954,6 +1018,155 @@ export function App() {
     editorRef.current?.selectRangeAndScroll(item.from, item.to);
   }, []);
 
+  const openSubpageIdInDrawer = useCallback((docId: string, push = false) => {
+    setLivePptOpen(false);
+    setSubpageStack((prev) => {
+      if (!push || prev.length === 0) return [docId];
+      if (prev[prev.length - 1] === docId) return prev;
+      return [...prev.filter((id) => id !== docId), docId];
+    });
+  }, []);
+
+  const handleOpenWikiLink = useCallback(
+    (target: string, pushToStack = false) => {
+      const cleanTarget = normalizeConceptTitle(target);
+      if (!cleanTarget) return;
+
+      const existing = resolveSubpageByTarget(documents, cleanTarget);
+      if (existing) {
+        if (existing.id === activeDoc?.id) {
+          echoMessage(`当前已在「${getConceptDisplayName(existing.title)}」文档中`);
+          return;
+        }
+        openSubpageIdInDrawer(existing.id, pushToStack);
+        return;
+      }
+
+      const created = createSubpageDocument({
+        title: cleanTarget,
+        parentTitle: activeDoc?.title,
+        parentId: activeDoc?.id,
+      });
+      openSubpageIdInDrawer(created.id, pushToStack);
+      echoMessage(`已创建概念详解卡「${cleanTarget}」`);
+    },
+    [activeDoc?.id, activeDoc?.title, createSubpageDocument, documents, echoMessage, openSubpageIdInDrawer]
+  );
+
+  const handleCreateSubpageFromSelection = useCallback(
+    (from: number, to: number, selectedText: string) => {
+      if (!activeDoc) return;
+      const text = selectedText.trim() || activeDoc.content.slice(from, to).trim();
+      if (!text) return;
+
+      const plan = inferSubpageFromSelection({
+        selectedText: text,
+        fullMarkdown: activeDoc.content,
+        selectionFrom: from,
+        selectionTo: to,
+        unknownTerms: unknownItems.map((u) => u.note.quote),
+      });
+      setExtractModalState({ plan, from, to });
+    },
+    [activeDoc, unknownItems]
+  );
+
+  const handleConfirmSubpageExtract = useCallback(
+    (payload: SubpageExtractConfirmPayload) => {
+      if (!activeDoc || !extractModalState) return;
+      const cleanTitle = normalizeConceptTitle(payload.title);
+      if (!cleanTitle) return;
+
+      let targetDoc = resolveSubpageByTarget(documents, cleanTitle);
+      if (!targetDoc) {
+        targetDoc = createSubpageDocument({
+          title: cleanTitle,
+          body: payload.body,
+          parentTitle: activeDoc.title,
+          parentId: activeDoc.id,
+        });
+      } else if (payload.appendIfExists && payload.body.trim()) {
+        const appended = `${targetDoc.content.trimEnd()}\n\n${payload.body.trim()}\n`;
+        applyProgrammaticContent(targetDoc.id, appended);
+      }
+
+      const extraction = applySubpageExtractionToMarkdown({
+        markdown: activeDoc.content,
+        selectionFrom: extractModalState.from,
+        selectionTo: extractModalState.to,
+        targetTitle: getConceptDisplayName(targetDoc.title),
+        linkAboveTermRange: payload.linkAboveTerm
+          ? extractModalState.plan.aboveTermMatch
+          : null,
+      });
+
+      if (extraction.nextMarkdown !== activeDoc.content) {
+        applyProgrammaticContent(activeDoc.id, extraction.nextMarkdown);
+      }
+
+      setExtractModalState(null);
+      openSubpageIdInDrawer(targetDoc.id, false);
+      echoMessage(`已关联概念详解卡 [[${getConceptDisplayName(targetDoc.title)}]]`);
+    },
+    [
+      activeDoc,
+      applyProgrammaticContent,
+      createSubpageDocument,
+      documents,
+      echoMessage,
+      extractModalState,
+      openSubpageIdInDrawer,
+    ]
+  );
+
+  const handleOpenUnknownConcept = useCallback(
+    (item: UnknownBookmarkItem) => {
+      if (!activeDoc) return;
+      const cleanTitle = normalizeConceptTitle(item.note.quote);
+      if (!cleanTitle) return;
+
+      let targetDoc = resolveSubpageByTarget(documents, cleanTitle);
+      if (!targetDoc) {
+        targetDoc = createSubpageDocument({
+          title: cleanTitle,
+          parentTitle: activeDoc.title,
+          parentId: activeDoc.id,
+        });
+      }
+
+      const linkedTitle = getConceptDisplayName(targetDoc.title);
+      const nextMarkdown = linkOccurrenceInMarkdown(
+        activeDoc.content,
+        item.from,
+        item.to,
+        linkedTitle
+      );
+      if (nextMarkdown !== activeDoc.content) {
+        applyProgrammaticContent(activeDoc.id, nextMarkdown);
+      }
+
+      openSubpageIdInDrawer(targetDoc.id, false);
+      echoMessage(`已打开概念详解卡 [[${linkedTitle}]]`);
+    },
+    [
+      activeDoc,
+      applyProgrammaticContent,
+      createSubpageDocument,
+      documents,
+      echoMessage,
+      openSubpageIdInDrawer,
+    ]
+  );
+
+  const handleResizeSubpageWidth = useCallback((nextWidth: number) => {
+    setSubpageDrawerWidth(nextWidth);
+    try {
+      window.localStorage.setItem('typomark-subpage-width', String(nextWidth));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const handleUpdateNote = useCallback(
     (noteId: string, patch: Partial<Pick<DocumentNote, 'comment' | 'color' | 'resolved'>>) => {
       if (!activeDoc) return;
@@ -1047,6 +1260,13 @@ export function App() {
       setActiveDoc(docId);
     },
     [activeDoc?.id, setActiveDoc]
+  );
+
+  const handleJumpToBacklink = useCallback(
+    (item: BacklinkItem) => {
+      handleGlobalSearchJump(item.docId, item.from, item.to, item.line);
+    },
+    [handleGlobalSearchJump]
   );
 
   // Notify user gently when a new offline Service Worker version is ready
@@ -1274,6 +1494,8 @@ export function App() {
               echoMessage(`Moved ${count} document(s) to ${folder}`);
             }
           }}
+          onOpenSubpage={(docId) => openSubpageIdInDrawer(docId, false)}
+          activeSubpageId={activeSubpageId}
           clearSelectionSeq={clearSelectionSeq}
           onContextMenuTarget={handleOpenContextMenuTarget}
           externalRenameDocId={externalRenameDocId}
@@ -1403,12 +1625,21 @@ export function App() {
                 onToggleOutline={toggleOutline}
                 onJumpToHeading={handleJumpToHeading}
                 onJumpToUnknown={handleJumpToUnknown}
+                onOpenUnknownConcept={handleOpenUnknownConcept}
                 onToggleUnknownResolved={(id, resolved) => handleUpdateNote(id, { resolved })}
                 onDeleteUnknown={handleDeleteNote}
                 isMobile={isMobile}
                 isKeyboardOpen={isKeyboardOpen}
                 livePptOpen={livePptOpen}
                 contextMenuOpen={Boolean(contextMenu)}
+                allDocuments={documents}
+                existingWikiTargets={existingWikiTargets}
+                onOpenWikiLink={(target) => handleOpenWikiLink(target, false)}
+                onOpenWikiLinkFull={(targetDocId) => {
+                  setSubpageStack([]);
+                  setActiveDoc(targetDocId);
+                }}
+                onCreateSubpage={handleCreateSubpageFromSelection}
                 onAddNote={handleAddNote}
                 onAddUnknown={handleAddUnknown}
                 onClickNote={(noteId, kind) => {
@@ -1493,6 +1724,49 @@ export function App() {
             </>
           ) : null}
         </main>
+
+        {/* Right-Side Atomic Concept Card / Subpage Editor Drawer (lazy-loaded on demand) */}
+        {activeSubpageDoc && !presentationMode ? (
+          <AppErrorBoundary
+            level="panel"
+            title="概念详解侧栏出现异常"
+            resetKeys={[activeSubpageDoc.id]}
+          >
+            <Suspense fallback={null}>
+              <SubpageDrawer
+                open={Boolean(activeSubpageDoc)}
+                subpageDoc={activeSubpageDoc}
+                allDocuments={documents}
+                historyStack={subpageStack}
+                settings={settings}
+                width={subpageDrawerWidth}
+                isMobile={isMobile}
+                existingWikiTargets={existingWikiTargets}
+                onResizeWidth={handleResizeSubpageWidth}
+                onChangeContent={updateDocumentContentById}
+                onRenameSubpage={renameDocument}
+                onDeleteSubpage={deleteDocument}
+                onOpenFullView={(targetDocId) => {
+                  setSubpageStack([]);
+                  setActiveDoc(targetDocId);
+                }}
+                onOpenNestedWikiLink={(target) => handleOpenWikiLink(target, true)}
+                onSelectSubpageId={(docId) => openSubpageIdInDrawer(docId, true)}
+                onCreateNewConcept={(title) => handleOpenWikiLink(title, true)}
+                onNavigateBack={() => {
+                  setSubpageStack((prev) =>
+                    prev.length > 1 ? prev.slice(0, -1) : prev
+                  );
+                }}
+                onJumpToBacklink={handleJumpToBacklink}
+                onUploadImage={async (file, filename) =>
+                  uploadMediaDirectToOss(file, filename, uploadImageAsset)
+                }
+                onClose={() => setSubpageStack([])}
+              />
+            </Suspense>
+          </AppErrorBoundary>
+        ) : null}
 
         {/* Right-Side Real-Time Split PPT Preview Sidebar (lazy-loaded only when opened) */}
         {activeDoc && !presentationMode && livePptOpen ? (
@@ -1776,6 +2050,23 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
+      {extractModalState ? (
+        <AppErrorBoundary level="panel" title="概念卡抽离弹窗加载异常">
+          <Suspense fallback={null}>
+            <SubpageExtractModal
+              open={Boolean(extractModalState)}
+              plan={extractModalState.plan}
+              documents={documents}
+              onClose={() => {
+                setExtractModalState(null);
+                editorRef.current?.focusEditor();
+              }}
+              onConfirm={handleConfirmSubpageExtract}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
+
       {/* Global Custom Right-Click Context Menu */}
       <ContextMenu
         menu={contextMenu}
@@ -1789,6 +2080,7 @@ export function App() {
         onAction={(action) => void handleAction(action)}
         onAddNote={handleAddNote}
         onAddUnknown={handleAddUnknown}
+        onCreateSubpage={handleCreateSubpageFromSelection}
         onSetOrderedListStart={(lineNumber, newStart) => {
           editorRef.current?.setOrderedListStart(lineNumber, newStart);
         }}
