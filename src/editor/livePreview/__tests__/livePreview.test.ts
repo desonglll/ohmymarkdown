@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { EditorState, Transaction } from '@codemirror/state';
+import { ensureSyntaxTree } from '@codemirror/language';
 import {
   addTableColumn,
   addTableRow,
@@ -728,5 +729,42 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     expect(html).toContain('Annotated paragraph text.');
     expect(html.includes('typomark:notes')).toBe(false);
     expect(html.includes('secret note')).toBe(false);
+  });
+
+  test('LatexMathExtension prevents underscores/asterisks inside $...$ from leaking italic Emphasis across prose', () => {
+    const doc = [
+      "1. 现在每个邻居节点都有了 128 维的行为档案 ($h'_u$)。你把邻居的档案（128 维）和你们俩之间这条边的原始特征（13 维）拼在一起（变成 141 维），再做一次线性变换和邻居均值聚合，得到周围一圈的综合情报 ($h_{\\mathcal{N}(v)}$)。",
+      "2. 最关键的一步（无参数残差连接）：你把第一棒算出来的自己 ($h'_v$) 和第二棒收上来的邻居综合情报 ($h_{\\mathcal{N}(v)}$)，直接相加 (th.add)，输出 ($h_v^K$)。",
+      '普通 *斜体* 依然正常，价格 $5 和 $10 不会被当成公式。',
+    ].join('\n');
+
+    const state = EditorState.create({
+      doc,
+      extensions: [createMarkdownLanguageSupport()],
+    });
+    const tree = ensureSyntaxTree(state, doc.length, 2000);
+    expect(tree !== null).toBe(true);
+
+    const emphasisSpans: string[] = [];
+    const mathSpans: string[] = [];
+    tree!.iterate({
+      enter(node) {
+        if (node.name === 'Emphasis') {
+          emphasisSpans.push(doc.slice(node.from, node.to));
+        } else if (node.name === 'InlineMath') {
+          mathSpans.push(doc.slice(node.from, node.to));
+        }
+      },
+    });
+
+    // Only the real `*斜体*` is emphasized — ZERO false italics between `$h'_u$` and `$h_{\mathcal{N}(v)}$`!
+    expect(emphasisSpans).toEqual(['*斜体*']);
+    expect(mathSpans).toEqual([
+      "$h'_u$",
+      '$h_{\\mathcal{N}(v)}$',
+      "$h'_v$",
+      '$h_{\\mathcal{N}(v)}$',
+      '$h_v^K$',
+    ]);
   });
 });
