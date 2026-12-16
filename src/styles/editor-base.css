@@ -2012,11 +2012,15 @@
 }
 .typomark-review-prose h1,
 .typomark-review-prose h2,
-.typomark-review-prose h3 {
+.typomark-review-prose h3,
+.typomark-review-prose h4,
+.typomark-review-prose h5,
+.typomark-review-prose h6 {
   color: var(--heading-color);
   font-weight: 700;
   margin-top: 1em;
   margin-bottom: 0.45em;
+  scroll-margin-top: 72px;
 }
 .typomark-review-prose p,
 .typomark-review-prose ul,

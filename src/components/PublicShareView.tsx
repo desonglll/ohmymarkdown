@@ -184,10 +184,12 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
 
   return (
     <div
-      className="min-h-screen flex flex-col"
+      className="h-full w-full overflow-y-auto overflow-x-hidden flex flex-col"
       style={{
         backgroundColor: 'var(--bg-color)',
         color: 'var(--text-color)',
+        WebkitOverflowScrolling: 'touch',
+        overscrollBehaviorY: 'contain',
       }}
     >
       {/* Top Reader Navigation Bar */}
