@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowCounterClockwise,
   ArrowLeft,
   ArrowSquareOut,
   Article,
+  Brain,
   CaretDown,
   CaretRight,
   LinkSimple,
@@ -20,6 +22,12 @@ import {
   isSubpageDocument,
   type BacklinkItem,
 } from '../editor/subpages/subpageModel';
+import {
+  computeProficiencySummary,
+  formatSrsInterval,
+  getProficiencyVisualMeta,
+  readConceptSrsState,
+} from '../editor/srs';
 import { useI18n } from '../i18n';
 import type { DirectUploadResult } from '../utils/mediaUpload';
 import {
@@ -49,6 +57,9 @@ export interface SubpageDrawerProps {
   onCreateNewConcept: (title: string) => void;
   onNavigateBack: () => void;
   onJumpToBacklink: (item: BacklinkItem) => void;
+  onReviewConcept?: (docId: string) => void;
+  onResetConceptSrs?: (docId: string) => void;
+  srsUpdateSeq?: number;
   onUploadImage?: (file: File | Blob, filename?: string) => Promise<string | DirectUploadResult>;
   onClose: () => void;
 }
@@ -74,6 +85,9 @@ export const SubpageDrawer: React.FC<SubpageDrawerProps> = ({
   onCreateNewConcept,
   onNavigateBack,
   onJumpToBacklink,
+  onReviewConcept,
+  onResetConceptSrs,
+  srsUpdateSeq = 0,
   onUploadImage,
   onClose,
 }) => {
@@ -130,6 +144,14 @@ export const SubpageDrawer: React.FC<SubpageDrawerProps> = ({
     if (!subpageDoc) return { parentTitle: null, parentId: null };
     return getSubpageParentMeta(subpageDoc);
   }, [subpageDoc]);
+
+  const srsInfo = useMemo(() => {
+    if (!subpageDoc) return null;
+    const state = readConceptSrsState(subpageDoc.content);
+    const summary = computeProficiencySummary(state);
+    const visual = getProficiencyVisualMeta(summary.level, locale);
+    return { state, summary, visual };
+  }, [subpageDoc, locale]);
 
   // Subpage editor uses calm, compact settings (never duplicates focus/typewriter/outline chrome)
   const subpageEditorSettings = useMemo<EditorSettings>(
@@ -430,6 +452,90 @@ export const SubpageDrawer: React.FC<SubpageDrawerProps> = ({
         </code>
       </div>
 
+      {/* FSRS Memory & Proficiency Status Strip */}
+      {srsInfo ? (
+        <div
+          className="shrink-0 px-3.5 py-1.5 border-b flex items-center justify-between gap-2 text-[11px]"
+          style={{
+            borderColor: 'var(--subtle-border-color)',
+            backgroundColor: 'var(--side-bar-bg-color)',
+            color: 'var(--muted-text-color)',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
+              style={{
+                backgroundColor: srsInfo.visual.bg,
+                color: srsInfo.visual.color,
+                border: `1px solid ${srsInfo.visual.border}`,
+              }}
+            >
+              <Brain size={11} weight="duotone" />
+              <span>{srsInfo.visual.label}</span>
+              {srsInfo.state.reps > 0 ? (
+                <span className="tabular-nums">{srsInfo.summary.proficiencyScore}%</span>
+              ) : null}
+            </span>
+
+            {srsInfo.state.reps > 0 ? (
+              <span className="text-[10.5px] tabular-nums truncate">
+                {pick(
+                  `保留率 ${Math.round(srsInfo.summary.retrievability * 100)}% · 稳定度 ${srsInfo.state.stability.toFixed(1)}天 · 难度 ${srsInfo.state.difficulty.toFixed(1)} · ${srsInfo.state.reps}次`,
+                  `R ${Math.round(srsInfo.summary.retrievability * 100)}% · S ${srsInfo.state.stability.toFixed(1)}d · D ${srsInfo.state.difficulty.toFixed(1)} · ${srsInfo.state.reps} reps`,
+                  `保持率 ${Math.round(srsInfo.summary.retrievability * 100)}% · 安定性 ${srsInfo.state.stability.toFixed(1)}日 · 難易度 ${srsInfo.state.difficulty.toFixed(1)}`
+                )}
+                {srsInfo.summary.isDue
+                  ? pick(' · 已到期', ' · Due now', ' · 復習期限')
+                  : srsInfo.summary.daysUntilDue > 0
+                    ? pick(
+                        ` · ${formatSrsInterval(srsInfo.summary.daysUntilDue, locale)}后复习`,
+                        ` · Due in ${formatSrsInterval(srsInfo.summary.daysUntilDue, locale)}`,
+                        ` · ${formatSrsInterval(srsInfo.summary.daysUntilDue, locale)}後に復習`
+                      )
+                    : ''}
+              </span>
+            ) : (
+              <span className="text-[10.5px] opacity-80 truncate">
+                {pick(
+                  'FSRS-5 记忆引擎已就绪 · 尚未复习',
+                  'FSRS-5 ready · Not yet reviewed',
+                  'FSRS-5 待機中 · 未復習'
+                )}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {onResetConceptSrs && srsInfo.state.reps > 0 ? (
+              <button
+                type="button"
+                onClick={() => onResetConceptSrs(subpageDoc.id)}
+                className="p-1 rounded hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                style={{ color: 'var(--muted-text-color)' }}
+                title={pick('重置该概念卡记忆进度', 'Reset SRS memory progress', '記憶進捗をリセット')}
+              >
+                <ArrowCounterClockwise size={12} weight="bold" />
+              </button>
+            ) : null}
+            {onReviewConcept ? (
+              <button
+                type="button"
+                onClick={() => onReviewConcept(subpageDoc.id)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--accent-color) 12%, transparent)',
+                  color: 'var(--accent-color)',
+                }}
+              >
+                <Brain size={12} weight="duotone" />
+                <span>{pick('评估记忆', 'Review', '復習')}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       {/* Embedded Full-Featured Live Preview Markdown Editor */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden subpage-drawer-editor">
         <TyporaEditor
@@ -444,7 +550,7 @@ export const SubpageDrawer: React.FC<SubpageDrawerProps> = ({
             );
           }}
           content={subpageDoc.content}
-          remoteUpdateSeq={0}
+          remoteUpdateSeq={srsUpdateSeq}
           settings={subpageEditorSettings}
           outline={[]}
           unknownItems={[]}

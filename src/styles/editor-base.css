@@ -1986,3 +1986,78 @@
 .subpage-drawer-editor .typora-editor-host .cm-editor .cm-content {
   padding: 20px 26px 32vh !important;
 }
+
+/* FSRS Active Recall Modal rendered explanation prose */
+.typomark-review-prose > *:first-child {
+  margin-top: 0;
+}
+.typomark-review-prose > *:last-child {
+  margin-bottom: 0;
+}
+.typomark-review-prose h1,
+.typomark-review-prose h2,
+.typomark-review-prose h3 {
+  color: var(--heading-color);
+  font-weight: 700;
+  margin-top: 1em;
+  margin-bottom: 0.45em;
+}
+.typomark-review-prose p,
+.typomark-review-prose ul,
+.typomark-review-prose ol,
+.typomark-review-prose pre,
+.typomark-review-prose blockquote {
+  margin-bottom: 0.7em;
+}
+.typomark-review-prose ul,
+.typomark-review-prose ol {
+  padding-left: 1.4em;
+}
+.typomark-review-prose ul {
+  list-style: disc;
+}
+.typomark-review-prose ol {
+  list-style: decimal;
+}
+.typomark-review-prose code {
+  font-family: var(--font-mono);
+  background: var(--code-bg);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  font-size: 0.88em;
+}
+.typomark-review-prose pre {
+  background: var(--code-bg);
+  padding: 12px 14px;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.typomark-review-prose pre code {
+  background: transparent;
+  padding: 0;
+}
+.typomark-review-prose blockquote {
+  border-left: 3px solid var(--accent-color);
+  padding-left: 12px;
+  color: var(--muted-text-color);
+}
+.typomark-review-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75em 0;
+  font-size: 0.92em;
+}
+.typomark-review-prose th,
+.typomark-review-prose td {
+  border: 1px solid var(--border-color);
+  padding: 6px 10px;
+  text-align: left;
+}
+.typomark-review-prose th {
+  background: var(--side-bar-bg-color);
+  font-weight: 600;
+}
+.typomark-review-prose .katex-display {
+  margin: 0.8em 0;
+  overflow-x: auto;
+}

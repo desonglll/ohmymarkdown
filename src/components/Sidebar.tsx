@@ -12,6 +12,7 @@ import { useTree } from '@headless-tree/react';
 import {
   ArrowsInSimple,
   Article,
+  Brain,
   CaretDown,
   CaretRight,
   Check,
@@ -38,6 +39,12 @@ import {
   getConceptDisplayName,
   isSubpageDocument,
 } from '../editor/subpages/subpageModel';
+import {
+  computeProficiencySummary,
+  formatSrsInterval,
+  getProficiencyVisualMeta,
+  readConceptSrsState,
+} from '../editor/srs';
 import type { ContextMenuTarget } from './ContextMenu';
 import { useI18n } from '../i18n';
 import {
@@ -92,6 +99,7 @@ export interface SidebarProps {
   onMoveDocsToFolder?: (docIds: string[], folder: string) => void;
   onOpenSubpage?: (docId: string) => void;
   onCreateSubpage?: (title: string) => void;
+  onStartConceptReview?: (focusDocId?: string) => void;
   activeSubpageId?: string | null;
   clearSelectionSeq?: number;
   onContextMenuTarget?: (
@@ -140,6 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onMoveDocsToFolder,
   onOpenSubpage,
   onCreateSubpage,
+  onStartConceptReview,
   activeSubpageId = null,
   clearSelectionSeq,
   onContextMenuTarget,
@@ -167,7 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [favoritesExpanded, setFavoritesExpanded] = useState(true);
   const [sidebarSpace, setSidebarSpace] = useState<'files' | 'concepts'>('files');
   const [conceptQuery, setConceptQuery] = useState('');
-  const [conceptFilter, setConceptFilter] = useState<'all' | 'linked' | 'orphan'>('all');
+  const [conceptFilter, setConceptFilter] = useState<'all' | 'due' | 'linked' | 'orphan'>('all');
   const [creatingConcept, setCreatingConcept] = useState(false);
   const [newConceptDraft, setNewConceptDraft] = useState('');
   const [renamingConceptId, setRenamingConceptId] = useState<string | null>(null);
@@ -203,8 +212,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     [documents]
   );
 
-  // Collect all atomic concept cards with backlink counts & preview snippets for the dedicated Concept Vault tab
+  // Collect all atomic concept cards with backlink counts, FSRS proficiency & preview snippets
   const conceptCardsWithMeta = useMemo(() => {
+    const now = Date.now();
     const allSubs = documents
       .filter((doc) => isSubpageDocument(doc))
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -216,12 +226,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 90);
+      const srsState = readConceptSrsState(doc.content);
+      const srsSummary = computeProficiencySummary(srsState, now);
+      const needsReview =
+        !srsState.suspended &&
+        (srsState.state === 'new' ||
+          srsState.state === 'learning' ||
+          srsState.state === 'relearning' ||
+          srsSummary.isDue);
       return {
         doc,
         displayName: getConceptDisplayName(doc.title),
         refCount: backlinks.length,
         referrerDocCount: uniqueReferrerDocs,
         snippet,
+        srsState,
+        srsSummary,
+        needsReview,
       };
     });
   }, [documents]);
@@ -229,6 +250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const filteredConceptCards = useMemo(() => {
     const q = conceptQuery.trim().toLowerCase();
     return conceptCardsWithMeta.filter((item) => {
+      if (conceptFilter === 'due' && !item.needsReview) return false;
       if (conceptFilter === 'linked' && item.refCount === 0) return false;
       if (conceptFilter === 'orphan' && item.refCount > 0) return false;
       if (!q) return true;
@@ -239,6 +261,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   }, [conceptCardsWithMeta, conceptFilter, conceptQuery]);
 
+  const dueConceptCount = useMemo(
+    () => conceptCardsWithMeta.filter((c) => c.needsReview).length,
+    [conceptCardsWithMeta]
+  );
   const linkedConceptCount = useMemo(
     () => conceptCardsWithMeta.filter((c) => c.refCount > 0).length,
     [conceptCardsWithMeta]
@@ -869,6 +895,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="text-[10px] opacity-70 tabular-nums font-mono">
               {conceptCardsWithMeta.length}
             </span>
+            {dueConceptCount > 0 ? (
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: '#f59e0b' }}
+                title={pick(
+                  `${dueConceptCount} 张概念卡待复习`,
+                  `${dueConceptCount} concept(s) due for review`,
+                  `${dueConceptCount} 件の復習待ち`
+                )}
+              />
+            ) : null}
           </button>
         </div>
       </div>
@@ -983,11 +1020,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </form>
             ) : null}
 
-            {/* Filter Pills: All / Linked / Orphan */}
-            <div className="flex items-center gap-1 text-[11px]">
+            {/* FSRS Daily Review CTA Strip */}
+            {onStartConceptReview && conceptCardsWithMeta.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onStartConceptReview();
+                  if (isMobile) onClose?.();
+                }}
+                className="w-full h-[30px] px-2.5 rounded-md border flex items-center justify-between gap-2 text-[11.5px] font-medium transition-colors cursor-pointer hover:opacity-95"
+                style={{
+                  backgroundColor:
+                    dueConceptCount > 0
+                      ? 'color-mix(in srgb, var(--accent-color) 11%, transparent)'
+                      : 'var(--bg-color)',
+                  borderColor:
+                    dueConceptCount > 0
+                      ? 'color-mix(in srgb, var(--accent-color) 35%, transparent)'
+                      : 'var(--border-color)',
+                  color:
+                    dueConceptCount > 0
+                      ? 'var(--accent-color)'
+                      : 'var(--text-color)',
+                }}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                  <Brain size={14} weight="duotone" className="shrink-0" />
+                  <span className="truncate">
+                    {dueConceptCount > 0
+                      ? pick('开始今日记忆复习', 'Start Daily Review', '今日の復習を開始')
+                      : pick('自由练习记忆卡片', 'Practice Concepts', '概念カードを復習')}
+                  </span>
+                </span>
+                <span
+                  className="px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums shrink-0"
+                  style={{
+                    backgroundColor:
+                      dueConceptCount > 0
+                        ? 'var(--accent-color)'
+                        : 'var(--hover-bg)',
+                    color:
+                      dueConceptCount > 0 ? '#ffffff' : 'var(--muted-text-color)',
+                  }}
+                >
+                  {dueConceptCount > 0
+                    ? pick(`${dueConceptCount} 待复习`, `${dueConceptCount} due`, `${dueConceptCount} 件`)
+                    : pick('已清空', 'Done', '完了')}
+                </span>
+              </button>
+            ) : null}
+
+            {/* Filter Pills: All / Due / Linked / Orphan */}
+            <div className="flex items-center gap-1 text-[11px] flex-wrap">
               {(
                 [
                   { id: 'all', label: pick('全部', 'All', 'すべて'), count: conceptCardsWithMeta.length },
+                  { id: 'due', label: pick('待复习', 'Due', '復習待ち'), count: dueConceptCount },
                   { id: 'linked', label: pick('已引用', 'Linked', '引用あり'), count: linkedConceptCount },
                   { id: 'orphan', label: pick('未引用', 'Orphan', '未引用'), count: orphanConceptCount },
                 ] as const
@@ -1035,11 +1123,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </p>
               </div>
             ) : (
-              filteredConceptCards.map(({ doc, displayName, refCount, referrerDocCount, snippet }) => {
+              filteredConceptCards.map(({ doc, displayName, refCount, referrerDocCount, snippet, srsState, srsSummary }) => {
                 const isOpen = doc.id === activeSubpageId || doc.id === activeDocId;
                 const isRenamingThis = renamingConceptId === doc.id;
                 const isPinned = pinnedSet.has(doc.id);
                 const isFav = favoriteSet.has(doc.id);
+                const profVisual = getProficiencyVisualMeta(srsSummary.level, locale);
 
                 return (
                   <div
@@ -1139,6 +1228,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           onClick={(e) => e.stopPropagation()}
                           onMouseDown={(e) => e.stopPropagation()}
                         >
+                          {onStartConceptReview ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onStartConceptReview(doc.id);
+                                if (isMobile) onClose?.();
+                              }}
+                              className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--panel-bg-color)] cursor-pointer"
+                              style={{ color: 'var(--accent-color)' }}
+                              title={pick('立即记忆复习此概念卡', 'Review this concept card', 'この概念カードを復習')}
+                            >
+                              <Brain size={11} weight="duotone" />
+                            </button>
+                          ) : null}
                           {onTogglePinDoc ? (
                             <button
                               type="button"
@@ -1201,6 +1304,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {snippet}
                       </p>
                     ) : null}
+
+                    {/* FSRS Proficiency & Retention Bar */}
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                        <span
+                          className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full font-medium"
+                          style={{
+                            backgroundColor: profVisual.bg,
+                            color: profVisual.color,
+                          }}
+                        >
+                          <span>{profVisual.label}</span>
+                          {srsState.reps > 0 ? (
+                            <span className="tabular-nums">{srsSummary.proficiencyScore}%</span>
+                          ) : null}
+                        </span>
+                        <span
+                          className="tabular-nums truncate opacity-75"
+                          style={{ color: 'var(--muted-text-color)' }}
+                        >
+                          {srsState.reps > 0
+                            ? srsSummary.isDue
+                              ? pick(
+                                  `保留率 ${Math.round(srsSummary.retrievability * 100)}%`,
+                                  `R ${Math.round(srsSummary.retrievability * 100)}%`,
+                                  `保持 ${Math.round(srsSummary.retrievability * 100)}%`
+                                )
+                              : pick(
+                                  `稳定 ${srsState.stability.toFixed(0)}天 · ${formatSrsInterval(srsSummary.daysUntilDue, locale)}后`,
+                                  `S ${srsState.stability.toFixed(0)}d · in ${formatSrsInterval(srsSummary.daysUntilDue, locale)}`,
+                                  `安定 ${srsState.stability.toFixed(0)}日`
+                                )
+                            : pick('未复习', 'Unstudied', '未学習')}
+                        </span>
+                      </div>
+                      <div
+                        className="h-[3px] w-full rounded-full overflow-hidden"
+                        style={{ backgroundColor: 'var(--hover-bg)' }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${srsState.reps > 0 ? Math.max(8, srsSummary.proficiencyScore) : 0}%`,
+                            backgroundColor: profVisual.color,
+                          }}
+                        />
+                      </div>
+                    </div>
 
                     {/* Backlink Graph Metadata Row */}
                     <div className="mt-1.5 flex items-center justify-between gap-1 text-[10.5px]">

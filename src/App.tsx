@@ -15,6 +15,10 @@ import {
 } from './components/ContextMenu';
 import { FrontmatterPanel } from './components/FrontmatterPanel';
 import { DocumentTabBar } from './components/DocumentTabBar';
+import {
+  DailyConceptPushBanner,
+  type DailyPushCardItem,
+} from './components/DailyConceptPushBanner';
 import { MenuBar } from './components/MenuBar';
 import { MobileToolbar } from './components/MobileToolbar';
 import { Sidebar } from './components/Sidebar';
@@ -94,10 +98,17 @@ const SubpageExtractModal = lazy(() =>
     default: m.SubpageExtractModal,
   }))
 );
+const ConceptReviewModal = lazy(() =>
+  import('./components/ConceptReviewModal').then((m) => ({
+    default: m.ConceptReviewModal,
+  }))
+);
 import type { SubpageExtractConfirmPayload } from './components/SubpageExtractModal';
 import {
   applySubpageExtractionToMarkdown,
   buildExistingWikiTargetsSet,
+  computeBacklinks,
+  extractSubpagePreviewMarkdown,
   getConceptDisplayName,
   getSubpageParentMeta,
   inferSubpageFromSelection,
@@ -109,6 +120,18 @@ import {
   type BacklinkItem,
   type InferredSubpagePlan,
 } from './editor/subpages/subpageModel';
+import {
+  applyConceptReviewToMarkdown,
+  computeProficiencySummary,
+  formatSrsInterval,
+  loadDailyPushState,
+  rankConceptStudyQueue,
+  readConceptSrsState,
+  resetConceptSrsInMarkdown,
+  saveDailyPushState,
+  type DailyConceptPushState,
+  type SrsRating,
+} from './editor/srs';
 import { canNavigateBack, canNavigateForward } from './store/tabModel';
 import { COMMAND_REGISTRY, isMacPlatform, matchTyporaDomShortcut } from './editor/keymaps';
 import { formatFileSize, uploadMediaDirectToOss } from './utils/mediaUpload';
@@ -268,6 +291,12 @@ export function App() {
     from: number;
     to: number;
   } | null>(null);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [reviewFocusDocId, setReviewFocusDocId] = useState<string | null>(null);
+  const [srsUpdateSeq, setSrsUpdateSeq] = useState(0);
+  const [dailyPushState, setDailyPushState] = useState<DailyConceptPushState>(() =>
+    loadDailyPushState()
+  );
   const [leftRailMode, setLeftRailMode] = useState<LeftRailMode>('outline');
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [externalRenameDocId, setExternalRenameDocId] = useState<string | null>(null);
@@ -1145,6 +1174,154 @@ export function App() {
     [closeTab, documents, navHistory, openSubpageIdInDrawer, openTabIds, setActiveDoc]
   );
 
+  // ============================================================================
+  // Concept Vault Anki FSRS-5 Spaced Repetition & Daily Push Engine
+  // ============================================================================
+  const dailyPushInfo = useMemo<{
+    card: DailyPushCardItem | null;
+    totalQueueCount: number;
+  }>(() => {
+    const now = Date.now();
+    const conceptDocs = documents.filter((d) => isSubpageDocument(d));
+    if (conceptDocs.length === 0) {
+      return { card: null, totalQueueCount: 0 };
+    }
+
+    const candidates = conceptDocs.map((doc) => {
+      const state = readConceptSrsState(doc.content);
+      const summary = computeProficiencySummary(state, now);
+      const backlinks = computeBacklinks(documents, doc);
+      const parentMeta = getSubpageParentMeta(doc);
+      const snippet = extractSubpagePreviewMarkdown(doc.content, 2)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120);
+      return {
+        docId: doc.id,
+        displayName: getConceptDisplayName(doc.title),
+        snippet,
+        parentTitle: parentMeta.parentTitle,
+        backlinkCount: backlinks.length,
+        updatedAt: doc.updatedAt,
+        state,
+        summary,
+      };
+    });
+
+    const ranked = rankConceptStudyQueue(candidates, { includeUpcoming: false });
+    if (ranked.length === 0) {
+      return { card: null, totalQueueCount: 0 };
+    }
+
+    const skippedSet = new Set(dailyPushState.skippedIds);
+    const chosen = ranked.find((c) => !skippedSet.has(c.docId)) ?? ranked[0];
+    return {
+      card: {
+        docId: chosen.docId,
+        displayName: chosen.displayName,
+        snippet: chosen.snippet,
+        backlinkCount: chosen.backlinkCount,
+        parentTitle: chosen.parentTitle,
+        srsState: chosen.state,
+        srsSummary: chosen.summary,
+      },
+      totalQueueCount: ranked.length,
+    };
+  }, [documents, dailyPushState.skippedIds]);
+
+  const handleOpenConceptReview = useCallback((focusDocId?: string) => {
+    setReviewFocusDocId(focusDocId ?? null);
+    setReviewModalOpen(true);
+  }, []);
+
+  const handleGradeConcept = useCallback(
+    (docId: string, rating: SrsRating) => {
+      const target = documents.find((d) => d.id === docId);
+      if (!target) return;
+
+      const { outcome, nextMarkdown } = applyConceptReviewToMarkdown(
+        target.content,
+        rating,
+        Date.now(),
+        {
+          title: target.title,
+          createdAt: target.createdAt,
+          updatedAt: target.updatedAt,
+          tags: target.tags,
+        }
+      );
+
+      applyProgrammaticContent(docId, nextMarkdown);
+      setSrsUpdateSeq((n) => n + 1);
+
+      setDailyPushState((prev) => {
+        const reviewedIds = prev.reviewedIds.includes(docId)
+          ? prev.reviewedIds
+          : [...prev.reviewedIds, docId];
+        const next: DailyConceptPushState = {
+          ...prev,
+          reviewedIds,
+          skippedIds: prev.skippedIds.filter((id) => id !== docId),
+        };
+        saveDailyPushState(next);
+        return next;
+      });
+
+      const intervalLabel = formatSrsInterval(outcome.intervalDays, 'zh-CN');
+      echoMessage(
+        `已记录「${getConceptDisplayName(target.title)}」记忆状态 · 下次复习：${intervalLabel}后`
+      );
+    },
+    [applyProgrammaticContent, documents, echoMessage]
+  );
+
+  const handleResetConceptSrs = useCallback(
+    (docId: string) => {
+      const target = documents.find((d) => d.id === docId);
+      if (!target) return;
+
+      const nextMarkdown = resetConceptSrsInMarkdown(target.content, {
+        title: target.title,
+        createdAt: target.createdAt,
+        updatedAt: target.updatedAt,
+        tags: target.tags,
+      });
+
+      applyProgrammaticContent(docId, nextMarkdown);
+      setSrsUpdateSeq((n) => n + 1);
+      echoMessage(`已重置「${getConceptDisplayName(target.title)}」记忆进度`);
+    },
+    [applyProgrammaticContent, documents, echoMessage]
+  );
+
+  const handleDismissDailyPushToday = useCallback(() => {
+    setDailyPushState((prev) => {
+      const next: DailyConceptPushState = { ...prev, dismissed: true };
+      saveDailyPushState(next);
+      return next;
+    });
+  }, []);
+
+  const handleSkipDailyPushCard = useCallback((docId: string) => {
+    setDailyPushState((prev) => {
+      const nextSkipped = prev.skippedIds.includes(docId)
+        ? prev.skippedIds
+        : [...prev.skippedIds, docId];
+      // If all due cards have been skipped, cycle cleanly from the beginning
+      const resetIfExhausted =
+        dailyPushInfo.totalQueueCount > 0 &&
+        nextSkipped.length >= dailyPushInfo.totalQueueCount
+          ? []
+          : nextSkipped;
+      const next: DailyConceptPushState = {
+        ...prev,
+        skippedIds: resetIfExhausted,
+      };
+      saveDailyPushState(next);
+      return next;
+    });
+  }, [dailyPushInfo.totalQueueCount]);
+
   const handleOpenWikiLink = useCallback(
     (target: string, pushToStack = false) => {
       const cleanTarget = normalizeConceptTitle(target);
@@ -1624,6 +1801,7 @@ export function App() {
           }}
           onOpenSubpage={(docId) => openSubpageIdInDrawer(docId, false)}
           onCreateSubpage={(title) => handleOpenWikiLink(title, false)}
+          onStartConceptReview={handleOpenConceptReview}
           activeSubpageId={activeSubpageId}
           clearSelectionSeq={clearSelectionSeq}
           onContextMenuTarget={handleOpenContextMenuTarget}
@@ -1766,6 +1944,21 @@ export function App() {
                   onChangeFrontmatter={handleChangeFrontmatter}
                   onRenameTitle={(nextTitle) => renameDocument(activeDoc.id, nextTitle)}
                   onChangeTags={(tags) => setDocumentTags(activeDoc.id, tags)}
+                />
+              ) : null}
+              {!settings.focusMode &&
+              !isKeyboardOpen &&
+              !dailyPushState.dismissed &&
+              dailyPushInfo.card ? (
+                <DailyConceptPushBanner
+                  card={dailyPushInfo.card}
+                  totalQueueCount={dailyPushInfo.totalQueueCount}
+                  reviewedTodayCount={dailyPushState.reviewedIds.length}
+                  canSwitchAnother={dailyPushInfo.totalQueueCount > 1}
+                  onStartReview={(docId) => handleOpenConceptReview(docId)}
+                  onOpenCard={(docId) => openSubpageIdInDrawer(docId, false)}
+                  onSkipToNext={handleSkipDailyPushCard}
+                  onDismissToday={handleDismissDailyPushToday}
                 />
               ) : null}
               <AppErrorBoundary
@@ -1933,6 +2126,9 @@ export function App() {
                   );
                 }}
                 onJumpToBacklink={handleJumpToBacklink}
+                onReviewConcept={(docId) => handleOpenConceptReview(docId)}
+                onResetConceptSrs={handleResetConceptSrs}
+                srsUpdateSeq={srsUpdateSeq}
                 onUploadImage={async (file, filename) =>
                   uploadMediaDirectToOss(file, filename, uploadImageAsset)
                 }
@@ -2236,6 +2432,27 @@ export function App() {
                 editorRef.current?.focusEditor();
               }}
               onConfirm={handleConfirmSubpageExtract}
+            />
+          </Suspense>
+        </AppErrorBoundary>
+      ) : null}
+
+      {/* Anki FSRS-5 Active Recall Review Modal for Concept Vault (lazy-loaded on demand) */}
+      {reviewModalOpen ? (
+        <AppErrorBoundary level="panel" title="概念复习窗口出现异常" resetKeys={[reviewModalOpen]}>
+          <Suspense fallback={null}>
+            <ConceptReviewModal
+              open={reviewModalOpen}
+              documents={documents}
+              initialFocusDocId={reviewFocusDocId}
+              reviewedTodayCount={dailyPushState.reviewedIds.length}
+              onGradeConcept={handleGradeConcept}
+              onResetConceptSrs={handleResetConceptSrs}
+              onOpenConceptEditor={(docId) => openSubpageIdInDrawer(docId, false)}
+              onClose={() => {
+                setReviewModalOpen(false);
+                setReviewFocusDocId(null);
+              }}
             />
           </Suspense>
         </AppErrorBoundary>

@@ -40,6 +40,7 @@ import {
   getConceptDisplayName,
   isSubpageDocument,
 } from '../editor/subpages/subpageModel';
+import { isInternalFrontmatterKey } from '../editor/srs';
 import { useI18n } from '../i18n';
 import type { MarkdownDocument } from '../types';
 import { InspirationalQuote } from './InspirationalQuote';
@@ -395,7 +396,9 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
     return raw.slice(0, 10);
   }, [frontmatter.date, frontmatter.updated]);
 
-  const customEntries = Object.entries(customDrafts);
+  const customEntries = Object.entries(customDrafts).filter(
+    ([key]) => !isInternalFrontmatterKey(key)
+  );
 
   return (
     <div
