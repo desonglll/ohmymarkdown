@@ -25,6 +25,7 @@ import {
   parseExcalidrawFile,
   whiteboardApi,
 } from './whiteboardApi';
+import { bumpWhiteboardThumbnailVersion } from './whiteboardEmbed';
 import type {
   WhiteboardCanvasHandle,
   WhiteboardDetail,
@@ -36,7 +37,10 @@ import type {
 export interface WhiteboardStudioProps {
   isDark: boolean;
   hasActiveMarkdownDoc: boolean;
+  initialBoardId?: string | null;
+  returnDocTitle?: string | null;
   onExitToMarkdown: () => void;
+  onInsertWhiteboardEmbed?: (board: { id: string; title: string }) => void;
   onInsertPngIntoMarkdown?: (blob: Blob, boardTitle: string) => Promise<void>;
 }
 
@@ -69,7 +73,10 @@ function formatRelativeTime(ts: number, locale: 'zh-CN' | 'en' | 'ja'): string {
 export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
   isDark,
   hasActiveMarkdownDoc,
+  initialBoardId = null,
+  returnDocTitle = null,
   onExitToMarkdown,
+  onInsertWhiteboardEmbed,
   onInsertPngIntoMarkdown,
 }) => {
   const { locale } = useI18n();
@@ -86,9 +93,10 @@ export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const [activeBoard, setActiveBoard] = useState<WhiteboardDetail | null>(null);
-  const [loadingBoard, setLoadingBoard] = useState(false);
+  const [loadingBoard, setLoadingBoard] = useState(Boolean(initialBoardId));
   const [saveStatus, setSaveStatus] = useState<WhiteboardSaveStatus>('saved');
   const [insertingPng, setInsertingPng] = useState(false);
+  const [returningToDoc, setReturningToDoc] = useState(false);
 
   // Title editing (in canvas header or gallery card)
   const [editingHeaderTitle, setEditingHeaderTitle] = useState(false);
@@ -174,6 +182,7 @@ export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
               }
             : prev
         );
+        bumpWhiteboardThumbnailVersion(saved.id, saved.version, saved.title);
         setSaveStatus(pendingSceneRef.current ? 'dirty' : 'saved');
       } catch (err) {
         // Restore pending payload so next retry can persist it
@@ -253,6 +262,49 @@ export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
     },
     [flushPendingSave, pick]
   );
+
+  // Auto-open specific board directly when launched from an inline Markdown whiteboard card
+  const openedInitialRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialBoardId) {
+      openedInitialRef.current = null;
+      return;
+    }
+    if (openedInitialRef.current === initialBoardId) return;
+    openedInitialRef.current = initialBoardId;
+    void handleOpenBoard(initialBoardId);
+  }, [initialBoardId, handleOpenBoard]);
+
+  const handleReturnToMarkdown = useCallback(async () => {
+    if (returningToDoc) return;
+    setReturningToDoc(true);
+    try {
+      const cur = activeBoardRef.current;
+      if (cur && pendingSceneRef.current) {
+        await flushPendingSave({ withThumbnail: true });
+      }
+      if (cur) {
+        bumpWhiteboardThumbnailVersion(cur.id, undefined, cur.title);
+      }
+    } finally {
+      setReturningToDoc(false);
+      onExitToMarkdown();
+    }
+  }, [flushPendingSave, onExitToMarkdown, returningToDoc]);
+
+  const handleEmbedInMarkdown = useCallback(async () => {
+    if (!activeBoard || !onInsertWhiteboardEmbed || returningToDoc) return;
+    setReturningToDoc(true);
+    try {
+      if (pendingSceneRef.current) {
+        await flushPendingSave({ withThumbnail: true });
+      }
+      bumpWhiteboardThumbnailVersion(activeBoard.id, undefined, activeBoard.title);
+      onInsertWhiteboardEmbed({ id: activeBoard.id, title: activeBoard.title });
+    } finally {
+      setReturningToDoc(false);
+    }
+  }, [activeBoard, flushPendingSave, onInsertWhiteboardEmbed, returningToDoc]);
 
   const handleBackToGallery = useCallback(async () => {
     if (pendingSceneRef.current) {
@@ -365,6 +417,7 @@ export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
         setActiveBoard((prev) =>
           prev && prev.id === id ? { ...prev, title: updated.title, version: updated.version } : prev
         );
+        bumpWhiteboardThumbnailVersion(updated.id, updated.version, updated.title);
       } catch (err) {
         toast.error(
           err instanceof Error
@@ -488,10 +541,26 @@ export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
     return boards.filter((b) => b.title.toLowerCase().includes(q));
   }, [boards, searchQuery]);
 
+  // Direct-launch loading state (when opening an embedded whiteboard from Markdown)
+  if (loadingBoard && initialBoardId && !activeBoard) {
+    return (
+      <div
+        className="flex-1 min-h-0 flex items-center justify-center gap-2.5 text-[13px]"
+        style={{ backgroundColor: 'var(--ui-bg)', color: 'var(--ui-ink-muted)' }}
+      >
+        <CircleNotch size={16} weight="bold" className="animate-spin" />
+        <span>{pick('正在打开白板…', 'Opening whiteboard…', 'ホワイトボードを開いています…')}</span>
+      </div>
+    );
+  }
+
   // =========================================================================
   // VIEW A: Full-Bleed Excalidraw Canvas View
   // =========================================================================
   if (activeBoard) {
+    const isEditingEmbeddedFromDoc = Boolean(
+      returnDocTitle && initialBoardId && activeBoard.id === initialBoardId
+    );
     return (
       <div
         className="flex-1 min-h-0 flex flex-col overflow-hidden"
@@ -505,15 +574,38 @@ export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
             borderColor: 'var(--ui-border-subtle)',
           }}
         >
-          {/* Left: Back to Gallery + Editable Title */}
+          {/* Left: Return to Note (if entered from doc) + Gallery + Editable Title */}
           <div className="flex items-center gap-2 min-w-0">
+            {returnDocTitle ? (
+              <button
+                type="button"
+                disabled={returningToDoc}
+                onClick={() => void handleReturnToMarkdown()}
+                className="om-cta-pill h-[28px] px-3 text-[12px] shrink-0 max-w-[220px]"
+                title={pick(
+                  `保存并返回笔记「${returnDocTitle}」`,
+                  `Save and return to "${returnDocTitle}"`,
+                  `保存して「${returnDocTitle}」へ戻る`
+                )}
+              >
+                {returningToDoc ? (
+                  <CircleNotch size={13} weight="bold" className="animate-spin shrink-0" />
+                ) : (
+                  <ArrowLeft size={13} weight="bold" className="shrink-0" />
+                )}
+                <span className="truncate">
+                  {pick(`返回「${returnDocTitle}」`, `Back to ${returnDocTitle}`, `${returnDocTitle} へ戻る`)}
+                </span>
+              </button>
+            ) : null}
+
             <button
               type="button"
               onClick={() => void handleBackToGallery()}
               className="om-secondary-pill h-[28px] px-3 text-[12px] shrink-0"
               title={pick('返回白板列表', 'Back to Whiteboards', '一覧へ戻る')}
             >
-              <ArrowLeft size={13} weight="bold" />
+              {!returnDocTitle ? <ArrowLeft size={13} weight="bold" /> : null}
               <span className="hidden sm:inline">{pick('白板列表', 'Boards', '一覧')}</span>
             </button>
 
@@ -633,19 +725,61 @@ export const WhiteboardStudio: React.FC<WhiteboardStudioProps> = ({
                 type="button"
                 disabled={insertingPng}
                 onClick={() => void handleInsertIntoMarkdown()}
-                className="om-cta-pill h-[28px] px-3 text-[11.5px]"
+                className="om-secondary-pill h-[28px] px-2.5 text-[11.5px]"
                 title={pick(
-                  '导出为 PNG 并直接插入当前打开的 Markdown 文档',
-                  'Render PNG snapshot and insert into active Markdown note',
-                  '現在の Markdown ノートに画像として挿入'
+                  '导出高清 PNG 静态图片并插入当前光标位置',
+                  'Render PNG snapshot and insert at cursor',
+                  'PNG 画像としてカーソル位置に挿入'
                 )}
               >
                 {insertingPng ? (
                   <CircleNotch size={13} weight="bold" className="animate-spin" />
                 ) : (
+                  <FileImage size={13} weight="regular" />
+                )}
+                <span className="hidden sm:inline">
+                  {pick('插入 PNG', 'Insert PNG', 'PNG 挿入')}
+                </span>
+              </button>
+            ) : null}
+
+            {isEditingEmbeddedFromDoc ? (
+              <button
+                type="button"
+                disabled={returningToDoc}
+                onClick={() => void handleReturnToMarkdown()}
+                className="om-cta-pill h-[28px] px-3 text-[11.5px]"
+                title={pick(
+                  '保存画板并返回当前 Markdown 文档',
+                  'Save whiteboard and return to Markdown note',
+                  '保存してノートに戻る'
+                )}
+              >
+                {returningToDoc ? (
+                  <CircleNotch size={13} weight="bold" className="animate-spin" />
+                ) : (
                   <Check size={13} weight="bold" />
                 )}
-                <span>{pick('插入当前笔记', 'Insert to Note', 'ノートに挿入')}</span>
+                <span>{pick('完成并返回', 'Done', '完了')}</span>
+              </button>
+            ) : hasActiveMarkdownDoc && onInsertWhiteboardEmbed ? (
+              <button
+                type="button"
+                disabled={returningToDoc}
+                onClick={() => void handleEmbedInMarkdown()}
+                className="om-cta-pill h-[28px] px-3 text-[11.5px]"
+                title={pick(
+                  '在当前光标位置嵌入可点击编辑的白板卡片',
+                  'Embed interactive whiteboard card at cursor',
+                  'カーソル位置にインタラクティブ白板を埋め込む'
+                )}
+              >
+                {returningToDoc ? (
+                  <CircleNotch size={13} weight="bold" className="animate-spin" />
+                ) : (
+                  <Shapes size={13} weight="bold" />
+                )}
+                <span>{pick('嵌入当前光标', 'Embed at Cursor', 'カーソルに埋め込む')}</span>
               </button>
             ) : null}
           </div>

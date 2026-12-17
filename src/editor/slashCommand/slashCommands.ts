@@ -13,7 +13,8 @@ export type SlashCommandExecution =
   | { kind: 'action'; action: EditorActionId }
   | { kind: 'snippet'; insert: string; cursorOffset?: number }
   | { kind: 'date' }
-  | { kind: 'uploadImage' };
+  | { kind: 'uploadImage' }
+  | { kind: 'createWhiteboard' };
 
 export interface SlashCommandItem {
   id: string;
@@ -44,6 +45,7 @@ export interface SlashCommandItem {
     | 'hr'
     | 'date'
     | 'image'
+    | 'whiteboard'
     | 'concept';
   exec: SlashCommandExecution;
 }
@@ -144,6 +146,33 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ['code', 'fence', 'daima', 'dm', '代码', '代码块'],
     iconKey: 'code',
     exec: { kind: 'snippet', insert: '```ts\n\n```', cursorOffset: 6 },
+  },
+  {
+    id: 'whiteboard',
+    category: 'media',
+    labelZh: 'Excalidraw 白板',
+    labelEn: 'Excalidraw Whiteboard',
+    labelJa: 'Excalidraw ホワイトボード',
+    descZh: '插入可点击绘制的手绘白板卡片（云端独立存储）',
+    descEn: 'Embed an interactive Excalidraw whiteboard card',
+    keywords: [
+      'whiteboard',
+      'excalidraw',
+      'board',
+      'draw',
+      'canvas',
+      'sketch',
+      'diagram',
+      'baiban',
+      'huaban',
+      '白板',
+      '画板',
+      '手绘',
+      '草图',
+      '架构图',
+    ],
+    iconKey: 'whiteboard',
+    exec: { kind: 'createWhiteboard' },
   },
   {
     id: 'mermaid',

@@ -27,6 +27,15 @@ import {
   parseMarkdownTables,
   type ParsedTable,
 } from './tableParser';
+import {
+  buildWhiteboardMarkdown,
+  clampWhiteboardHeight,
+  getWhiteboardThumbnailUrl,
+  getWhiteboardThumbnailVersion,
+  parseWhiteboardUri,
+  WHITEBOARD_UPDATED_EVENT,
+  type WhiteboardUpdatedDetail,
+} from '../../features/whiteboard/whiteboardEmbed';
 
 // ---------------------------------------------------------------------------
 // Constants & Patterns
@@ -552,6 +561,436 @@ class InlineImageWidget extends WidgetType {
   }
 }
 
+const whiteboardWidgetCleanups = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * Interactive, draggable, vertically resizable Excalidraw whiteboard card rendered
+ * inline inside Live Preview for `![Title](whiteboard:<id>)` or `![Title](whiteboard:<id>?h=320)`.
+ */
+class InlineWhiteboardWidget extends WidgetType {
+  private readonly thumbVersion: number;
+
+  constructor(
+    private readonly alt: string,
+    private readonly boardId: string,
+    private readonly height: number,
+    private readonly from: number
+  ) {
+    super();
+    this.thumbVersion = getWhiteboardThumbnailVersion(boardId);
+  }
+
+  eq(other: InlineWhiteboardWidget): boolean {
+    return (
+      other.alt === this.alt &&
+      other.boardId === this.boardId &&
+      other.height === this.height &&
+      other.thumbVersion === this.thumbVersion
+    );
+  }
+
+  private resolveCurrentLine(view: EditorView, dom: HTMLElement) {
+    try {
+      const pos = view.posAtDOM(dom);
+      return view.state.doc.lineAt(Math.max(0, Math.min(pos, view.state.doc.length)));
+    } catch {
+      const safePos = Math.max(0, Math.min(this.from, view.state.doc.length));
+      return view.state.doc.lineAt(safePos);
+    }
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const displayTitle = this.alt.trim() || 'Excalidraw 白板';
+
+    const wrap = document.createElement('span');
+    wrap.className = 'cm-md-whiteboard-widget';
+    wrap.setAttribute('data-whiteboard-id', this.boardId);
+
+    const card = document.createElement('div');
+    card.className = 'cm-md-whiteboard-card';
+    wrap.appendChild(card);
+
+    // -----------------------------------------------------------------------
+    // Floating Editorial Header (Drag Handle + Title + Edit Source + Enter)
+    // -----------------------------------------------------------------------
+    const header = document.createElement('div');
+    header.className = 'cm-md-whiteboard-header';
+
+    const leftGroup = document.createElement('div');
+    leftGroup.className = 'cm-md-whiteboard-header-left';
+
+    const dragHandle = document.createElement('button');
+    dragHandle.type = 'button';
+    dragHandle.className = 'cm-md-whiteboard-drag-handle';
+    dragHandle.title = '按住上下拖动，调整白板在文档中的位置';
+    dragHandle.setAttribute('aria-label', 'Drag to reorder whiteboard');
+    dragHandle.innerHTML =
+      '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+      '<circle cx="5.5" cy="3.5" r="1.25"/><circle cx="10.5" cy="3.5" r="1.25"/>' +
+      '<circle cx="5.5" cy="8" r="1.25"/><circle cx="10.5" cy="8" r="1.25"/>' +
+      '<circle cx="5.5" cy="12.5" r="1.25"/><circle cx="10.5" cy="12.5" r="1.25"/>' +
+      '</svg>';
+
+    const iconBadge = document.createElement('span');
+    iconBadge.className = 'cm-md-whiteboard-icon';
+    iconBadge.innerHTML =
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<polygon points="12 3 21 19 3 19 12 3"/>' +
+      '</svg>';
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'cm-md-whiteboard-title';
+    titleEl.textContent = displayTitle;
+
+    const tagEl = document.createElement('span');
+    tagEl.className = 'cm-md-whiteboard-badge';
+    tagEl.textContent = 'Excalidraw';
+
+    leftGroup.appendChild(dragHandle);
+    leftGroup.appendChild(iconBadge);
+    leftGroup.appendChild(titleEl);
+    leftGroup.appendChild(tagEl);
+
+    const rightGroup = document.createElement('div');
+    rightGroup.className = 'cm-md-whiteboard-header-right';
+
+    const sourceBtn = document.createElement('button');
+    sourceBtn.type = 'button';
+    sourceBtn.className = 'cm-md-whiteboard-btn cm-md-whiteboard-btn-subtle';
+    sourceBtn.textContent = '源码';
+    sourceBtn.title = '定位到 Markdown 源码行';
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'cm-md-whiteboard-btn cm-md-whiteboard-btn-primary';
+    openBtn.innerHTML =
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' +
+      '</svg><span>进入画板</span>';
+
+    rightGroup.appendChild(sourceBtn);
+    rightGroup.appendChild(openBtn);
+    header.appendChild(leftGroup);
+    header.appendChild(rightGroup);
+    card.appendChild(header);
+
+    // -----------------------------------------------------------------------
+    // Interactive Dot-Grid Stage (SVG Thumbnail OR Blank State Placeholder)
+    // -----------------------------------------------------------------------
+    const stage = document.createElement('div');
+    stage.className = 'cm-md-whiteboard-stage';
+    stage.style.height = `${this.height}px`;
+
+    const img = document.createElement('img');
+    img.className = 'cm-md-whiteboard-thumb';
+    img.alt = displayTitle;
+    img.draggable = false;
+    img.decoding = 'async';
+    img.style.display = 'none';
+
+    const emptyState = document.createElement('div');
+    emptyState.className = 'cm-md-whiteboard-empty';
+    emptyState.innerHTML =
+      '<div class="cm-md-whiteboard-empty-mark">' +
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="3" y="3" width="8" height="8" rx="2"/><circle cx="17.5" cy="7.5" r="4"/><polygon points="7 14 12 21 2 21 7 14"/><path d="M14 15h7v6h-7z"/>' +
+      '</svg></div>' +
+      '<div class="cm-md-whiteboard-empty-title">空白白板 · 点击进入画板开始绘制</div>' +
+      '<div class="cm-md-whiteboard-empty-sub">独立存储于 OSS 白板空间 · 退出后自动回到当前笔记</div>';
+
+    const hoverCta = document.createElement('div');
+    hoverCta.className = 'cm-md-whiteboard-stage-hint';
+    hoverCta.textContent = '点击进入 Excalidraw 编辑';
+
+    const sizeBadge = document.createElement('span');
+    sizeBadge.className = 'cm-md-whiteboard-size-badge';
+    sizeBadge.textContent = `${this.height} px`;
+
+    stage.appendChild(img);
+    stage.appendChild(emptyState);
+    stage.appendChild(hoverCta);
+    stage.appendChild(sizeBadge);
+    card.appendChild(stage);
+
+    const loadThumbnail = (version?: number) => {
+      img.src = getWhiteboardThumbnailUrl(this.boardId, version);
+    };
+
+    img.onload = () => {
+      if (img.naturalWidth > 0) {
+        img.style.display = 'block';
+        emptyState.style.display = 'none';
+        card.classList.add('has-preview');
+      }
+    };
+    img.onerror = () => {
+      img.style.display = 'none';
+      emptyState.style.display = 'flex';
+      card.classList.remove('has-preview');
+    };
+    loadThumbnail(this.thumbVersion);
+
+    // Subscribe to live thumbnail refresh events when returning from WhiteboardStudio
+    const onBoardUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<WhiteboardUpdatedDetail>).detail;
+      if (!detail || detail.boardId !== this.boardId) return;
+      if (detail.title && detail.title.trim()) {
+        titleEl.textContent = detail.title.trim();
+      }
+      loadThumbnail(detail.version);
+    };
+    window.addEventListener(WHITEBOARD_UPDATED_EVENT, onBoardUpdated);
+
+    // -----------------------------------------------------------------------
+    // Bottom Vertical Drag-Resize Bar
+    // -----------------------------------------------------------------------
+    const resizeBar = document.createElement('div');
+    resizeBar.className = 'cm-md-whiteboard-resize';
+    resizeBar.title = '上下拖动调整画板高度';
+    const resizePill = document.createElement('span');
+    resizePill.className = 'cm-md-whiteboard-resize-pill';
+    resizeBar.appendChild(resizePill);
+    card.appendChild(resizeBar);
+
+    let interacting = false;
+
+    const triggerOpenBoard = () => {
+      view.dom.dispatchEvent(
+        new CustomEvent('typomark:whiteboard-open', {
+          bubbles: true,
+          detail: {
+            boardId: this.boardId,
+            title: this.alt.trim() || undefined,
+          },
+        })
+      );
+    };
+
+    // Prevent CM6 from collapsing widget into raw markdown on ordinary clicks
+    wrap.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      if ((e.target as HTMLElement | null)?.closest('button, .cm-md-whiteboard-resize')) {
+        e.preventDefault();
+      }
+    });
+
+    sourceBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const line = this.resolveCurrentLine(view, wrap);
+      view.dispatch({
+        selection: { anchor: line.from },
+        scrollIntoView: true,
+      });
+      view.focus();
+    });
+
+    openBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      triggerOpenBoard();
+    });
+
+    stage.addEventListener('click', (e) => {
+      if (interacting) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      triggerOpenBoard();
+    });
+
+    // Vertical resize interaction
+    resizeBar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      interacting = true;
+      const startY = e.clientY;
+      const startHeight = stage.getBoundingClientRect().height || this.height;
+      let latestHeight = clampWhiteboardHeight(startHeight);
+      card.classList.add('is-resizing');
+      sizeBadge.textContent = `${latestHeight} px`;
+
+      const onMove = (moveEvent: PointerEvent) => {
+        const delta = moveEvent.clientY - startY;
+        latestHeight = clampWhiteboardHeight(startHeight + delta);
+        stage.style.height = `${latestHeight}px`;
+        sizeBadge.textContent = `${latestHeight} px`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        card.classList.remove('is-resizing');
+        window.setTimeout(() => {
+          interacting = false;
+        }, 40);
+
+        if (latestHeight === this.height) return;
+        const line = this.resolveCurrentLine(view, wrap);
+        const match = /!\[([^\]]*)\]\(\s*<?([^>\s)]+)>?(?:\s+["']([^"']*)["'])?\s*\)/.exec(
+          line.text
+        );
+        if (!match) return;
+        const parsed = parseWhiteboardUri(match[2]);
+        if (!parsed || parsed.boardId !== this.boardId) return;
+        const replacement = buildWhiteboardMarkdown(
+          match[1] || this.alt,
+          this.boardId,
+          latestHeight
+        );
+        const matchFrom = line.from + match.index;
+        const matchTo = matchFrom + match[0].length;
+        view.dispatch({
+          changes: { from: matchFrom, to: matchTo, insert: replacement },
+        });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+
+    // Pointer-based Drag-to-Reorder inside Markdown document
+    dragHandle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      interacting = true;
+
+      const origLine = this.resolveCurrentLine(view, wrap);
+      const origLineNum = origLine.number;
+      const origLineText = origLine.text;
+
+      card.classList.add('is-dragging');
+
+      const ghost = document.createElement('div');
+      ghost.className = 'cm-md-whiteboard-drag-ghost';
+      ghost.textContent = `↕ 移动白板「${displayTitle}」`;
+      ghost.style.left = `${e.clientX + 14}px`;
+      ghost.style.top = `${e.clientY - 16}px`;
+      document.body.appendChild(ghost);
+
+      const dropLine = document.createElement('div');
+      dropLine.className = 'cm-md-whiteboard-drop-line';
+      dropLine.style.display = 'none';
+      document.body.appendChild(dropLine);
+
+      let targetLineNum: number | null = null;
+      let insertAfter = false;
+
+      const computeTarget = (clientY: number) => {
+        const scrollRect = view.scrollDOM.getBoundingClientRect();
+        if (clientY < scrollRect.top + 44) {
+          view.scrollDOM.scrollTop = Math.max(0, view.scrollDOM.scrollTop - 18);
+        } else if (clientY > scrollRect.bottom - 44) {
+          view.scrollDOM.scrollTop += 18;
+        }
+
+        const contentRect = view.contentDOM.getBoundingClientRect();
+        const probeX = Math.min(contentRect.left + 24, contentRect.right - 8);
+        const clampedY = Math.max(scrollRect.top + 4, Math.min(clientY, scrollRect.bottom - 4));
+        const pos = view.posAtCoords({ x: probeX, y: clampedY });
+
+        const doc = view.state.doc;
+        const line =
+          pos !== null
+            ? doc.lineAt(pos)
+            : clientY <= scrollRect.top + 44
+              ? doc.line(1)
+              : doc.line(doc.lines);
+
+        const coords = view.coordsAtPos(line.from);
+        const block = view.lineBlockAt(line.from);
+        const lineTop = coords ? coords.top : contentRect.top + block.top;
+        const lineMid = lineTop + Math.max(12, block.height / 2);
+        const after = clientY > lineMid;
+
+        targetLineNum = line.number;
+        insertAfter = after;
+
+        const indicatorY = after ? lineTop + block.height : lineTop;
+        dropLine.style.display = 'block';
+        dropLine.style.left = `${contentRect.left + 12}px`;
+        dropLine.style.width = `${Math.max(120, contentRect.width - 24)}px`;
+        dropLine.style.top = `${Math.round(indicatorY)}px`;
+      };
+
+      const onMove = (moveEvent: PointerEvent) => {
+        ghost.style.left = `${moveEvent.clientX + 14}px`;
+        ghost.style.top = `${moveEvent.clientY - 16}px`;
+        computeTarget(moveEvent.clientY);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        card.classList.remove('is-dragging');
+        ghost.remove();
+        dropLine.remove();
+        window.setTimeout(() => {
+          interacting = false;
+        }, 40);
+
+        if (targetLineNum === null) return;
+        const doc = view.state.doc;
+        if (origLineNum < 1 || origLineNum > doc.lines) return;
+
+        let destIdx = insertAfter ? targetLineNum : targetLineNum - 1;
+        const origIdx = origLineNum - 1;
+        if (destIdx === origIdx || destIdx === origIdx + 1) {
+          return;
+        }
+
+        const lines = doc.toString().split('\n');
+        const [moved] = lines.splice(origIdx, 1);
+        if (destIdx > origIdx) destIdx -= 1;
+        const clampedDest = Math.max(0, Math.min(destIdx, lines.length));
+        lines.splice(clampedDest, 0, moved ?? origLineText);
+
+        const nextText = lines.join('\n');
+        if (nextText === doc.toString()) return;
+
+        const afterLineNum = Math.min(clampedDest + 2, lines.length);
+        let nextCursorOffset = 0;
+        for (let i = 0; i < afterLineNum - 1; i++) {
+          nextCursorOffset += lines[i].length + 1;
+        }
+
+        view.dispatch({
+          changes: { from: 0, to: doc.length, insert: nextText },
+          selection: { anchor: Math.min(nextCursorOffset, nextText.length) },
+          scrollIntoView: true,
+        });
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+
+    whiteboardWidgetCleanups.set(wrap, () => {
+      window.removeEventListener(WHITEBOARD_UPDATED_EVENT, onBoardUpdated);
+    });
+
+    return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    const cleanup = whiteboardWidgetCleanups.get(dom);
+    if (cleanup) {
+      cleanup();
+      whiteboardWidgetCleanups.delete(dom);
+    }
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
 class FootnoteRefWidget extends WidgetType {
   constructor(
     private readonly id: string,
@@ -856,6 +1295,23 @@ function decorateInlineMarkdown(
     const title = m[3];
     const isStandalone = trimmedSlice === m[0].trim();
     const active = caretIntersectsRange(state, absStart, absEnd);
+
+    const parsedWb = parseWhiteboardUri(src);
+    if (parsedWb) {
+      const wbWidget = new InlineWhiteboardWidget(
+        alt,
+        parsedWb.boardId,
+        parsedWb.height,
+        absStart
+      );
+      if (active) {
+        collector.addMark(absStart, absEnd, 'cm-md-marker');
+        collector.addWidget(absEnd, wbWidget, 1);
+      } else {
+        collector.addReplace(absStart, absEnd, wbWidget);
+      }
+      continue;
+    }
 
     if (active) {
       collector.addMark(absStart, absEnd, 'cm-md-marker');

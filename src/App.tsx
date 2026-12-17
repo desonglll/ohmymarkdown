@@ -99,6 +99,11 @@ const WhiteboardStudio = lazy(() =>
     default: m.WhiteboardStudio,
   }))
 );
+import { whiteboardApi } from './features/whiteboard/whiteboardApi';
+import {
+  buildWhiteboardMarkdown,
+  spliceBlockAtCursor,
+} from './features/whiteboard/whiteboardEmbed';
 const SubpageExtractModal = lazy(() =>
   import('./components/SubpageExtractModal').then((m) => ({
     default: m.SubpageExtractModal,
@@ -293,6 +298,13 @@ export function App() {
   const [mobileNotesOpen, setMobileNotesOpen] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
   const [whiteboardMode, setWhiteboardMode] = useState(false);
+  const [whiteboardInitialId, setWhiteboardInitialId] = useState<string | null>(null);
+  const [whiteboardReturnDocTitle, setWhiteboardReturnDocTitle] = useState<string | null>(null);
+  const savedMarkdownCursorRef = useRef<{
+    docId: string;
+    from: number;
+    to: number;
+  } | null>(null);
   const [presentationLaunch, setPresentationLaunch] = useState<{
     slideIndex: number;
     splitMode: SlideSplitMode;
@@ -1744,11 +1756,25 @@ export function App() {
         onShareDoc={!whiteboardMode && activeDoc ? () => setShareDocId(activeDoc.id) : undefined}
         onSelectViewMode={(mode) => {
           if (mode === 'whiteboard') {
+            if (activeDoc && !whiteboardMode) {
+              const sel = editorRef.current?.getSelectionRange();
+              if (sel) {
+                savedMarkdownCursorRef.current = {
+                  docId: activeDoc.id,
+                  from: sel.from,
+                  to: sel.to,
+                };
+              }
+            }
+            setWhiteboardInitialId(null);
+            setWhiteboardReturnDocTitle(null);
             setPresentationMode(false);
             setWhiteboardMode(true);
             return;
           }
           setWhiteboardMode(false);
+          setWhiteboardInitialId(null);
+          setWhiteboardReturnDocTitle(null);
           if (mode === 'ppt') {
             setPresentationMode(true);
           } else if (mode === 'source') {
@@ -1821,26 +1847,94 @@ export function App() {
               <WhiteboardStudio
                 isDark={settings.theme === 'night'}
                 hasActiveMarkdownDoc={Boolean(activeDoc)}
-                onExitToMarkdown={() => setWhiteboardMode(false)}
+                initialBoardId={whiteboardInitialId}
+                returnDocTitle={whiteboardReturnDocTitle}
+                onExitToMarkdown={() => {
+                  setWhiteboardMode(false);
+                  setWhiteboardInitialId(null);
+                  setWhiteboardReturnDocTitle(null);
+                }}
+                onInsertWhiteboardEmbed={
+                  activeDoc
+                    ? ({ id, title }) => {
+                        const saved = savedMarkdownCursorRef.current;
+                        const from =
+                          saved && saved.docId === activeDoc.id
+                            ? saved.from
+                            : activeDoc.content.length;
+                        const to =
+                          saved && saved.docId === activeDoc.id
+                            ? saved.to
+                            : activeDoc.content.length;
+                        const md = buildWhiteboardMarkdown(title, id);
+                        const { nextContent, cursorPos } = spliceBlockAtCursor(
+                          activeDoc.content,
+                          from,
+                          to,
+                          md
+                        );
+                        updateDocumentContentById(activeDoc.id, nextContent);
+                        saveDocViewport(activeDoc.id, {
+                          anchor: cursorPos,
+                          head: cursorPos,
+                          scrollTop: docViewports[activeDoc.id]?.scrollTop ?? 0,
+                          updatedAt: Date.now(),
+                        });
+                        savedMarkdownCursorRef.current = {
+                          docId: activeDoc.id,
+                          from: cursorPos,
+                          to: cursorPos,
+                        };
+                        setWhiteboardMode(false);
+                        setWhiteboardInitialId(null);
+                        setWhiteboardReturnDocTitle(null);
+                        toast.success(`已在光标位置嵌入白板「${title}」`);
+                      }
+                    : undefined
+                }
                 onInsertPngIntoMarkdown={
                   activeDoc
                     ? async (blob, boardTitle) => {
                         const safeFile = `${
                           boardTitle.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 48) || 'whiteboard'
                         }.png`;
-                        const url = await uploadMediaDirectToOss(
+                        const uploaded = await uploadMediaDirectToOss(
                           blob,
                           safeFile,
                           uploadImageAsset
                         );
                         const alt = boardTitle.replace(/[\[\]]/g, '').trim() || 'whiteboard';
-                        const mdSnippet = `\n\n![${alt}](${url})\n`;
-                        updateDocumentContentById(
-                          activeDoc.id,
-                          `${activeDoc.content.trimEnd()}${mdSnippet}`
+                        const saved = savedMarkdownCursorRef.current;
+                        const from =
+                          saved && saved.docId === activeDoc.id
+                            ? saved.from
+                            : activeDoc.content.length;
+                        const to =
+                          saved && saved.docId === activeDoc.id
+                            ? saved.to
+                            : activeDoc.content.length;
+                        const { nextContent, cursorPos } = spliceBlockAtCursor(
+                          activeDoc.content,
+                          from,
+                          to,
+                          `![${alt}](${uploaded.url})`
                         );
+                        updateDocumentContentById(activeDoc.id, nextContent);
+                        saveDocViewport(activeDoc.id, {
+                          anchor: cursorPos,
+                          head: cursorPos,
+                          scrollTop: docViewports[activeDoc.id]?.scrollTop ?? 0,
+                          updatedAt: Date.now(),
+                        });
+                        savedMarkdownCursorRef.current = {
+                          docId: activeDoc.id,
+                          from: cursorPos,
+                          to: cursorPos,
+                        };
                         setWhiteboardMode(false);
-                        toast.success(`已将白板「${boardTitle}」图片插入当前文档`);
+                        setWhiteboardInitialId(null);
+                        setWhiteboardReturnDocTitle(null);
+                        toast.success(`已将白板「${boardTitle}」PNG 插入当前光标位置`);
                       }
                     : undefined
                 }
@@ -2178,6 +2272,37 @@ export function App() {
                 onOpenCommandPalette={() => setPaletteOpen(true)}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
                 onSwitchBuffer={handleSwitchBuffer}
+                onCreateWhiteboard={async () => {
+                  try {
+                    const baseTitle = activeDoc?.title
+                      ? `${activeDoc.title} · 白板`
+                      : '未命名白板';
+                    const created = await whiteboardApi.create({ title: baseTitle });
+                    toast.success(`已创建空白白板「${created.title}」，点击卡片即可进入绘制`);
+                    return { id: created.id, title: created.title };
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error ? `创建白板失败：${err.message}` : '创建白板失败'
+                    );
+                    return null;
+                  }
+                }}
+                onOpenWhiteboard={(boardId) => {
+                  if (activeDoc) {
+                    const sel = editorRef.current?.getSelectionRange();
+                    if (sel) {
+                      savedMarkdownCursorRef.current = {
+                        docId: activeDoc.id,
+                        from: sel.from,
+                        to: sel.to,
+                      };
+                    }
+                  }
+                  setWhiteboardInitialId(boardId);
+                  setWhiteboardReturnDocTitle(activeDoc?.title ?? '当前笔记');
+                  setPresentationMode(false);
+                  setWhiteboardMode(true);
+                }}
                 onUploadImage={async (file, filename) => {
                   try {
                     const result = await uploadMediaDirectToOss(

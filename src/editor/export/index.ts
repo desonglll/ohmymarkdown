@@ -22,6 +22,10 @@ import {
 } from '@/editor/livePreview/tableParser';
 import { stripNotesComment } from '@/editor/notes/noteStore';
 import { transformWikiLinksToHtml } from '@/editor/subpages/subpageModel';
+import {
+  getWhiteboardThumbnailUrl,
+  parseWhiteboardUri,
+} from '@/features/whiteboard/whiteboardEmbed';
 
 export type PdfPageSize = 'A4' | 'Letter';
 export type PdfMarginPreset = 'normal' | 'compact' | 'wide';
@@ -408,6 +412,23 @@ function rehypeTyporaEnhancements() {
                 continue;
               }
             }
+          }
+        }
+
+        // 4. Resolve `whiteboard:<id>` embedded whiteboards to their live SVG thumbnail URL
+        if (
+          child.type === 'element' &&
+          child.tagName === 'img' &&
+          typeof child.properties?.src === 'string'
+        ) {
+          const parsedWb = parseWhiteboardUri(child.properties.src);
+          if (parsedWb) {
+            child.properties = {
+              ...child.properties,
+              src: getWhiteboardThumbnailUrl(parsedWb.boardId),
+              className: ['md-whiteboard-export-img'],
+              style: `max-height:${parsedWb.height}px;width:auto;max-width:100%;display:block;margin:14px auto;padding:12px;border-radius:10px;border:1px solid #e5e3dc;background:#ffffff;`,
+            };
           }
         }
 

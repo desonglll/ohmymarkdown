@@ -56,6 +56,10 @@ import {
 } from '../editor/slashCommand/slashCommands';
 import { SlashCommandMenu } from './SlashCommandMenu';
 import type { LightboxImagePayload } from './ImageLightbox';
+import {
+  buildWhiteboardMarkdown,
+  spliceBlockAtCursor,
+} from '../features/whiteboard/whiteboardEmbed';
 
 const ImageLightbox = lazy(() =>
   import('./ImageLightbox').then((m) => ({ default: m.ImageLightbox }))
@@ -166,6 +170,8 @@ export interface TyporaEditorProps {
   onOpenShortcuts: () => void;
   onSwitchBuffer: () => void;
   onUploadImage?: (file: File | Blob, filename?: string) => Promise<string | DirectUploadResult>;
+  onCreateWhiteboard?: () => Promise<{ id: string; title: string } | null>;
+  onOpenWhiteboard?: (boardId: string, title?: string) => void;
   onDropMarkdownFiles?: (files: Array<{ title: string; content: string }>) => void;
   activeNoteId?: string | null;
   notes?: DocumentNote[];
@@ -323,6 +329,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onOpenShortcuts,
       onSwitchBuffer,
       onUploadImage,
+      onCreateWhiteboard,
+      onOpenWhiteboard,
       onDropMarkdownFiles,
       activeNoteId = null,
       notes = [],
@@ -966,6 +974,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onOpenShortcuts,
       onSwitchBuffer,
       onUploadImage,
+      onCreateWhiteboard,
+      onOpenWhiteboard,
       onDropMarkdownFiles,
       onClickNote,
       onClearActiveNote,
@@ -992,6 +1002,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onOpenShortcuts,
       onSwitchBuffer,
       onUploadImage,
+      onCreateWhiteboard,
+      onOpenWhiteboard,
       onDropMarkdownFiles,
       onClickNote,
       onClearActiveNote,
@@ -1501,6 +1513,37 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         return;
       }
 
+      if (item.exec.kind === 'createWhiteboard') {
+        const creator = callbacksRef.current.onCreateWhiteboard;
+        if (!creator) return;
+        const targetDocId = currentDocIdRef.current;
+        void creator().then((created) => {
+          if (!created) return;
+          const activeView = viewRef.current;
+          if (!activeView || currentDocIdRef.current !== targetDocId) return;
+          const curDoc = activeView.state.doc.toString();
+          const curPos = Math.max(
+            0,
+            Math.min(activeView.state.selection.main.head, curDoc.length)
+          );
+          const md = buildWhiteboardMarkdown(created.title, created.id);
+          const { nextContent, cursorPos } = spliceBlockAtCursor(
+            curDoc,
+            curPos,
+            curPos,
+            md
+          );
+          const changes = computeMinimalTextChanges(curDoc, nextContent);
+          activeView.dispatch({
+            changes,
+            selection: { anchor: cursorPos },
+            scrollIntoView: true,
+          });
+          activeView.contentDOM.focus({ preventScroll: true });
+        });
+        return;
+      }
+
       if (item.exec.kind === 'action') {
         callbacksRef.current.onAction(item.exec.action);
       }
@@ -1593,7 +1636,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             if (
               target &&
               target.closest(
-                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-doc-title, button, input, a'
+                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-doc-title, button, input, a'
               )
             ) {
               return false;
@@ -2028,6 +2071,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           setLightboxImage(custom.detail);
         }
       };
+      const onWhiteboardOpen = (event: Event) => {
+        const custom = event as CustomEvent<{ boardId: string; title?: string }>;
+        if (custom.detail?.boardId) {
+          persistCurrentCursorNow(view, currentDocIdRef.current);
+          callbacksRef.current.onOpenWhiteboard?.(
+            custom.detail.boardId,
+            custom.detail.title
+          );
+        }
+      };
       const onOlMarkerClick = (event: Event) => {
         const custom = event as CustomEvent<{ lineNumber: number; rect: DOMRect }>;
         const detail = custom.detail;
@@ -2116,6 +2169,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       view.dom.addEventListener('mouseout', onWikiMouseOut);
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
       view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
+      view.dom.addEventListener('typomark:whiteboard-open', onWhiteboardOpen);
       window.addEventListener('beforeunload', onBeforeUnload, { capture: true });
       window.addEventListener('pagehide', onBeforeUnload, { capture: true });
       window.addEventListener('blur', onBeforeUnload, { capture: true });
@@ -2153,6 +2207,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         view.dom.removeEventListener('mouseout', onWikiMouseOut);
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
         view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
+        view.dom.removeEventListener('typomark:whiteboard-open', onWhiteboardOpen);
         window.removeEventListener('beforeunload', onBeforeUnload, { capture: true });
         window.removeEventListener('pagehide', onBeforeUnload, { capture: true });
         window.removeEventListener('blur', onBeforeUnload, { capture: true });

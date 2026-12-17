@@ -24,6 +24,7 @@ import {
   Minus,
   Presentation,
   Quotes,
+  Shapes,
   Sigma,
   Table,
   TextHOne,
@@ -85,6 +86,8 @@ function renderSlashIcon(iconKey: SlashCommandItem['iconKey']): React.ReactNode 
       return <CalendarBlank size={16} weight="duotone" />;
     case 'image':
       return <ImageSquare size={16} weight="duotone" />;
+    case 'whiteboard':
+      return <Shapes size={16} weight="duotone" />;
     case 'concept':
       return <Article size={16} weight="duotone" style={{ color: 'var(--accent-color)' }} />;
   }
