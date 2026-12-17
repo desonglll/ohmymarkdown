@@ -1,0 +1,216 @@
+/* ==========================================================================
+   TypoMark Theme: ChatGPT (OpenAI ChatGPT Markdown Aesthetic)
+   Pure #ffffff canvas, #f9f9f9 sidebar, deep #0d0d0d ink, subtle #10a37f
+   emerald accent, clean borderless headings, 12px rounded #f9f9f9 code cards
+   with #efefef header strip, #ececec inline code pills, and minimal tables.
+   ========================================================================== */
+
+[data-theme="chatgpt"] {
+  color-scheme: light;
+
+  /* Surface & Chrome (OpenAI Light) */
+  --bg-color: #ffffff;
+  --side-bar-bg-color: #f9f9f9;
+  --menu-bg-color: #ffffff;
+  --status-bg-color: #f9f9f9;
+  --panel-bg-color: #ffffff;
+
+  /* Ink & Typography */
+  --text-color: #0d0d0d;
+  --heading-color: #0d0d0d;
+  --muted-text-color: #5d5d5d;
+  --syntax-marker-color: #8f8f8f;
+
+  /* Accents & Borders */
+  --accent-color: #10a37f;
+  --accent-fg: #ffffff;
+  --danger-color: #dc2626;
+  --success-color: #10a37f;
+  --highlight-icon-color: #d97706;
+  --link-color: #0d0d0d;
+  --border-color: #e5e5e5;
+  --subtle-border-color: #efefef;
+  --caret-color: #0d0d0d;
+
+  /* Code (Signature ChatGPT Code Block Card) */
+  --code-bg: #f9f9f9;
+  --code-border: rgba(13, 13, 13, 0.08);
+  --inline-code-bg: #ececec;
+  --inline-code-color: #0d0d0d;
+
+  /* Blockquote (Understated Neutral Editorial Bar) */
+  --blockquote-border: #d9d9d9;
+  --blockquote-color: #424242;
+  --blockquote-bg: transparent;
+
+  /* Tables (OpenAI Clean Horizontal-Rule Table) */
+  --table-border: #e5e5e5;
+  --table-header-bg: #f9f9f9;
+  --table-stripe-bg: transparent;
+
+  /* Highlights & Interactive States */
+  --highlight-bg: rgba(254, 240, 138, 0.72);
+  --highlight-color: #0d0d0d;
+  --selection-bg: rgba(16, 163, 127, 0.22);
+  --selection-bg-solid: color-mix(in srgb, #10a37f 25%, var(--bg-color));
+  --active-line-bg: rgba(13, 13, 13, 0.024);
+  --hover-bg: rgba(13, 13, 13, 0.05);
+  --active-item-bg: #ececec;
+
+  /* GFM Callouts (Clean OpenAI Tonal Accents) */
+  --callout-note-bg: #f3f7ff;
+  --callout-note-border: #2563eb;
+  --callout-tip-bg: #edf9f5;
+  --callout-tip-border: #10a37f;
+  --callout-important-bg: #f6f3ff;
+  --callout-important-border: #7c3aed;
+  --callout-warning-bg: #fff9eb;
+  --callout-warning-border: #d97706;
+  --callout-caution-bg: #fef2f2;
+  --callout-caution-border: #dc2626;
+
+  /* Syntax Highlighting (ChatGPT Light Code Tokens) */
+  --code-keyword: #af00db;
+  --code-string: #008000;
+  --code-comment: #6a737d;
+  --code-number: #098658;
+  --code-func: #795e26;
+  --code-type: #267f99;
+  --code-operator: #0d0d0d;
+  --code-attr: #e50000;
+
+  /* Font Stacks (Söhne / Inter / PingFang SC) */
+  --font-body: "Söhne", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-heading: "Söhne", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "Söhne Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+
+  /* Heading Borders — ChatGPT uses clean borderless headings with crisp spacing */
+  --h1-border: none;
+  --h2-border: none;
+
+  /* Shadows, Keys & Scrollbar */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 20px 44px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --kbd-bg: #f4f4f4;
+  --kbd-border: #d9d9d9;
+  --kbd-shadow: #b4b4b4;
+  --scrollbar-thumb: rgba(13, 13, 13, 0.18);
+  --scrollbar-thumb-hover: rgba(13, 13, 13, 0.34);
+
+  /* Emacs Cues */
+  --emacs-mark-bg: rgba(16, 163, 127, 0.16);
+  --isearch-bg: rgba(250, 204, 21, 0.36);
+  --isearch-current-bg: #0d0d0d;
+  --isearch-current-color: #ffffff;
+}
+
+/* ==========================================================================
+   ChatGPT Signature Markdown Polish (Live Preview + Share Reader)
+   ========================================================================== */
+[data-theme="chatgpt"] .cm-md-h1,
+[data-theme="chatgpt"] .typomark-share-prose h1 {
+  font-size: 1.78em;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  padding-bottom: 0.1em;
+  border-bottom: none;
+}
+
+[data-theme="chatgpt"] .cm-md-h2,
+[data-theme="chatgpt"] .typomark-share-prose h2 {
+  font-size: 1.38em;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  padding-bottom: 0.06em;
+  border-bottom: none;
+}
+
+[data-theme="chatgpt"] .cm-md-h3,
+[data-theme="chatgpt"] .typomark-share-prose h3 {
+  font-size: 1.16em;
+  font-weight: 600;
+}
+
+[data-theme="chatgpt"] .cm-md-link,
+[data-theme="chatgpt"] .typomark-share-prose a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(13, 13, 13, 0.32);
+}
+
+/* ChatGPT Signature Rounded Code Card (#f9f9f9 body + #efefef top bar) */
+[data-theme="chatgpt"] .cm-md-codeblock-line {
+  background-color: #f9f9f9;
+  border-left: 1px solid rgba(13, 13, 13, 0.08);
+  border-right: 1px solid rgba(13, 13, 13, 0.08);
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+}
+
+[data-theme="chatgpt"] .cm-md-codeblock-start {
+  background-color: #efefef;
+  border-top: 1px solid rgba(13, 13, 13, 0.08);
+  border-bottom: 1px solid rgba(13, 13, 13, 0.06);
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
+}
+
+[data-theme="chatgpt"] .cm-md-codeblock-end {
+  border-bottom: 1px solid rgba(13, 13, 13, 0.08);
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+  padding-bottom: 10px !important;
+}
+
+/* ChatGPT Signature Soft Gray Inline Code Pill */
+[data-theme="chatgpt"] .cm-md-code,
+[data-theme="chatgpt"] .typomark-share-prose :not(pre) > code {
+  background-color: #ececec;
+  border: none;
+  border-radius: 5px;
+  padding: 0.12em 0.4em;
+  font-size: 0.875em;
+  font-weight: 500;
+}
+
+/* ChatGPT Minimal Horizontal-Rule Tables (No Vertical Grid Clutter) */
+[data-theme="chatgpt"] .cm-md-table-widget th,
+[data-theme="chatgpt"] .cm-md-table-widget td,
+[data-theme="chatgpt"] .typomark-share-prose th,
+[data-theme="chatgpt"] .typomark-share-prose td {
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+[data-theme="chatgpt"] .cm-md-table-widget thead th,
+[data-theme="chatgpt"] .typomark-share-prose thead th {
+  border-bottom: 1.5px solid #d4d4d4;
+  background-color: transparent;
+}
+
+[data-theme="chatgpt"] .cm-md-bullet-l0 {
+  background-color: #0d0d0d;
+}
+
+[data-theme="chatgpt"] .cm-md-ol-marker {
+  color: #0d0d0d;
+  font-weight: 500;
+}
+
+[data-theme="chatgpt"] .typomark-share-prose .share-code-card {
+  border-radius: 12px;
+  border-color: rgba(13, 13, 13, 0.08);
+  background-color: #f9f9f9;
+}
+
+[data-theme="chatgpt"] .typomark-share-prose .share-code-header {
+  background-color: #efefef;
+  border-bottom-color: rgba(13, 13, 13, 0.06);
+}

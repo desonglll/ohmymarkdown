@@ -855,6 +855,10 @@
   tab-size: 2;
 }
 
+.cm-md-codeblock-line.cm-md-codeblock-indented {
+  margin-left: var(--code-indent, 2.5em) !important;
+}
+
 .cm-md-codeblock-start {
   border-top: 1px solid var(--code-border);
   border-top-left-radius: 8px;

@@ -78,7 +78,15 @@ const MAX_LOCAL_VIEWPORTS = 100;
 const AUTOSAVE_DEBOUNCE_MS = 350;
 const CLOUD_SYNC_DEBOUNCE_MS = 650;
 const PREFS_SYNC_DEBOUNCE_MS = 350;
-const VALID_THEMES = new Set<TyporaTheme>(['github', 'newsprint', 'night', 'vue', 'gothic']);
+const VALID_THEMES = new Set<TyporaTheme>([
+  'github',
+  'newsprint',
+  'night',
+  'vue',
+  'gothic',
+  'gemini',
+  'chatgpt',
+]);
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   theme: 'github',

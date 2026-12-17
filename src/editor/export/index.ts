@@ -724,6 +724,34 @@ const EXPORT_THEMES: Record<TyporaTheme, ThemePalette> = {
     fontHeading: `"Inter", "Didact Gothic", "Avenir Next", "Segoe UI", ${CJK_SANS_FALLBACK}`,
     fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
   },
+  gemini: {
+    bg: '#ffffff',
+    fg: '#1f1f1f',
+    muted: '#5f6368',
+    border: '#e3e3e3',
+    accent: '#1a73e8',
+    codeBg: '#f8f9fa',
+    quoteBg: '#f8fafd',
+    tableHeaderBg: '#f0f4f9',
+    tableAltBg: '#f8fafd',
+    fontBody: `"Google Sans", "Inter", -apple-system, BlinkMacSystemFont, ${CJK_SANS_FALLBACK}`,
+    fontHeading: `"Google Sans", "Inter", -apple-system, BlinkMacSystemFont, ${CJK_SANS_FALLBACK}`,
+    fontMono: '"Google Sans Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  },
+  chatgpt: {
+    bg: '#ffffff',
+    fg: '#0d0d0d',
+    muted: '#5d5d5d',
+    border: '#e5e5e5',
+    accent: '#10a37f',
+    codeBg: '#f9f9f9',
+    quoteBg: 'transparent',
+    tableHeaderBg: '#f9f9f9',
+    tableAltBg: 'transparent',
+    fontBody: `"Söhne", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, ${CJK_SANS_FALLBACK}`,
+    fontHeading: `"Söhne", "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, ${CJK_SANS_FALLBACK}`,
+    fontMono: '"Söhne Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  },
 };
 
 function escapeCssString(raw: string): string {
@@ -743,6 +771,8 @@ function buildStandaloneCss(
 ): string {
   const p = EXPORT_THEMES[theme] ?? EXPORT_THEMES.github;
   const isDark = theme === 'night';
+  const isBorderlessHeadingTheme = theme === 'gemini' || theme === 'chatgpt';
+  const codeRadius = theme === 'gemini' ? '14px' : theme === 'chatgpt' ? '12px' : '8px';
   const bodyFont = printOptions?.fontBody?.trim() || p.fontBody;
   const headingFont = printOptions?.fontHeading?.trim() || p.fontHeading;
   const monoFont = printOptions?.fontMono?.trim() || p.fontMono;
@@ -810,8 +840,8 @@ h1, h2, h3, h4, h5, h6 {
   margin: 1.45em 0 0.6em;
   letter-spacing: -0.01em;
 }
-h1 { font-size: 1.95em; padding-bottom: 0.28em; border-bottom: 1.5px solid ${p.border}; }
-h2 { font-size: 1.48em; padding-bottom: 0.22em; border-bottom: 1px solid ${p.border}; }
+h1 { font-size: ${isBorderlessHeadingTheme ? '1.76em' : '1.95em'}; padding-bottom: ${isBorderlessHeadingTheme ? '0.1em' : '0.28em'}; border-bottom: ${isBorderlessHeadingTheme ? 'none' : `1.5px solid ${p.border}`}; }
+h2 { font-size: ${isBorderlessHeadingTheme ? '1.36em' : '1.48em'}; padding-bottom: ${isBorderlessHeadingTheme ? '0.06em' : '0.22em'}; border-bottom: ${isBorderlessHeadingTheme ? 'none' : `1px solid ${p.border}`}; }
 h3 { font-size: 1.22em; }
 h4 { font-size: 1.06em; }
 h5 { font-size: 0.96em; }
@@ -855,7 +885,7 @@ pre {
   position: relative;
   background: ${p.codeBg};
   border: 1px solid ${p.border};
-  border-radius: 8px;
+  border-radius: ${codeRadius};
   padding: 13px 16px;
   margin: 1.05em 0;
   overflow-x: auto;

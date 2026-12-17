@@ -918,4 +918,34 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     expect(html).toContain('print-color-adjust: exact !important;');
     expect(html).toContain('.tok-keyword');
   });
+
+  test('supports nested indented fenced code blocks inside lists and Gemini/ChatGPT export themes', async () => {
+    const md = [
+      '2. **把“双方设备背景”和“这条流自己的数据”拼成一份完整卷宗**',
+      '   - 然后把两串数字首尾接在一起：',
+      '',
+      '     ```text',
+      '     完整卷宗 = [ 放大10倍的(A档案 + B档案)  |  这条流自己的数据 ]',
+      '     ```',
+      '',
+      '   - 这样，判官既能看到背景也能看到单条流。',
+    ].join('\n');
+
+    const { scanDocumentStructure } = await import('../documentAnalysis');
+    const structure = scanDocumentStructure(md);
+    expect(structure.codeBlocks.length).toBe(1);
+    expect(structure.codeBlocks[0].language).toBe('text');
+    expect(structure.codeBlocks[0].indentSpaces).toBe(5);
+    expect(structure.codeBlocks[0].code).toBe(
+      '完整卷宗 = [ 放大10倍的(A档案 + B档案)  |  这条流自己的数据 ]'
+    );
+
+    const geminiHtml = await renderMarkdownToHtml(md, { standalone: true, theme: 'gemini' });
+    expect(geminiHtml).toContain('border-radius: 14px;');
+    expect(geminiHtml).toContain('border-bottom: none;');
+
+    const chatgptHtml = await renderMarkdownToHtml(md, { standalone: true, theme: 'chatgpt' });
+    expect(chatgptHtml).toContain('border-radius: 12px;');
+    expect(chatgptHtml).toContain('#10a37f');
+  });
 });

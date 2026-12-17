@@ -1,4 +1,11 @@
-export type TyporaTheme = 'github' | 'newsprint' | 'night' | 'vue' | 'gothic';
+export type TyporaTheme =
+  | 'github'
+  | 'newsprint'
+  | 'night'
+  | 'vue'
+  | 'gothic'
+  | 'gemini'
+  | 'chatgpt';
 
 export type SidebarTab = 'files' | 'outline';
 
@@ -178,7 +185,9 @@ export type EditorActionId =
   | 'theme.newsprint'
   | 'theme.night'
   | 'theme.vue'
-  | 'theme.gothic';
+  | 'theme.gothic'
+  | 'theme.gemini'
+  | 'theme.chatgpt';
 
 export interface CommandDescriptor {
   id: EditorActionId | string;

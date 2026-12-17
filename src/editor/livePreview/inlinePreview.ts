@@ -1444,7 +1444,7 @@ function buildInlineDecorations(
       const lineText = line.text;
       const isLineActive = activeLines.has(ln);
 
-      // 1. Fenced code block lines
+      // 1. Fenced code block lines (supports both top-level and list-indented code blocks)
       const codeBlock = index.codeBlockByLine.get(ln);
       if (codeBlock) {
         // Mermaid blocks when inactive are replaced by StateField widget
@@ -1453,11 +1453,29 @@ function buildInlineDecorations(
         if (ln === codeBlock.endLine && codeBlock.closed) {
           classes.push('cm-md-codeblock-end');
         }
+        if (codeBlock.indentSpaces >= 2) {
+          classes.push('cm-md-codeblock-indented');
+        }
         if (options.showLineNumbersInCode && ln > codeBlock.startLine && ln < codeBlock.endLine) {
           classes.push('cm-md-codeblock-numbered');
         }
 
-        decos.push(Decoration.line({ class: classes.join(' ') }).range(line.from));
+        const indentLevel =
+          codeBlock.indentSpaces >= 2
+            ? Math.min(4, Math.max(1, Math.floor((codeBlock.indentSpaces + 1) / 3)))
+            : 0;
+        const lineAttrs =
+          indentLevel > 0
+            ? {
+                style: `--code-indent: calc(var(--list-gutter) + ${(indentLevel - 1).toFixed(0)} * var(--list-step));`,
+              }
+            : undefined;
+        decos.push(
+          Decoration.line({
+            class: classes.join(' '),
+            ...(lineAttrs ? { attributes: lineAttrs } : {}),
+          }).range(line.from)
+        );
 
         if (codeBlock.language !== 'mermaid') {
           if (ln === codeBlock.startLine) {
@@ -1512,6 +1530,25 @@ function buildInlineDecorations(
                   line.to
                 )
               );
+            }
+          } else if (codeBlock.indentSpaces >= 2 && !isLineActive) {
+            // Visually hide the shared list-indentation prefix inside nested code blocks
+            // so code starts cleanly at the card's left padding while preserving source edits
+            let cols = 0;
+            let cut = 0;
+            while (cut < lineText.length && cols < codeBlock.indentSpaces) {
+              if (lineText[cut] === ' ') {
+                cols += 1;
+                cut += 1;
+              } else if (lineText[cut] === '\t') {
+                cols += 2;
+                cut += 1;
+              } else {
+                break;
+              }
+            }
+            if (cut > 0) {
+              decos.push(Decoration.replace({}).range(line.from, line.from + cut));
             }
           }
         }

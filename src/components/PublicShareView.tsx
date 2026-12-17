@@ -61,15 +61,27 @@ const THEME_OPTIONS: Array<{
   accent: string;
 }> = [
   { id: 'github', label: 'GitHub', bg: '#ffffff', ink: '#16191d', accent: '#0969da' },
+  { id: 'gemini', label: 'Gemini', bg: '#ffffff', ink: '#1f1f1f', accent: '#1a73e8' },
+  { id: 'chatgpt', label: 'ChatGPT', bg: '#ffffff', ink: '#0d0d0d', accent: '#10a37f' },
   { id: 'newsprint', label: 'Newsprint', bg: '#f3f2ee', ink: '#1f0909', accent: '#8c3b2b' },
   { id: 'vue', label: 'Vue', bg: '#ffffff', ink: '#34495e', accent: '#42b983' },
   { id: 'gothic', label: 'Gothic', bg: '#fcfcfc', ink: '#111827', accent: '#111827' },
   { id: 'night', label: 'Night', bg: '#363b40', ink: '#e8edf2', accent: '#6ea8fe' },
 ];
 
-const VALID_THEMES = new Set<TyporaTheme>(['github', 'newsprint', 'night', 'vue', 'gothic']);
+const VALID_THEMES = new Set<TyporaTheme>([
+  'github',
+  'gemini',
+  'chatgpt',
+  'newsprint',
+  'night',
+  'vue',
+  'gothic',
+]);
 const VALID_LIGHT_THEMES = new Set<Exclude<TyporaTheme, 'night'>>([
   'github',
+  'gemini',
+  'chatgpt',
   'newsprint',
   'vue',
   'gothic',

@@ -578,6 +578,20 @@ export const COMMAND_REGISTRY: CommandDescriptor[] = [
     category: 'Theme',
     description: 'Minimalist geometric sans-serif theme',
   },
+  {
+    id: 'theme.gemini',
+    title: 'Theme: Gemini',
+    emacsName: 'load-theme-gemini',
+    category: 'Theme',
+    description: 'Google Gemini clean borderless headings & soft rounded code cards',
+  },
+  {
+    id: 'theme.chatgpt',
+    title: 'Theme: ChatGPT',
+    emacsName: 'load-theme-chatgpt',
+    category: 'Theme',
+    description: 'OpenAI ChatGPT editorial prose, crisp code headers & minimal tables',
+  },
 
   // ======================== EMACS COMMANDS ========================
   {

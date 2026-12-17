@@ -897,7 +897,9 @@ export function App() {
         case 'theme.newsprint':
         case 'theme.night':
         case 'theme.vue':
-        case 'theme.gothic': {
+        case 'theme.gothic':
+        case 'theme.gemini':
+        case 'theme.chatgpt': {
           const theme = action.replace('theme.', '') as TyporaTheme;
           setTheme(theme);
           echoMessage(`${t('menu.themes')}: ${theme}`);

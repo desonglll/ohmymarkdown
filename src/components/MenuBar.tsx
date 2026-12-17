@@ -106,6 +106,8 @@ type OpenMenuKey =
 
 const THEME_META: Array<{ id: TyporaTheme; label: string; swatch: string; desc: string }> = [
   { id: 'github', label: 'GitHub', swatch: '#ffffff', desc: 'Crisp classic light' },
+  { id: 'gemini', label: 'Gemini', swatch: '#d3e3fd', desc: 'Google Gemini clean card' },
+  { id: 'chatgpt', label: 'ChatGPT', swatch: '#ececec', desc: 'OpenAI ChatGPT editorial' },
   { id: 'newsprint', label: 'Newsprint', swatch: '#f3f2ee', desc: 'Warm serif paper' },
   { id: 'night', label: 'Night', swatch: '#363b40', desc: 'Iconic dark mode' },
   { id: 'vue', label: 'Vue', swatch: '#42b983', desc: 'Clean emerald accent' },

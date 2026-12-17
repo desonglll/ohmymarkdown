@@ -28,6 +28,8 @@ export interface FencedCodeBlock {
   endLine: number;
   fenceChar: '`' | '~';
   fenceLen: number;
+  /** Leading visual indentation columns of the opening fence (0 for top-level, >0 when nested inside a list) */
+  indentSpaces: number;
   language: string;
   info: string;
   code: string;
@@ -89,9 +91,9 @@ export interface DocumentStructure {
   protectedLines: Set<number>;
 }
 
-const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$/;
-const MATH_OPEN_RE = /^[ \t]{0,3}\$\$[ \t]*$/;
-const MATH_SINGLE_LINE_RE = /^[ \t]{0,3}\$\$(.+?)\$\$[ \t]*$/;
+const FENCE_OPEN_RE = /^([ \t]{0,12})(`{3,}|~{3,})([^\n]*)$/;
+const MATH_OPEN_RE = /^[ \t]{0,12}\$\$[ \t]*$/;
+const MATH_SINGLE_LINE_RE = /^[ \t]{0,12}\$\$(.+?)\$\$[ \t]*$/;
 const HR_RE = /^[ \t]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const TOC_RE = /^[ \t]{0,3}\[TOC\][ \t]*$/i;
 const SETEXT_RE = /^[ \t]{0,3}(=+|-+)[ \t]*$/;
@@ -302,18 +304,20 @@ export function scanDocumentStructure(docText: string): DocumentStructure {
   while (i < lines.length) {
     const line = lines[i];
 
-    // 2. Fenced code blocks (``` or ~~~)
+    // 2. Fenced code blocks (``` or ~~~, including blocks nested inside indented list items)
     const fenceMatch = FENCE_OPEN_RE.exec(line.text);
     if (fenceMatch) {
-      const fenceSeq = fenceMatch[1];
+      const rawIndent = fenceMatch[1];
+      const indentSpaces = rawIndent.replace(/\t/g, '  ').length;
+      const fenceSeq = fenceMatch[2];
       const fenceChar = fenceSeq[0] as '`' | '~';
       const fenceLen = fenceSeq.length;
-      const info = fenceMatch[2].trim();
+      const info = fenceMatch[3].trim();
 
       // CommonMark: backtick info string cannot contain backticks
       if (!(fenceChar === '`' && info.includes('`'))) {
         const language = info.split(/\s+/)[0]?.toLowerCase() ?? '';
-        const closeRe = new RegExp(`^[ \\t]{0,3}${fenceChar}{${fenceLen},}[ \\t]*$`);
+        const closeRe = new RegExp(`^[ \\t]{0,12}${fenceChar}{${fenceLen},}[ \\t]*$`);
         let closeIdx = -1;
         for (let j = i + 1; j < lines.length; j++) {
           if (closeRe.test(lines[j].text)) {
@@ -324,7 +328,24 @@ export function scanDocumentStructure(docText: string): DocumentStructure {
         const endIdx = closeIdx !== -1 ? closeIdx : lines.length - 1;
         const innerLines =
           closeIdx !== -1 ? lines.slice(i + 1, closeIdx) : lines.slice(i + 1);
-        const code = innerLines.map((l) => l.text).join('\n');
+        const stripIndent = (t: string): string => {
+          if (indentSpaces <= 0) return t;
+          let cols = 0;
+          let cut = 0;
+          while (cut < t.length && cols < indentSpaces) {
+            if (t[cut] === ' ') {
+              cols += 1;
+              cut += 1;
+            } else if (t[cut] === '\t') {
+              cols += 2;
+              cut += 1;
+            } else {
+              break;
+            }
+          }
+          return t.slice(cut);
+        };
+        const code = innerLines.map((l) => stripIndent(l.text)).join('\n');
         const codeFrom =
           innerLines.length > 0 ? innerLines[0].from : line.to;
         const codeTo =
@@ -339,6 +360,7 @@ export function scanDocumentStructure(docText: string): DocumentStructure {
           endLine: lines[endIdx].number,
           fenceChar,
           fenceLen,
+          indentSpaces,
           language,
           info,
           code,
