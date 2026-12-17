@@ -17,6 +17,9 @@ import {
 import { EMOJI_MAP } from './emojiMap';
 import {
   caretIntersectsRange,
+  caretOrHiddenPartSelectionIntersectsRange,
+  caretOrInnerSelectionIntersectsRange,
+  caretOrInteriorSelectionIntersectsRange,
   getCaretLineNumbers,
   livePreviewOptionsFacet,
   type ResolvedLivePreviewOptions,
@@ -886,7 +889,7 @@ function decorateInlineMarkdown(
 
     collector.markAtomic(absStart, absEnd);
     const tex = mathSpan.tex;
-    const active = caretIntersectsRange(state, absStart, absEnd);
+    const active = caretOrInteriorSelectionIntersectsRange(state, absStart, absEnd);
     if (active) {
       collector.addMark(absStart, absStart + 1, 'cm-md-marker');
       collector.addMark(absStart + 1, absEnd - 1, 'cm-md-math-source');
@@ -925,7 +928,11 @@ function decorateInlineMarkdown(
     const src = m[2];
     const title = m[3];
     const isStandalone = trimmedSlice === m[0].trim();
-    const active = caretIntersectsRange(state, absStart, absEnd);
+    const active = caretOrInnerSelectionIntersectsRange(
+      state,
+      isStandalone ? lineFrom : absStart,
+      isStandalone ? lineFrom + lineText.length : absEnd
+    );
 
     const parsedWb = parseWhiteboardUri(src);
     if (parsedWb) {
@@ -1010,7 +1017,7 @@ function decorateInlineMarkdown(
 
     collector.markAtomic(absStart, absEnd);
     const id = m[1];
-    const active = caretIntersectsRange(state, absStart, absEnd);
+    const active = caretOrInteriorSelectionIntersectsRange(state, absStart, absEnd);
     if (active) {
       collector.addMark(absStart, absEnd, 'cm-md-marker');
     } else {
@@ -1056,7 +1063,13 @@ function decorateInlineMarkdown(
     const displayEnd = absEnd - 2;
     if (displayStart >= displayEnd) continue;
 
-    const active = caretIntersectsRange(state, absStart, absEnd);
+    const active = caretOrHiddenPartSelectionIntersectsRange(
+      state,
+      absStart,
+      absEnd,
+      displayStart,
+      displayEnd
+    );
     const targetKey = targetClean.replace(/\.md$/i, '').trim().toLowerCase();
     const exists = options.existingWikiTargets
       ? options.existingWikiTargets.has(targetKey)
@@ -1107,7 +1120,13 @@ function decorateInlineMarkdown(
     const title = m[3];
     const labelStart = absStart + 1;
     const labelEnd = labelStart + label.length;
-    const active = caretIntersectsRange(state, absStart, absEnd);
+    const active = caretOrHiddenPartSelectionIntersectsRange(
+      state,
+      absStart,
+      absEnd,
+      labelStart,
+      labelEnd
+    );
 
     collector.addMark(labelStart, labelEnd, 'cm-md-link', {
       'data-href': url,
@@ -1144,7 +1163,13 @@ function decorateInlineMarkdown(
 
     const labelStart = absStart + 1;
     const labelEnd = labelStart + label.length;
-    const active = caretIntersectsRange(state, absStart, absEnd);
+    const active = caretOrHiddenPartSelectionIntersectsRange(
+      state,
+      absStart,
+      absEnd,
+      labelStart,
+      labelEnd
+    );
 
     collector.addMark(labelStart, labelEnd, 'cm-md-link', {
       'data-href': resolved.url,
@@ -1301,7 +1326,7 @@ function decorateInlineMarkdown(
     const absEnd = abs(end);
     if (collector.isAtomic(absStart, absEnd)) continue;
 
-    const active = caretIntersectsRange(state, absStart, absEnd);
+    const active = caretOrInteriorSelectionIntersectsRange(state, absStart, absEnd);
     if (!active) {
       collector.addReplace(
         absStart,

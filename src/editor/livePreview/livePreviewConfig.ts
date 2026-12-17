@@ -141,6 +141,79 @@ export function caretIntersectsRange(
 }
 
 /**
+ * Returns true when a collapsed caret sits in [from, to], OR when a non-empty
+ * selection is contained within [from, to]. Ideal for atomic constructs like
+ * images `![alt](url)` where users click-and-drag to copy/edit the URL while
+ * multi-line / document-wide selections still keep the image rendered.
+ */
+export function caretOrInnerSelectionIntersectsRange(
+  state: EditorState,
+  from: number,
+  to: number
+): boolean {
+  for (const range of state.selection.ranges) {
+    if (range.empty) {
+      if (range.from >= from && range.from <= to) return true;
+    } else if (range.from >= from && range.to <= to) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true when a collapsed caret sits in [from, to], OR when a non-empty
+ * selection is strictly interior to [from, to] (possible only while the raw
+ * syntax is already revealed). Keeps dragging inside already-open `$math$` /
+ * `[^fn]` / `:emoji:` smooth without exploding rendered widgets when selected whole.
+ */
+export function caretOrInteriorSelectionIntersectsRange(
+  state: EditorState,
+  from: number,
+  to: number
+): boolean {
+  for (const range of state.selection.ranges) {
+    if (range.empty) {
+      if (range.from >= from && range.from <= to) return true;
+    } else if (
+      range.from >= from &&
+      range.to <= to &&
+      (range.from > from || range.to < to)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true when a collapsed caret sits in [from, to], OR when a contained
+ * selection touches the hidden syntax/URL portion outside [visibleFrom, visibleTo].
+ * Lets users drag-select link URLs in `[label](url)` and targets in `[[target|alias]]`
+ * without exploding the hidden syntax when selecting only the visible label text.
+ */
+export function caretOrHiddenPartSelectionIntersectsRange(
+  state: EditorState,
+  from: number,
+  to: number,
+  visibleFrom: number,
+  visibleTo: number
+): boolean {
+  for (const range of state.selection.ranges) {
+    if (range.empty) {
+      if (range.from >= from && range.from <= to) return true;
+    } else if (
+      range.from >= from &&
+      range.to <= to &&
+      (range.from < visibleFrom || range.to > visibleTo)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Returns true if a collapsed caret touches [startLine, endLine], OR if a non-empty
  * selection is strictly contained within [blockFrom, blockTo] (editing inside an already-open block).
  * Dragging across a document or pressing Cmd+A returns false so block widgets stay cleanly rendered.

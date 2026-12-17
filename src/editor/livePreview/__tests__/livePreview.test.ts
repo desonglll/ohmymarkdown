@@ -948,4 +948,69 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     expect(chatgptHtml).toContain('border-radius: 12px;');
     expect(chatgptHtml).toContain('#10a37f');
   });
+
+  test('dragging to select image URLs, link URLs, or inner math keeps raw syntax revealed without exploding outer selections', async () => {
+    const {
+      caretOrHiddenPartSelectionIntersectsRange,
+      caretOrInnerSelectionIntersectsRange,
+      caretOrInteriorSelectionIntersectsRange,
+    } = await import('../livePreviewConfig');
+
+    const imgLine =
+      '![image](https://sd-markdown-media.oss-cn-shanghai.aliyuncs.com/uploads/default/2026/12/a766816f2f275728-image.png)';
+    const doc = `before\n${imgLine}\nsee [docs](https://example.com/guide) and $x^2+y^2$ after`;
+    const imgStart = doc.indexOf(imgLine);
+    const imgEnd = imgStart + imgLine.length;
+    const urlStart = doc.indexOf('https://sd-markdown-media');
+    const urlEnd = imgEnd - 1;
+
+    // Dragging to select the image URL inside ![image](url) stays active
+    const dragImgUrl = EditorState.create({
+      doc,
+      selection: { anchor: urlStart, head: urlEnd },
+    });
+    expect(caretOrInnerSelectionIntersectsRange(dragImgUrl, imgStart, imgEnd)).toBe(true);
+
+    // Selecting across surrounding lines does NOT reveal the image syntax
+    const multiLineSel = EditorState.create({
+      doc,
+      selection: { anchor: 0, head: doc.length },
+    });
+    expect(caretOrInnerSelectionIntersectsRange(multiLineSel, imgStart, imgEnd)).toBe(false);
+
+    // Dragging inside link URL keeps link open, while dragging only over visible label does NOT explode it
+    const linkStart = doc.indexOf('[docs]');
+    const linkEnd = doc.indexOf(')', linkStart) + 1;
+    const labelStart = linkStart + 1;
+    const labelEnd = labelStart + 4;
+    const linkUrlStart = doc.indexOf('https://example.com');
+    const dragLinkUrl = EditorState.create({
+      doc,
+      selection: { anchor: linkUrlStart, head: linkEnd - 1 },
+    });
+    const dragLinkLabel = EditorState.create({
+      doc,
+      selection: { anchor: labelStart, head: labelEnd },
+    });
+    expect(
+      caretOrHiddenPartSelectionIntersectsRange(dragLinkUrl, linkStart, linkEnd, labelStart, labelEnd)
+    ).toBe(true);
+    expect(
+      caretOrHiddenPartSelectionIntersectsRange(dragLinkLabel, linkStart, linkEnd, labelStart, labelEnd)
+    ).toBe(false);
+
+    // Dragging inside already-open inline math stays active; selecting whole widget stays collapsed
+    const mathStart = doc.indexOf('$x^2+y^2$');
+    const mathEnd = mathStart + '$x^2+y^2$'.length;
+    const dragInnerMath = EditorState.create({
+      doc,
+      selection: { anchor: mathStart + 1, head: mathEnd - 1 },
+    });
+    const selectWholeMath = EditorState.create({
+      doc,
+      selection: { anchor: mathStart, head: mathEnd },
+    });
+    expect(caretOrInteriorSelectionIntersectsRange(dragInnerMath, mathStart, mathEnd)).toBe(true);
+    expect(caretOrInteriorSelectionIntersectsRange(selectWholeMath, mathStart, mathEnd)).toBe(false);
+  });
 });
