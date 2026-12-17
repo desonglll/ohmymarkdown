@@ -454,4 +454,71 @@ describe('Folders, Tags, ZIP Export Queue, ZIP Import & Standard MCP (Bearer + O
     });
     expect(afterRevokeRes.status).toBe(401);
   });
+
+  test('API tokens are encrypted at rest and can be revealed repeatedly by session owner only', async () => {
+    const createRes = await fetch(`${instance.url}/api/v1/tokens`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: adminCookie,
+      },
+      body: JSON.stringify({ name: 'Repeatable View Token', scopes: ['read', 'write'] }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      token: { id: string; canReveal: boolean };
+      secret: string;
+    };
+    expect(created.token.canReveal).toBe(true);
+    expect(created.secret.startsWith('tm_live_')).toBe(true);
+
+    // Listing exposes canReveal without leaking plaintext
+    const listRes = await fetch(`${instance.url}/api/v1/tokens`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      tokens: Array<{ id: string; canReveal: boolean; secret?: string; encryptedSecret?: string }>;
+    };
+    const listed = listBody.tokens.find((t) => t.id === created.token.id);
+    expect(listed?.canReveal).toBe(true);
+    expect(listed?.secret).toBeUndefined();
+    expect(listed?.encryptedSecret).toBeUndefined();
+
+    // Session owner can reveal multiple times with Cache-Control: no-store
+    for (let i = 0; i < 2; i++) {
+      const revealRes = await fetch(`${instance.url}/api/v1/tokens/${created.token.id}/reveal`, {
+        method: 'POST',
+        headers: { Cookie: adminCookie },
+      });
+      expect(revealRes.status).toBe(200);
+      expect(revealRes.headers.get('cache-control')).toBe('no-store');
+      const revealed = (await revealRes.json()) as { id: string; secret: string };
+      expect(revealed.id).toBe(created.token.id);
+      expect(revealed.secret).toBe(created.secret);
+    }
+
+    // Bearer token itself cannot call reveal (cookie session required -> 403)
+    const bearerRevealRes = await fetch(`${instance.url}/api/v1/tokens/${created.token.id}/reveal`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${created.secret}` },
+    });
+    expect(bearerRevealRes.status).toBe(403);
+
+    // After revocation, reveal returns 404
+    const delRes = await fetch(`${instance.url}/api/v1/tokens/${created.token.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    expect(delRes.status).toBe(200);
+
+    const afterRevokeReveal = await fetch(
+      `${instance.url}/api/v1/tokens/${created.token.id}/reveal`,
+      {
+        method: 'POST',
+        headers: { Cookie: adminCookie },
+      }
+    );
+    expect(afterRevokeReveal.status).toBe(404);
+  });
 });

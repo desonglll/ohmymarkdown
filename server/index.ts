@@ -1936,14 +1936,34 @@ export async function createTypoMarkServer(
         return jsonResponse(req, { error: 'Method not allowed' }, 405);
       }
 
-      if (pathname.startsWith('/api/v1/tokens/') && method === 'DELETE') {
-        const ctx = requireAuthWithScope(req);
-        if (ctx.authMethod !== 'cookie') {
-          throw new AuthError(403, 'Session authentication required to revoke API tokens');
+      if (pathname.startsWith('/api/v1/tokens/')) {
+        const rest = pathname.slice('/api/v1/tokens/'.length).split('/');
+        const tokenId = safeDecodeSegment(rest[0] ?? '');
+
+        if (rest.length === 2 && rest[1] === 'reveal' && method === 'POST') {
+          const ctx = requireAuthWithScope(req);
+          if (ctx.authMethod !== 'cookie') {
+            throw new AuthError(403, 'Session authentication required to reveal API tokens');
+          }
+          const secret = auth.revealApiToken(ctx.user.id, tokenId);
+          return jsonResponse(
+            req,
+            { id: tokenId, secret },
+            200,
+            { 'Cache-Control': 'no-store' }
+          );
         }
-        const tokenId = safeDecodeSegment(pathname.slice('/api/v1/tokens/'.length));
-        await auth.revokeApiToken(ctx.user.id, tokenId);
-        return jsonResponse(req, { ok: true, id: tokenId });
+
+        if (rest.length === 1 && method === 'DELETE') {
+          const ctx = requireAuthWithScope(req);
+          if (ctx.authMethod !== 'cookie') {
+            throw new AuthError(403, 'Session authentication required to revoke API tokens');
+          }
+          await auth.revokeApiToken(ctx.user.id, tokenId);
+          return jsonResponse(req, { ok: true, id: tokenId });
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
       }
 
       // ---- Authenticated & Strictly Workspace-Isolated Single Document & Sub-resources ----

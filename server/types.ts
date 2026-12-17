@@ -141,6 +141,8 @@ export interface StoredApiToken {
   name: string;
   prefix: string;
   tokenHash: string;
+  /** AES-256-GCM ciphertext (`enc:v1:...`) allowing the owner to view/copy the token again */
+  encryptedSecret?: string;
   scopes: ApiTokenScope[];
   kind: 'api' | 'oauth';
   clientId?: string;
@@ -160,6 +162,8 @@ export interface PublicApiToken {
   lastUsedAt: number | null;
   expiresAt: number | null;
   revokedAt: number | null;
+  /** True when the server holds an encrypted copy so the owner can view/copy it repeatedly */
+  canReveal: boolean;
 }
 
 export type ExportJobStatus = 'queued' | 'processing' | 'completed' | 'failed';

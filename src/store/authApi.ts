@@ -327,6 +327,15 @@ export const authApi = {
     });
   },
 
+  async revealApiToken(id: string): Promise<{ id: string; secret: string }> {
+    return requestJson<{ id: string; secret: string }>(
+      `/api/v1/tokens/${encodeURIComponent(id)}/reveal`,
+      {
+        method: 'POST',
+      }
+    );
+  },
+
   async revokeApiToken(id: string): Promise<void> {
     await requestJson<unknown>(`/api/v1/tokens/${encodeURIComponent(id)}`, {
       method: 'DELETE',

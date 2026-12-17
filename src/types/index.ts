@@ -55,6 +55,7 @@ export interface ApiTokenInfo {
   lastUsedAt: number | null;
   expiresAt: number | null;
   revokedAt: number | null;
+  canReveal?: boolean;
 }
 
 export interface OutlineItem {

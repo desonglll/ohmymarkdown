@@ -53,7 +53,48 @@ export function toPublicApiToken(token: StoredApiToken): PublicApiToken {
     lastUsedAt: token.lastUsedAt,
     expiresAt: token.expiresAt,
     revokedAt: token.revokedAt,
+    canReveal: Boolean(token.encryptedSecret && !token.revokedAt),
   };
+}
+
+const TOKEN_ENC_PREFIX = 'enc:v1:';
+
+function deriveApiTokenEncryptionKey(masterSecret: string): Buffer {
+  const key = crypto.hkdfSync(
+    'sha256',
+    Buffer.from(masterSecret, 'utf8'),
+    Buffer.from('ohmymarkdown-api-tokens-salt-v1', 'utf8'),
+    Buffer.from('personal-api-tokens-v1', 'utf8'),
+    32
+  );
+  return Buffer.from(key);
+}
+
+function encryptApiTokenSecret(plaintext: string, masterSecret: string): string {
+  const key = deriveApiTokenEncryptionKey(masterSecret);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `${TOKEN_ENC_PREFIX}${iv.toString('base64')}.${authTag.toString('base64')}.${encrypted.toString('base64')}`;
+}
+
+function decryptApiTokenSecret(stored: string, masterSecret: string): string {
+  if (!stored || !stored.startsWith(TOKEN_ENC_PREFIX)) return '';
+  const parts = stored.slice(TOKEN_ENC_PREFIX.length).split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const key = deriveApiTokenEncryptionKey(masterSecret);
+    const iv = Buffer.from(parts[0], 'base64');
+    const authTag = Buffer.from(parts[1], 'base64');
+    const ciphertext = Buffer.from(parts[2], 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    return '';
+  }
 }
 
 function hashBearerSecret(secret: string): string {
@@ -1083,6 +1124,7 @@ export class AuthManager {
         name,
         prefix: secret.slice(0, 14),
         tokenHash,
+        encryptedSecret: encryptApiTokenSecret(secret, this.sessionSecret),
         scopes,
         kind,
         clientId: input.clientId,
@@ -1111,6 +1153,27 @@ export class AuthManager {
     return out;
   }
 
+  revealApiToken(userId: string, tokenId: string): string {
+    const token = this.tokensById.get(tokenId);
+    if (!token || token.userId !== userId || token.revokedAt) {
+      throw new AuthError(404, 'API token not found');
+    }
+    if (token.expiresAt && token.expiresAt <= Date.now()) {
+      throw new AuthError(410, 'API token has expired');
+    }
+    if (!token.encryptedSecret) {
+      throw new AuthError(
+        409,
+        'This legacy token was created before encrypted retrieval was enabled. Please generate a new token to view or copy it anytime.'
+      );
+    }
+    const secret = decryptApiTokenSecret(token.encryptedSecret, this.sessionSecret);
+    if (!secret) {
+      throw new AuthError(500, 'Failed to decrypt API token');
+    }
+    return secret;
+  }
+
   async revokeApiToken(userId: string, tokenId: string): Promise<boolean> {
     return this.withLock(async () => {
       const token = this.tokensById.get(tokenId);
@@ -1119,6 +1182,7 @@ export class AuthManager {
       }
       if (!token.revokedAt) {
         token.revokedAt = Date.now();
+        token.encryptedSecret = undefined;
         this.tokensByHash.delete(token.tokenHash);
         await this.persistTokens();
       }
