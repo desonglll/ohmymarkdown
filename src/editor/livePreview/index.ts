@@ -8,6 +8,7 @@ import {
   rawCodeBlockEditLineField,
   rawTableEditLineField,
 } from './blockWidgets';
+import { rawWhiteboardEditLineField } from '@/features/whiteboard/InlineWhiteboardWidget';
 import {
   inlineLinkClickHandler,
   inlinePreviewPlugin,
@@ -152,6 +153,7 @@ export function createLivePreviewExtension(
     frontmatterAtomicRanges,
     rawTableEditLineField,
     rawCodeBlockEditLineField,
+    rawWhiteboardEditLineField,
     blockWidgetsField,
     createListFoldingExtension(),
     livePreviewLinePrefixGuard,

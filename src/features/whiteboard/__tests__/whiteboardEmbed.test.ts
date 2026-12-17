@@ -8,6 +8,7 @@ import {
   WHITEBOARD_MAX_HEIGHT,
   WHITEBOARD_MIN_HEIGHT,
 } from '../whiteboardEmbed';
+import { findStandaloneWhiteboardBlocks } from '../InlineWhiteboardWidget';
 import { filterSlashCommands } from '@/editor/slashCommand/slashCommands';
 
 describe('whiteboardEmbed utilities', () => {
@@ -80,5 +81,24 @@ describe('whiteboardEmbed utilities', () => {
     expect(filterSlashCommands('excalidraw')[0]?.id).toBe('whiteboard');
     expect(filterSlashCommands('whiteboard')[0]?.id).toBe('whiteboard');
     expect(filterSlashCommands('baiban')[0]?.id).toBe('whiteboard');
+  });
+
+  it('finds standalone whiteboard blocks while ignoring protected lines inside code blocks', () => {
+    const md = [
+      '# Notes',
+      '![系统图](whiteboard:wb_alpha?h=480)',
+      '```md',
+      '![代码里的示例](whiteboard:wb_ignored)',
+      '```',
+      '![草图](whiteboard:wb_beta)',
+    ].join('\n');
+    const blocks = findStandaloneWhiteboardBlocks(md, new Set([3, 4, 5]));
+    expect(blocks.length).toBe(2);
+    expect(blocks[0].boardId).toBe('wb_alpha');
+    expect(blocks[0].height).toBe(480);
+    expect(blocks[0].lineNumber).toBe(2);
+    expect(blocks[1].boardId).toBe('wb_beta');
+    expect(blocks[1].height).toBe(WHITEBOARD_DEFAULT_HEIGHT);
+    expect(blocks[1].lineNumber).toBe(6);
   });
 });

@@ -49,6 +49,12 @@ import {
   editRawCodeBlockLineEffect,
   VsCodeBlockWidget,
 } from '@/features/codeblock/VsCodeBlockWidget';
+import {
+  editRawWhiteboardLineEffect,
+  findStandaloneWhiteboardBlocks,
+  InlineWhiteboardBlockWidget,
+  rawWhiteboardEditLineField,
+} from '@/features/whiteboard/InlineWhiteboardWidget';
 
 // ---------------------------------------------------------------------------
 // Cached Document Structure & Editable Body Bounds (Metadata Protection)
@@ -1741,6 +1747,32 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     }
   }
 
+  // 8. Standalone Embedded Excalidraw Whiteboards (`![Title](whiteboard:<id>)`)
+  // Rendered as atomic block widgets supporting full in-place interactive Excalidraw
+  // drawing/dragging, smooth pointer-capture block reordering, vertical resizing,
+  // and one-click expand to full-screen WhiteboardStudio.
+  const rawWbLine = state.field(rawWhiteboardEditLineField, false) ?? null;
+  const wbBlocks = findStandaloneWhiteboardBlocks(docText, structure.protectedLines);
+  for (const wb of wbBlocks) {
+    const editingRawWb =
+      rawWbLine !== null &&
+      rawWbLine === wb.lineNumber &&
+      selectionIntersectsLines(state, wb.lineNumber, wb.lineNumber);
+    if (!editingRawWb) {
+      pushReplace(
+        wb.from,
+        wb.to,
+        new InlineWhiteboardBlockWidget(
+          wb.alt,
+          wb.boardId,
+          wb.height,
+          wb.from,
+          options.theme
+        )
+      );
+    }
+  }
+
   return Decoration.set(decos, true);
 }
 
@@ -1754,7 +1786,10 @@ export const blockWidgetsField = StateField.define<DecorationSet>({
       tr.selection ||
       tr.reconfigured ||
       tr.effects.some(
-        (e) => e.is(editRawTableLineEffect) || e.is(editRawCodeBlockLineEffect)
+        (e) =>
+          e.is(editRawTableLineEffect) ||
+          e.is(editRawCodeBlockLineEffect) ||
+          e.is(editRawWhiteboardLineEffect)
       )
     ) {
       return buildBlockDecorations(tr.state);

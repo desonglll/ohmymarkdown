@@ -8,9 +8,9 @@
  */
 
 export const WHITEBOARD_URI_PREFIX = 'whiteboard:';
-export const WHITEBOARD_DEFAULT_HEIGHT = 280;
-export const WHITEBOARD_MIN_HEIGHT = 180;
-export const WHITEBOARD_MAX_HEIGHT = 680;
+export const WHITEBOARD_DEFAULT_HEIGHT = 320;
+export const WHITEBOARD_MIN_HEIGHT = 200;
+export const WHITEBOARD_MAX_HEIGHT = 760;
 
 export const WHITEBOARD_UPDATED_EVENT = 'ohmymarkdown:whiteboard-updated';
 
