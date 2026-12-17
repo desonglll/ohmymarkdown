@@ -28,6 +28,11 @@ import {
   type ParsedTable,
 } from './tableParser';
 import { parseWhiteboardUri } from '../../features/whiteboard/whiteboardEmbed';
+import {
+  getCachedDirectOssUrl,
+  invalidateDirectOssUrl,
+  isOssMediaUrl,
+} from '../../utils/mediaUpload';
 
 // ---------------------------------------------------------------------------
 // Constants & Patterns
@@ -461,6 +466,9 @@ class InlineImageWidget extends WidgetType {
     if (this.title) img.title = this.title;
     img.loading = 'lazy';
 
+    const isPrivateOss = isOssMediaUrl(this.src);
+    let retriedOss = false;
+
     const showBroken = (): void => {
       wrap.innerHTML = '';
       const placeholder = document.createElement('span');
@@ -471,11 +479,6 @@ class InlineImageWidget extends WidgetType {
       view.requestMeasure();
     };
 
-    img.addEventListener('load', () => {
-      view.requestMeasure();
-    });
-    img.addEventListener('error', showBroken);
-
     const applySrc = (resolved: string | null): void => {
       if (!resolved) {
         showBroken();
@@ -484,29 +487,74 @@ class InlineImageWidget extends WidgetType {
       img.src = resolved;
     };
 
-    const cached = resolvedImageUrlCache.get(this.src);
-    if (cached) {
-      img.src = cached;
-    } else if (this.getImageUrl && (this.src.startsWith('idb://') || !/^(https?:|data:|blob:)/i.test(this.src))) {
-      const result = this.getImageUrl(this.src);
-      if (result && typeof (result as Promise<string | null>).then === 'function') {
-        void (result as Promise<string | null>).then((url) => {
-          if (url) resolvedImageUrlCache.set(this.src, url);
-          applySrc(url);
-        });
-      } else {
-        const syncUrl = result as string | null;
-        if (syncUrl) {
-          resolvedImageUrlCache.set(this.src, syncUrl);
-          img.src = syncUrl;
-        } else if (/^(https?:|data:|blob:|\/|\.)/i.test(this.src)) {
-          img.src = this.src;
-        } else {
-          showBroken();
+    img.addEventListener('load', () => {
+      view.requestMeasure();
+    });
+    img.addEventListener('error', () => {
+      // If a cached/presigned OSS URL expired (e.g. after laptop sleep), refresh once cleanly
+      if (isPrivateOss && !retriedOss && this.getImageUrl) {
+        retriedOss = true;
+        invalidateDirectOssUrl(this.src);
+        const retryResult = this.getImageUrl(this.src);
+        if (retryResult && typeof (retryResult as Promise<string | null>).then === 'function') {
+          void (retryResult as Promise<string | null>).then((freshUrl) => {
+            if (freshUrl && freshUrl !== img.src) {
+              img.src = freshUrl;
+            } else {
+              showBroken();
+            }
+          });
+          return;
+        }
+        if (typeof retryResult === 'string' && retryResult && retryResult !== img.src) {
+          img.src = retryResult;
+          return;
         }
       }
+      showBroken();
+    });
+
+    if (isPrivateOss) {
+      const cachedOss = getCachedDirectOssUrl(this.src);
+      if (cachedOss) {
+        img.src = cachedOss;
+      } else if (this.getImageUrl) {
+        const result = this.getImageUrl(this.src);
+        if (result && typeof (result as Promise<string | null>).then === 'function') {
+          void (result as Promise<string | null>).then((url) => {
+            applySrc(url);
+          });
+        } else {
+          applySrc(result as string | null);
+        }
+      } else {
+        img.src = this.src;
+      }
     } else {
-      img.src = this.src;
+      const cached = resolvedImageUrlCache.get(this.src);
+      if (cached) {
+        img.src = cached;
+      } else if (this.getImageUrl && (this.src.startsWith('idb://') || !/^(https?:|data:|blob:)/i.test(this.src))) {
+        const result = this.getImageUrl(this.src);
+        if (result && typeof (result as Promise<string | null>).then === 'function') {
+          void (result as Promise<string | null>).then((url) => {
+            if (url) resolvedImageUrlCache.set(this.src, url);
+            applySrc(url);
+          });
+        } else {
+          const syncUrl = result as string | null;
+          if (syncUrl) {
+            resolvedImageUrlCache.set(this.src, syncUrl);
+            img.src = syncUrl;
+          } else if (/^(https?:|data:|blob:|\/|\.)/i.test(this.src)) {
+            img.src = this.src;
+          } else {
+            showBroken();
+          }
+        }
+      } else {
+        img.src = this.src;
+      }
     }
 
     wrap.appendChild(img);

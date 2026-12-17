@@ -18,6 +18,11 @@ import {
 import DOMPurify from 'dompurify';
 import katex from 'katex';
 import type { OutlineItem, TyporaTheme } from '@/types';
+import {
+  getCachedDirectOssUrl,
+  isOssMediaUrl,
+  resolveDirectOssUrl,
+} from '../../utils/mediaUpload';
 import { findNotesCommentRange } from '../notes/noteStore';
 import {
   extractOutline,
@@ -1493,6 +1498,28 @@ class HtmlBlockWidget extends WidgetType {
       content.textContent = this.html;
     }
     container.appendChild(content);
+
+    // Hydrate private OSS media URLs inside raw HTML blocks (e.g. `<img src="..." width="400">`)
+    content.querySelectorAll('img[src], video[src], audio[src], source[src]').forEach((mediaEl) => {
+      const rawSrc = mediaEl.getAttribute('src');
+      if (!rawSrc || !isOssMediaUrl(rawSrc) || rawSrc.includes('Signature=')) return;
+      const cached = getCachedDirectOssUrl(rawSrc);
+      if (cached) {
+        mediaEl.setAttribute('src', cached);
+      } else {
+        mediaEl.removeAttribute('src');
+        void resolveDirectOssUrl(rawSrc).then((signed) => {
+          mediaEl.setAttribute('src', signed);
+          if (mediaEl.tagName === 'SOURCE' && mediaEl.parentElement instanceof HTMLMediaElement) {
+            mediaEl.parentElement.load();
+          }
+          view.requestMeasure();
+        });
+      }
+      if (mediaEl.tagName === 'IMG') {
+        mediaEl.addEventListener('load', () => view.requestMeasure(), { once: true });
+      }
+    });
 
     // Re-measure CodeMirror's HeightMap whenever a <details> block expands or collapses
     content.querySelectorAll('details').forEach((detailsEl) => {

@@ -78,6 +78,28 @@ export function cacheDirectReadUrl(canonicalUrl: string, signedUrl: string, expi
 }
 
 /**
+ * Synchronously returns a still-valid cached presigned GET URL for an OSS media URL,
+ * or `null` if not cached or close to expiry.
+ */
+export function getCachedDirectOssUrl(rawUrl: string): string | null {
+  if (!isOssMediaUrl(rawUrl)) return null;
+  if (rawUrl.includes('Signature=')) return rawUrl;
+  const cached = signedReadCache.get(rawUrl);
+  if (cached && cached.expiresAt - 120_000 > Date.now()) {
+    return cached.signedUrl;
+  }
+  return null;
+}
+
+/**
+ * Invalidates any cached presigned GET URL for `rawUrl` (e.g. after an image 403/load error
+ * caused by an expired signature after laptop sleep).
+ */
+export function invalidateDirectOssUrl(rawUrl: string): void {
+  signedReadCache.delete(rawUrl);
+}
+
+/**
  * Resolves a canonical OSS media URL (`https://<media-bucket>.oss-*.aliyuncs.com/uploads/...`)
  * to a direct browser-fetchable OSS URL (presigned GET when bucket is private, or direct URL
  * when public-read). Zero image/file bytes pass through the backend!
@@ -88,11 +110,8 @@ export async function resolveDirectOssUrl(rawUrl: string): Promise<string> {
   // Already signed
   if (rawUrl.includes('Signature=')) return rawUrl;
 
-  const now = Date.now();
-  const cached = signedReadCache.get(rawUrl);
-  if (cached && cached.expiresAt - 120_000 > now) {
-    return cached.signedUrl;
-  }
+  const cachedUrl = getCachedDirectOssUrl(rawUrl);
+  if (cachedUrl) return cachedUrl;
 
   const existing = inFlightReadRequests.get(rawUrl);
   if (existing) return existing;
@@ -127,6 +146,98 @@ export async function resolveDirectOssUrl(rawUrl: string): Promise<string> {
 
   inFlightReadRequests.set(rawUrl, promise);
   return promise;
+}
+
+/**
+ * Batch-resolves multiple canonical OSS media URLs in a single `/api/v1/media/presign-read`
+ * round-trip (up to 50 per request), reusing any still-valid entries from `signedReadCache`.
+ */
+export async function resolveDirectOssUrlsBatch(rawUrls: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const toFetch: string[] = [];
+
+  for (const raw of rawUrls) {
+    if (!isOssMediaUrl(raw) || raw.includes('Signature=')) {
+      result.set(raw, raw);
+      continue;
+    }
+    const cached = getCachedDirectOssUrl(raw);
+    if (cached) {
+      result.set(raw, cached);
+      continue;
+    }
+    if (!toFetch.includes(raw)) {
+      toFetch.push(raw);
+    }
+  }
+
+  if (toFetch.length === 0 || typeof fetch !== 'function') {
+    return result;
+  }
+
+  for (let i = 0; i < toFetch.length; i += 50) {
+    const chunk = toFetch.slice(i, i + 50);
+    try {
+      const res = await fetch('/api/v1/media/presign-read', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: chunk }),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        urls?: Record<string, { signedUrl?: string; expiresAt?: number }>;
+      };
+      if (data.urls) {
+        for (const [orig, entry] of Object.entries(data.urls)) {
+          if (entry?.signedUrl) {
+            signedReadCache.set(orig, {
+              signedUrl: entry.signedUrl,
+              expiresAt: entry.expiresAt ?? Date.now() + 55 * 60 * 1000,
+            });
+            result.set(orig, entry.signedUrl);
+          }
+        }
+      }
+    } catch {
+      // Leave unresolved URLs as-is gracefully
+    }
+  }
+
+  return result;
+}
+
+const HTML_OSS_ATTR_RE =
+  /\b(src|href|poster)=(["'])(https:\/\/[a-z0-9.-]+\.oss-[a-z0-9-]+\.aliyuncs\.com\/uploads\/[^"'<>]+)\2/gi;
+
+/**
+ * Rewrites unsigned private OSS media URLs inside rendered HTML (`src`/`href`/`poster`)
+ * into short-lived presigned GET URLs so HTML export, Print/PDF, and PPT slides display images.
+ */
+export async function resolveDirectOssUrlsInHtml(html: string): Promise<string> {
+  if (!html || !html.includes('.aliyuncs.com/uploads/')) return html;
+
+  const found = new Set<string>();
+  HTML_OSS_ATTR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = HTML_OSS_ATTR_RE.exec(html)) !== null) {
+    const rawAttrUrl = match[3].replace(/&amp;/g, '&');
+    if (isOssMediaUrl(rawAttrUrl) && !rawAttrUrl.includes('Signature=')) {
+      found.add(rawAttrUrl);
+    }
+  }
+
+  if (found.size === 0) return html;
+  const resolvedMap = await resolveDirectOssUrlsBatch(Array.from(found));
+  if (resolvedMap.size === 0) return html;
+
+  return html.replace(HTML_OSS_ATTR_RE, (full, attr: string, quote: string, rawUrl: string) => {
+    const decoded = rawUrl.replace(/&amp;/g, '&');
+    const signed = resolvedMap.get(decoded);
+    if (!signed || signed === decoded) return full;
+    const escaped = signed.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    return `${attr}=${quote}${escaped}${quote}`;
+  });
 }
 
 function replaceExtension(filename: string, newExt: string): string {

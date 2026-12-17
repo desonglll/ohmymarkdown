@@ -26,6 +26,7 @@ import {
   getWhiteboardThumbnailUrl,
   parseWhiteboardUri,
 } from '@/features/whiteboard/whiteboardEmbed';
+import { resolveDirectOssUrlsInHtml } from '@/utils/mediaUpload';
 
 export type PdfPageSize = 'A4' | 'Letter';
 export type PdfMarginPreset = 'normal' | 'compact' | 'wide';
@@ -1271,6 +1272,10 @@ export async function renderMarkdownToHtml(
     .process(preprocessed);
 
   let sanitizedFragment = sanitizeExportHtml(String(file));
+
+  if (typeof window !== 'undefined' && sanitizedFragment.includes('.aliyuncs.com/uploads/')) {
+    sanitizedFragment = await resolveDirectOssUrlsInHtml(sanitizedFragment);
+  }
 
   if (includeDefaultTitle) {
     const cleanTitle = (title || '').trim().replace(/\.(md|markdown)$/i, '').trim();

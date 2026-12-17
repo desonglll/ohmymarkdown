@@ -5,9 +5,13 @@ import path from 'node:path';
 import { createTypoMarkServer, type TypoMarkServerInstance } from '../index.ts';
 import { OssClient } from '../ossClient.ts';
 import {
+  cacheDirectReadUrl,
   compressImageToTarget,
   formatFileSize,
+  getCachedDirectOssUrl,
+  invalidateDirectOssUrl,
   isOssMediaUrl,
+  resolveDirectOssUrlsInHtml,
 } from '../../src/utils/mediaUpload.ts';
 
 function extractCookie(res: Response): string {
@@ -149,5 +153,30 @@ describe('Dedicated Media OSS Bucket Presigned Direct Upload & Direct Read', () 
     const resSvg = await compressImageToTarget(svgBlob, 'icon.svg');
     expect(resSvg.wasCompressed).toBe(false);
     expect(resSvg.contentType).toBe('image/svg+xml');
+  });
+
+  test('OSS signed-read cache TTL, invalidation, and HTML attribute rewriting work cleanly', async () => {
+    const rawUrl =
+      'https://sd-markdown-media.oss-cn-shanghai.aliyuncs.com/uploads/default/2026/12/a766816f2f275728-image.png';
+    const signedUrl = `${rawUrl}?OSSAccessKeyId=LTAI5t&Expires=1999999999&Signature=abc%2B123`;
+
+    invalidateDirectOssUrl(rawUrl);
+    expect(getCachedDirectOssUrl(rawUrl)).toBeNull();
+
+    // Expired entry is ignored
+    cacheDirectReadUrl(rawUrl, signedUrl, Date.now() + 60_000);
+    expect(getCachedDirectOssUrl(rawUrl)).toBeNull();
+
+    // Valid future entry is returned synchronously and rewritten in HTML
+    cacheDirectReadUrl(rawUrl, signedUrl, Date.now() + 30 * 60_000);
+    expect(getCachedDirectOssUrl(rawUrl)).toBe(signedUrl);
+
+    const html = `<p><img src="${rawUrl}" alt="diagram"></p>`;
+    const rewritten = await resolveDirectOssUrlsInHtml(html);
+    expect(rewritten).toContain('Signature=abc%2B123');
+    expect(rewritten).toContain('&amp;Expires=1999999999&amp;Signature=abc%2B123');
+
+    invalidateDirectOssUrl(rawUrl);
+    expect(getCachedDirectOssUrl(rawUrl)).toBeNull();
   });
 });
