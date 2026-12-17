@@ -34,6 +34,7 @@
 .typora-editor-host .cm-editor .cm-content {
   flex: 0 1 var(--editor-max-width, 840px) !important;
   max-width: var(--editor-max-width, 840px) !important;
+  min-width: 0 !important;
   width: 100% !important;
   margin-top: 0 !important;
   margin-bottom: 0 !important;
@@ -1916,40 +1917,42 @@
   opacity: 1 !important;
 }
 
-/* Source Code Mode (Classic Typora clean monospace editor) */
+/* Source Code Mode (Classic Typora centered monospace editor — gutters + code centered as one unit) */
 .typora-editor-host .cm-editor.cm-source-mode {
   box-sizing: border-box;
-  transition: padding-left 180ms ease;
+  transition: padding-left 180ms ease, padding-right 180ms ease;
 }
 
 .typora-editor-host.has-left-outline .cm-editor.cm-source-mode {
   padding-left: 236px;
 }
 
-.typora-editor-host .cm-editor.cm-source-mode .cm-content {
+.typora-editor-host.has-margin-notes .cm-editor.cm-source-mode {
+  padding-right: 268px;
+}
+
+.typora-editor-host .cm-editor.cm-source-mode .cm-gutters {
+  background-color: var(--bg-color);
+  border-right: 1px solid var(--subtle-border-color);
+  padding-right: 8px;
+  margin-left: auto !important;
+  margin-right: 12px;
+}
+
+.typora-editor-host .cm-editor.cm-source-mode .cm-content,
+.typora-editor-host.has-left-outline:not(.has-margin-notes) .cm-editor.cm-source-mode .cm-content,
+.typora-editor-host.has-margin-notes:not(.has-left-outline) .cm-editor.cm-source-mode .cm-content,
+.typora-editor-host.has-left-outline.has-margin-notes .cm-editor.cm-source-mode .cm-content {
   font-family: var(--font-mono);
   font-size: calc(var(--editor-font-size, 16px) * 0.91);
   line-height: 1.68;
-  flex: 1 1 auto !important;
-  max-width: min(var(--editor-max-width, 860px) + 80px, 960px) !important;
+  flex: 0 1 var(--editor-max-width, 840px) !important;
+  max-width: var(--editor-max-width, 840px) !important;
+  min-width: 0 !important;
+  width: 100% !important;
   margin-left: 0 !important;
   margin-right: auto !important;
-  padding: 28px 44px 50vh !important;
-}
-
-.typora-editor-host.has-left-outline:not(.has-margin-notes) .cm-editor.cm-source-mode .cm-content {
-  flex: 1 1 auto !important;
-  max-width: min(var(--editor-max-width, 860px) + 80px, 960px) !important;
-  margin-left: 0 !important;
-  margin-right: auto !important;
-}
-
-.typora-editor-host.has-margin-notes:not(.has-left-outline) .cm-editor.cm-source-mode .cm-content,
-.typora-editor-host.has-left-outline.has-margin-notes .cm-editor.cm-source-mode .cm-content {
-  flex: 1 1 auto !important;
-  max-width: min(var(--editor-max-width, 860px) + 80px, calc(100% - 268px)) !important;
-  margin-left: 0 !important;
-  margin-right: auto !important;
+  padding: 28px 36px 50vh 16px !important;
 }
 
 /* Typewriter Mode: keep active line dead-center vertically (50% viewport)
@@ -1969,23 +1972,24 @@
   border-radius: 3px;
 }
 
-.cm-source-mode .cm-gutters {
-  background-color: var(--bg-color);
-  border-right: 1px solid var(--subtle-border-color);
-  padding-right: 6px;
-  margin-right: 12px;
-}
-
-.typora-editor-host.has-left-outline .cm-editor.cm-source-mode .cm-gutters {
-  border-left: 1px solid var(--subtle-border-color);
-}
-
 .cm-source-mode .cm-lineNumbers .cm-gutterElement {
   font-family: var(--font-mono);
   font-size: 0.8em;
   color: var(--syntax-marker-color);
   padding: 0 8px 0 10px;
   min-width: 34px;
+}
+
+@media (max-width: 767px) {
+  .typora-editor-host.has-left-outline .cm-editor.cm-source-mode,
+  .typora-editor-host.has-margin-notes .cm-editor.cm-source-mode {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .typora-editor-host .cm-editor.cm-source-mode .cm-content {
+    padding: 20px 16px 40vh 8px !important;
+  }
 }
 
 /* --------------------------------------------------------------------------
