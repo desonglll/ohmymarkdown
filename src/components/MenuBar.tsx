@@ -19,6 +19,7 @@ import {
   Plus,
   Presentation,
   Question,
+  Shapes,
   ShareNetwork,
   ShieldCheck,
   SidebarSimple,
@@ -76,7 +77,8 @@ export interface MenuBarProps {
   onChangeFontSize?: (fontSize: number) => void;
   presentationMode?: boolean;
   livePptOpen?: boolean;
-  onSelectViewMode?: (mode: 'preview' | 'source' | 'ppt') => void;
+  whiteboardMode?: boolean;
+  onSelectViewMode?: (mode: 'preview' | 'source' | 'ppt' | 'whiteboard') => void;
   onShareDoc?: () => void;
 }
 
@@ -125,6 +127,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onChangeFontSize,
   presentationMode = false,
   livePptOpen = false,
+  whiteboardMode = false,
   onSelectViewMode,
   onShareDoc,
 }) => {
@@ -600,9 +603,23 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 {
                   label: t('menu.pptMode'),
                   icon: <Presentation className="w-4 h-4" weight="duotone" />,
-                  active: presentationMode,
-                  onClick: () => onAction('view.togglePresentationMode'),
+                  active: presentationMode && !whiteboardMode,
+                  onClick: () =>
+                    onSelectViewMode
+                      ? onSelectViewMode('ppt')
+                      : onAction('view.togglePresentationMode'),
                 },
+                ...(onSelectViewMode
+                  ? [
+                      {
+                        label: pick('Excalidraw 白板', 'Whiteboard', 'ホワイトボード'),
+                        icon: <Shapes className="w-4 h-4" weight="duotone" />,
+                        active: whiteboardMode,
+                        onClick: () =>
+                          onSelectViewMode(whiteboardMode ? 'preview' : 'whiteboard'),
+                      },
+                    ]
+                  : []),
                 ...(onShareDoc && activeDoc
                   ? [
                       {
@@ -1108,7 +1125,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               <MagicWand className="w-3.5 h-3.5" weight="duotone" />
             </button>
 
-            {/* 4-Mode View Switcher Pill: Warm Stone Segmented Track */}
+            {/* 5-Mode View Switcher Pill: Warm Stone Segmented Track */}
             <div
               role="group"
               aria-label={pick('视图模式', 'View Mode', '表示モード')}
@@ -1124,7 +1141,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 }
                 title={pick('Markdown 预览', 'Live Preview', 'プレビュー')}
                 className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  !presentationMode && !settings.sourceMode ? 'is-active' : ''
+                  !whiteboardMode && !presentationMode && !settings.sourceMode ? 'is-active' : ''
                 }`}
               >
                 <Eye className="w-3 h-3" weight="duotone" />
@@ -1140,7 +1157,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 }
                 title={`${t('menu.sourceMode')} (${sc('view.toggleSourceMode')})`}
                 className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  !presentationMode && settings.sourceMode ? 'is-active' : ''
+                  !whiteboardMode && !presentationMode && settings.sourceMode ? 'is-active' : ''
                 }`}
               >
                 <Code className="w-3 h-3" weight="regular" />
@@ -1149,10 +1166,15 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onAction('view.toggleLivePptSidebar')}
+                onClick={() => {
+                  if (whiteboardMode && onSelectViewMode) {
+                    onSelectViewMode('preview');
+                  }
+                  onAction('view.toggleLivePptSidebar');
+                }}
                 title={t('menu.livePptPreview')}
                 className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  !presentationMode && livePptOpen ? 'is-active' : ''
+                  !whiteboardMode && !presentationMode && livePptOpen ? 'is-active' : ''
                 }`}
               >
                 <SplitHorizontal className="w-3 h-3" weight="duotone" />
@@ -1168,12 +1190,30 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 }
                 title={`${t('menu.pptMode')} (${sc('view.togglePresentationMode')})`}
                 className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  presentationMode ? 'is-active' : ''
+                  !whiteboardMode && presentationMode ? 'is-active' : ''
                 }`}
               >
                 <Presentation className="w-3 h-3" weight="duotone" />
                 <span>{pick('演示', 'PPT', 'PPT')}</span>
               </button>
+              {onSelectViewMode ? (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onSelectViewMode('whiteboard')}
+                  title={pick(
+                    'Excalidraw 独立白板空间（OSS 云端同步）',
+                    'Excalidraw Whiteboard Studio (Isolated OSS Storage)',
+                    'Excalidraw ホワイトボード（OSS 同期）'
+                  )}
+                  className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
+                    whiteboardMode ? 'is-active' : ''
+                  }`}
+                >
+                  <Shapes className="w-3 h-3" weight="duotone" />
+                  <span>{pick('白板', 'Board', 'ボード')}</span>
+                </button>
+              ) : null}
             </div>
 
             {/* Quick Theme Switcher (Radix DropdownMenu) */}

@@ -21,6 +21,7 @@
     "@codemirror/search": "^6.5.0",
     "@codemirror/state": "^6.5.0",
     "@codemirror/view": "^6.36.0",
+    "@excalidraw/excalidraw": "^0.18.1",
     "@floating-ui/react": "^0.27.20",
     "@headless-tree/core": "^1.8.1",
     "@headless-tree/react": "^1.8.1",

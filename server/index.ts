@@ -36,6 +36,10 @@ import {
   sanitizeSharedMarkdown,
 } from './shareService.ts';
 import {
+  WhiteboardError,
+  WhiteboardManager,
+} from './whiteboardService.ts';
+import {
   DurableStorageEngine,
   MAX_ASSET_BYTES,
   StorageConflictError,
@@ -455,6 +459,12 @@ export async function createTypoMarkServer(
     disableRateLimit: options.disableRateLimit,
   });
   await ai.init();
+
+  const whiteboards = new WhiteboardManager({
+    oss,
+    dataDir,
+    ossPrefix: storage.ossPrefix,
+  });
 
   const resolvedStaticDir = (() => {
     const raw = (options.staticDir ?? process.env.STATIC_DIR ?? '').trim();
@@ -1966,6 +1976,105 @@ export async function createTypoMarkServer(
         return jsonResponse(req, { error: 'Method not allowed' }, 405);
       }
 
+      // ---- Strictly Isolated Excalidraw Whiteboards (/api/v1/whiteboards) ----
+      // Stored separately from Markdown docs under workspaces/<ws>/whiteboards/ (Local WAL + OSS)
+      if (pathname === '/api/v1/whiteboards') {
+        const sessionUser = requireAuth(req, method === 'GET' ? 'read' : 'write');
+        const ws = validateWorkspaceId(sessionUser.workspaceId);
+        if (method === 'GET') {
+          const boards = await whiteboards.list(ws);
+          return jsonResponse(req, {
+            boards,
+            storageBackend: oss.isCloudEnabled ? 'oss' : 'local',
+          });
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody<{
+            title?: string;
+            scene?: unknown;
+            thumbnailSvg?: string;
+          }>(req, 18 * 1024 * 1024);
+          const board = await whiteboards.create(ws, body);
+          return jsonResponse(req, { board }, 201);
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
+      if (pathname.startsWith('/api/v1/whiteboards/')) {
+        const rest = pathname.slice('/api/v1/whiteboards/'.length).split('/');
+        const boardId = safeDecodeSegment(rest[0] ?? '');
+
+        if (rest.length === 2 && rest[1] === 'thumbnail' && method === 'GET') {
+          const sessionUser = requireAuth(req, 'read');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const svg = await whiteboards.getThumbnail(ws, boardId);
+          if (!svg) {
+            return new Response(null, { status: 404, headers: buildCorsHeaders(req) });
+          }
+          return new Response(svg, {
+            status: 200,
+            headers: {
+              ...buildCorsHeaders(req),
+              'Content-Type': 'image/svg+xml; charset=utf-8',
+              'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'private, max-age=300',
+            },
+          });
+        }
+
+        if (rest.length === 2 && rest[1] === 'duplicate' && method === 'POST') {
+          const sessionUser = requireAuth(req, 'write');
+          const ws = validateWorkspaceId(sessionUser.workspaceId);
+          const board = await whiteboards.duplicate(ws, boardId);
+          return jsonResponse(req, { board }, 201);
+        }
+
+        if (rest.length === 1) {
+          if (method === 'GET') {
+            const sessionUser = requireAuth(req, 'read');
+            const ws = validateWorkspaceId(sessionUser.workspaceId);
+            const board = await whiteboards.get(ws, boardId);
+            if (!board) {
+              return jsonResponse(req, { error: 'Whiteboard not found' }, 404);
+            }
+            return jsonResponse(req, { board });
+          }
+          if (method === 'PUT') {
+            const sessionUser = requireAuth(req, 'write');
+            const ws = validateWorkspaceId(sessionUser.workspaceId);
+            const body = await readJsonBody<{
+              title?: string;
+              scene?: unknown;
+              thumbnailSvg?: string;
+              baseVersion?: number;
+            }>(req, 18 * 1024 * 1024);
+            const board = await whiteboards.save(ws, boardId, {
+              title: body.title,
+              scene: body.scene,
+              thumbnailSvg: body.thumbnailSvg,
+              baseVersion: body.baseVersion,
+            });
+            return jsonResponse(req, { board });
+          }
+          if (method === 'PATCH') {
+            const sessionUser = requireAuth(req, 'write');
+            const ws = validateWorkspaceId(sessionUser.workspaceId);
+            const body = await readJsonBody<{ title?: string }>(req);
+            const board = await whiteboards.rename(ws, boardId, body.title);
+            return jsonResponse(req, { board });
+          }
+          if (method === 'DELETE') {
+            const sessionUser = requireAuth(req, 'write');
+            const ws = validateWorkspaceId(sessionUser.workspaceId);
+            await whiteboards.delete(ws, boardId);
+            return jsonResponse(req, { ok: true, id: boardId });
+          }
+        }
+
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
       // ---- Authenticated & Strictly Workspace-Isolated Single Document & Sub-resources ----
       if (pathname.startsWith('/api/v1/docs/')) {
         const sessionUser = requireAuth(req);
@@ -2492,6 +2601,9 @@ export async function createTypoMarkServer(
       }
       if (err instanceof StorageConflictError) {
         return jsonResponse(req, { error: err.message, conflict: true, doc: err.doc }, 409);
+      }
+      if (err instanceof WhiteboardError) {
+        return jsonResponse(req, { error: err.message }, err.status);
       }
       console.error(`[server] Error handling ${method} ${pathname}:`, err);
       return jsonResponse(req, { error: 'Internal server error' }, 500);

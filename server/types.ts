@@ -248,3 +248,26 @@ export interface PublicShareInfo {
   allowDownload: boolean;
   viewCount: number;
 }
+
+export interface ExcalidrawSceneData {
+  type: 'excalidraw';
+  version: number;
+  source: string;
+  elements: unknown[];
+  appState: Record<string, unknown>;
+  files: Record<string, unknown>;
+}
+
+export interface WhiteboardSummary {
+  id: string;
+  title: string;
+  version: number;
+  elementCount: number;
+  hasThumbnail: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WhiteboardDetail extends WhiteboardSummary {
+  scene: ExcalidrawSceneData;
+}

@@ -1,10 +1,46 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * Self-hosts @excalidraw/excalidraw bundled fonts under `/excalidraw-assets/fonts/`
+ * so Excalidraw renders offline / in mainland China without external CDN calls,
+ * and upgrades automatically whenever `@excalidraw/excalidraw` is bumped.
+ */
+function excalidrawAssetsPlugin(): Plugin {
+  const srcFontsDir = path.resolve(
+    import.meta.dirname,
+    'node_modules/@excalidraw/excalidraw/dist/prod/fonts'
+  );
+  return {
+    name: 'ohmymarkdown-excalidraw-assets',
+    configureServer(server) {
+      server.middlewares.use('/excalidraw-assets/fonts', (req, res, next) => {
+        const rel = decodeURIComponent((req.url || '').split('?')[0]).replace(/^\/+/, '');
+        const target = path.resolve(srcFontsDir, rel);
+        if (!target.startsWith(srcFontsDir) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+          next();
+          return;
+        }
+        if (target.endsWith('.woff2')) res.setHeader('Content-Type', 'font/woff2');
+        else if (target.endsWith('.ttf')) res.setHeader('Content-Type', 'font/ttf');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        fs.createReadStream(target).pipe(res);
+      });
+    },
+    closeBundle() {
+      if (!fs.existsSync(srcFontsDir)) return;
+      const destFontsDir = path.resolve(import.meta.dirname, 'dist/excalidraw-assets/fonts');
+      fs.mkdirSync(destFontsDir, { recursive: true });
+      fs.cpSync(srcFontsDir, destFontsDir, { recursive: true, force: true });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), excalidrawAssetsPlugin()],
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, 'src'),
@@ -70,6 +106,11 @@ export default defineConfig({
               name: 'pptx-vendor',
               priority: 26,
               test: /node_modules\/(pptxgenjs|jszip)\//,
+            },
+            {
+              name: 'excalidraw-vendor',
+              priority: 25,
+              test: /node_modules\/(@excalidraw|roughjs|perfect-freehand|points-on-curve|jotai|jotai-scope|pica|pako|open-color|png-chunk|fractional-indexing|fuzzy|browser-fs-access|tunnel-rat)\//,
             },
             {
               name: 'mermaid-vendor',

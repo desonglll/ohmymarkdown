@@ -94,6 +94,11 @@ const SubpageDrawer = lazy(() =>
     default: m.SubpageDrawer,
   }))
 );
+const WhiteboardStudio = lazy(() =>
+  import('./features/whiteboard/WhiteboardStudio').then((m) => ({
+    default: m.WhiteboardStudio,
+  }))
+);
 const SubpageExtractModal = lazy(() =>
   import('./components/SubpageExtractModal').then((m) => ({
     default: m.SubpageExtractModal,
@@ -287,6 +292,7 @@ export function App() {
   const [inlineMarginMode, setInlineMarginMode] = useState(true);
   const [mobileNotesOpen, setMobileNotesOpen] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
+  const [whiteboardMode, setWhiteboardMode] = useState(false);
   const [presentationLaunch, setPresentationLaunch] = useState<{
     slideIndex: number;
     splitMode: SlideSplitMode;
@@ -1734,8 +1740,15 @@ export function App() {
         }}
         presentationMode={presentationMode}
         livePptOpen={livePptOpen}
-        onShareDoc={activeDoc ? () => setShareDocId(activeDoc.id) : undefined}
+        whiteboardMode={whiteboardMode}
+        onShareDoc={!whiteboardMode && activeDoc ? () => setShareDocId(activeDoc.id) : undefined}
         onSelectViewMode={(mode) => {
+          if (mode === 'whiteboard') {
+            setPresentationMode(false);
+            setWhiteboardMode(true);
+            return;
+          }
+          setWhiteboardMode(false);
           if (mode === 'ppt') {
             setPresentationMode(true);
           } else if (mode === 'source') {
@@ -1791,6 +1804,52 @@ export function App() {
         </div>
       ) : null}
 
+      {/* Dedicated Excalidraw Whiteboard Studio (Isolated from Markdown Docs) OR Markdown Workspace */}
+      {whiteboardMode ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <AppErrorBoundary level="panel" title="Excalidraw 白板加载异常">
+            <Suspense
+              fallback={
+                <div
+                  className="flex-1 flex items-center justify-center text-sm"
+                  style={{ color: 'var(--ui-ink-muted)' }}
+                >
+                  正在加载 Excalidraw 白板工作室…
+                </div>
+              }
+            >
+              <WhiteboardStudio
+                isDark={settings.theme === 'night'}
+                hasActiveMarkdownDoc={Boolean(activeDoc)}
+                onExitToMarkdown={() => setWhiteboardMode(false)}
+                onInsertPngIntoMarkdown={
+                  activeDoc
+                    ? async (blob, boardTitle) => {
+                        const safeFile = `${
+                          boardTitle.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 48) || 'whiteboard'
+                        }.png`;
+                        const url = await uploadMediaDirectToOss(
+                          blob,
+                          safeFile,
+                          uploadImageAsset
+                        );
+                        const alt = boardTitle.replace(/[\[\]]/g, '').trim() || 'whiteboard';
+                        const mdSnippet = `\n\n![${alt}](${url})\n`;
+                        updateDocumentContentById(
+                          activeDoc.id,
+                          `${activeDoc.content.trimEnd()}${mdSnippet}`
+                        );
+                        setWhiteboardMode(false);
+                        toast.success(`已将白板「${boardTitle}」图片插入当前文档`);
+                      }
+                    : undefined
+                }
+              />
+            </Suspense>
+          </AppErrorBoundary>
+        </div>
+      ) : (
+      <>
       {/* Main Split Workspace: Collapsible Left Sidebar (Drawer on Mobile) + Seamless Typora Canvas */}
       <div className="flex-1 min-h-0 flex overflow-clip">
         <Sidebar
@@ -2324,6 +2383,8 @@ export function App() {
           }
         />
       ) : null}
+      </>
+      )}
 
       {/* On-Demand Lazy Modals & Palettes (mounted & fetched only when opened) */}
       {globalSearchOpen ? (
