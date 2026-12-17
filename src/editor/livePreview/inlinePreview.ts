@@ -31,7 +31,9 @@ import {
   type ParsedTable,
 } from './tableParser';
 import { parseWhiteboardUri } from '../../features/whiteboard/whiteboardEmbed';
+import { findNotesCommentRange } from '../notes/noteStore';
 import {
+  computeMovedLineDocument,
   formatImageWidthCss,
   MIN_IMAGE_WIDTH_PX,
   parseImageSpec,
@@ -825,6 +827,292 @@ class InlineImageWidget extends WidgetType {
       toolbar.appendChild(srcBtn);
 
       frame.appendChild(toolbar);
+
+      // Top-left floating drag-to-reorder grip pill (also supports dragging directly on the image!)
+      const dragGrip = document.createElement('button');
+      dragGrip.type = 'button';
+      dragGrip.className = 'cm-md-image-drag-grip';
+      dragGrip.title = '按住上下拖动，调整图片在文档中的位置（也可直接拖住图片移动）';
+      dragGrip.setAttribute('aria-label', '拖动调整图片位置');
+      dragGrip.innerHTML =
+        '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+        '<circle cx="5.5" cy="3.5" r="1.25"/><circle cx="10.5" cy="3.5" r="1.25"/>' +
+        '<circle cx="5.5" cy="8" r="1.25"/><circle cx="10.5" cy="8" r="1.25"/>' +
+        '<circle cx="5.5" cy="12.5" r="1.25"/><circle cx="10.5" cy="12.5" r="1.25"/>' +
+        '</svg>';
+      dragGrip.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      frame.appendChild(dragGrip);
+
+      const attachImageReorderDrag = (triggerEl: HTMLElement, thresholdPx: number) => {
+        triggerEl.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+          const targetNode = e.target as HTMLElement | null;
+          if (targetNode?.closest('.cm-md-image-handle, .cm-md-image-toolbar, .cm-md-image-meta-editor')) {
+            return;
+          }
+
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            triggerEl.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore unsupported capture
+          }
+
+          const startX = e.clientX;
+          const startY = e.clientY;
+          let dragStarted = false;
+          let latestClientY = startY;
+          let autoScrollRaf: number | null = null;
+
+          const docNow = view.state.doc;
+          const safeFrom = Math.max(0, Math.min(this.from, docNow.length));
+          const origLine = docNow.lineAt(safeFrom);
+          const origLineNum = origLine.number;
+
+          let ghost: HTMLDivElement | null = null;
+          let dropLine: HTMLDivElement | null = null;
+          let targetLineNum: number | null = null;
+          let insertAfter = false;
+
+          const getEditableLineBounds = () => {
+            const doc = view.state.doc;
+            const cachedStruct = view.state.field(documentStructureField, false)?.structure;
+            let minLineNum = 1;
+            if (cachedStruct?.frontmatter) {
+              minLineNum = Math.min(doc.lines, cachedStruct.frontmatter.endLine + 1);
+            }
+            let maxLineNum = doc.lines;
+            const notesRange = findNotesCommentRange(doc.toString());
+            if (notesRange) {
+              const notesStartLine = doc.lineAt(Math.max(0, Math.min(notesRange.from, doc.length))).number;
+              maxLineNum = Math.max(minLineNum, notesStartLine - 1);
+            }
+            return { minLineNum, maxLineNum, structure: cachedStruct };
+          };
+
+          const snapOutOfAtomicBlock = (
+            rawLineNum: number,
+            rawAfter: boolean,
+            structure: DocumentStructure | null | undefined,
+            minLineNum: number,
+            maxLineNum: number
+          ): { lineNum: number; after: boolean } => {
+            let ln = Math.max(minLineNum, Math.min(maxLineNum, rawLineNum));
+            let after = rawAfter;
+            if (!structure) return { lineNum: ln, after };
+
+            const codeBlock = structure.codeBlocks.find(
+              (b) => ln >= b.startLine && ln <= b.endLine
+            );
+            if (codeBlock) {
+              const mid = (codeBlock.startLine + codeBlock.endLine) / 2;
+              return ln <= mid
+                ? { lineNum: Math.max(minLineNum, codeBlock.startLine), after: false }
+                : { lineNum: Math.min(maxLineNum, codeBlock.endLine), after: true };
+            }
+
+            const mathBlock = structure.mathBlocks.find(
+              (b) => ln >= b.startLine && ln <= b.endLine
+            );
+            if (mathBlock) {
+              const mid = (mathBlock.startLine + mathBlock.endLine) / 2;
+              return ln <= mid
+                ? { lineNum: Math.max(minLineNum, mathBlock.startLine), after: false }
+                : { lineNum: Math.min(maxLineNum, mathBlock.endLine), after: true };
+            }
+
+            const htmlBlock = structure.htmlBlocks.find(
+              (b) => ln >= b.startLine && ln <= b.endLine
+            );
+            if (htmlBlock) {
+              const mid = (htmlBlock.startLine + htmlBlock.endLine) / 2;
+              return ln <= mid
+                ? { lineNum: Math.max(minLineNum, htmlBlock.startLine), after: false }
+                : { lineNum: Math.min(maxLineNum, htmlBlock.endLine), after: true };
+            }
+
+            return { lineNum: ln, after };
+          };
+
+          const computeTarget = (clientY: number) => {
+            const scrollDOM = view.scrollDOM;
+            const scrollRect = scrollDOM.getBoundingClientRect();
+            const contentRect = view.contentDOM.getBoundingClientRect();
+            const probeX = Math.min(contentRect.left + 28, contentRect.right - 8);
+            const clampedY = Math.max(scrollRect.top + 4, Math.min(clientY, scrollRect.bottom - 4));
+            const pos = view.posAtCoords({ x: probeX, y: clampedY });
+
+            const doc = view.state.doc;
+            const rawLine =
+              pos !== null
+                ? doc.lineAt(pos)
+                : clientY <= scrollRect.top + 52
+                  ? doc.line(1)
+                  : doc.line(doc.lines);
+
+            const rawCoords = view.coordsAtPos(rawLine.from);
+            const rawBlock = view.lineBlockAt(rawLine.from);
+            const rawTop = rawCoords
+              ? rawCoords.top
+              : contentRect.top + rawBlock.top - scrollDOM.scrollTop;
+            const rawAfter = clientY > rawTop + Math.max(12, rawBlock.height / 2);
+
+            const { minLineNum, maxLineNum, structure } = getEditableLineBounds();
+            const snapped = snapOutOfAtomicBlock(
+              rawLine.number,
+              rawAfter,
+              structure,
+              minLineNum,
+              maxLineNum
+            );
+
+            targetLineNum = snapped.lineNum;
+            insertAfter = snapped.after;
+
+            if (dropLine) {
+              const snappedLine = doc.line(snapped.lineNum);
+              const snappedCoords = view.coordsAtPos(snappedLine.from);
+              const snappedBlock = view.lineBlockAt(snappedLine.from);
+              const lineTop = snappedCoords
+                ? snappedCoords.top
+                : contentRect.top + snappedBlock.top - scrollDOM.scrollTop;
+              const indicatorY = snapped.after ? lineTop + snappedBlock.height : lineTop;
+              dropLine.style.display = 'block';
+              dropLine.style.left = `${contentRect.left + 12}px`;
+              dropLine.style.width = `${Math.max(140, contentRect.width - 24)}px`;
+              dropLine.style.top = `${Math.round(indicatorY)}px`;
+            }
+          };
+
+          const runAutoScroll = () => {
+            if (!dragStarted) return;
+            const scrollDOM = view.scrollDOM;
+            const rect = scrollDOM.getBoundingClientRect();
+            const edge = 56;
+            let delta = 0;
+            if (latestClientY < rect.top + edge) {
+              delta = -Math.max(5, Math.round(((rect.top + edge - latestClientY) / edge) * 18));
+            } else if (latestClientY > rect.bottom - edge) {
+              delta = Math.max(5, Math.round(((latestClientY - (rect.bottom - edge)) / edge) * 18));
+            }
+            if (delta !== 0) {
+              scrollDOM.scrollTop = Math.max(0, scrollDOM.scrollTop + delta);
+              computeTarget(latestClientY);
+            }
+            autoScrollRaf = requestAnimationFrame(runAutoScroll);
+          };
+
+          const startVisualDrag = (cx: number, cy: number) => {
+            dragStarted = true;
+            frame.classList.add('is-dragging');
+
+            ghost = document.createElement('div');
+            ghost.className = 'cm-md-image-drag-ghost';
+            if (img.currentSrc || img.src) {
+              const thumb = document.createElement('img');
+              thumb.src = img.currentSrc || img.src;
+              thumb.alt = '';
+              thumb.className = 'cm-md-image-drag-ghost-thumb';
+              ghost.appendChild(thumb);
+            }
+            const label = document.createElement('span');
+            const labelText = (this.title || displayAlt || '图片').trim();
+            label.textContent = `移动「${labelText.slice(0, 18)}${labelText.length > 18 ? '…' : ''}」`;
+            ghost.appendChild(label);
+            ghost.style.left = `${cx + 16}px`;
+            ghost.style.top = `${cy - 18}px`;
+            document.body.appendChild(ghost);
+
+            dropLine = document.createElement('div');
+            dropLine.className = 'cm-md-image-drop-line';
+            dropLine.style.display = 'none';
+            document.body.appendChild(dropLine);
+
+            autoScrollRaf = requestAnimationFrame(runAutoScroll);
+          };
+
+          const onPointerMove = (moveEvt: PointerEvent) => {
+            latestClientY = moveEvt.clientY;
+            if (!dragStarted) {
+              if (Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY) < thresholdPx) {
+                return;
+              }
+              startVisualDrag(moveEvt.clientX, moveEvt.clientY);
+            }
+            if (ghost) {
+              ghost.style.left = `${moveEvt.clientX + 16}px`;
+              ghost.style.top = `${moveEvt.clientY - 18}px`;
+            }
+            computeTarget(moveEvt.clientY);
+          };
+
+          const finishDrag = (upEvt: PointerEvent) => {
+            triggerEl.removeEventListener('pointermove', onPointerMove);
+            triggerEl.removeEventListener('pointerup', finishDrag);
+            triggerEl.removeEventListener('pointercancel', finishDrag);
+            if (autoScrollRaf !== null) {
+              cancelAnimationFrame(autoScrollRaf);
+              autoScrollRaf = null;
+            }
+            try {
+              if (triggerEl.hasPointerCapture(upEvt.pointerId)) {
+                triggerEl.releasePointerCapture(upEvt.pointerId);
+              }
+            } catch {
+              // Ignore
+            }
+            frame.classList.remove('is-dragging');
+            ghost?.remove();
+            dropLine?.remove();
+
+            if (!dragStarted) return;
+
+            suppressNextClick = true;
+            window.setTimeout(() => {
+              suppressNextClick = false;
+            }, 90);
+
+            if (targetLineNum === null) return;
+            const doc = view.state.doc;
+            const { minLineNum, maxLineNum } = getEditableLineBounds();
+            const moved = computeMovedLineDocument(
+              doc.toString(),
+              origLineNum,
+              targetLineNum,
+              insertAfter,
+              { minLineNum, maxLineNum }
+            );
+            if (!moved) return;
+
+            const nextLines = moved.nextText.split('\n');
+            const afterLineNum = Math.min(moved.movedLineNumber + 1, nextLines.length);
+            let nextCursorOffset = 0;
+            for (let i = 0; i < afterLineNum - 1; i++) {
+              nextCursorOffset += nextLines[i].length + 1;
+            }
+
+            view.dispatch({
+              changes: { from: 0, to: doc.length, insert: moved.nextText },
+              selection: { anchor: Math.min(nextCursorOffset, moved.nextText.length) },
+              scrollIntoView: true,
+              userEvent: 'move.image',
+            });
+          };
+
+          triggerEl.addEventListener('pointermove', onPointerMove);
+          triggerEl.addEventListener('pointerup', finishDrag);
+          triggerEl.addEventListener('pointercancel', finishDrag);
+        });
+      };
+
+      // Both the dedicated top-left `⋮⋮` grip (4px threshold) and pressing directly on the image (7px threshold) reorder smoothly!
+      attachImageReorderDrag(dragGrip, 4);
+      attachImageReorderDrag(img, 7);
     }
 
     wrap.appendChild(frame);
@@ -1079,7 +1367,7 @@ class InlineImageWidget extends WidgetType {
         e.stopPropagation();
         return;
       }
-      if (target?.closest('.cm-md-image-handle, .cm-md-image-toolbar, .cm-md-image-meta')) {
+      if (target?.closest('.cm-md-image-handle, .cm-md-image-toolbar, .cm-md-image-drag-grip, .cm-md-image-meta')) {
         e.preventDefault();
         e.stopPropagation();
         return;

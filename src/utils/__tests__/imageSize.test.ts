@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  computeMovedLineDocument,
   formatImageWidthCss,
   parseImageSpec,
   rewriteMarkdownImageMeta,
@@ -89,5 +90,40 @@ describe('Inline image resizing helpers & export fidelity', () => {
     expect(html).toContain('width:50%;max-width:100%;height:auto;');
     expect(html.includes('#w=420')).toBe(false);
     expect(html.includes('#w=50%')).toBe(false);
+  });
+
+  test('computeMovedLineDocument reorders standalone image lines up/down and respects frontmatter/notes bounds', () => {
+    const doc = [
+      '---',
+      'title: Demo',
+      '---',
+      'Paragraph A',
+      '![图1](https://example.com/1.png#w=480)',
+      'Paragraph B',
+      'Paragraph C',
+      '<!-- typomark:notes [] -->',
+    ].join('\n');
+
+    // Move image down after Paragraph C (line 7)
+    const movedDown = computeMovedLineDocument(doc, 5, 7, true, {
+      minLineNum: 4,
+      maxLineNum: 7,
+    });
+    expect(movedDown !== null).toBe(true);
+    expect(movedDown!.movedLineNumber).toBe(7);
+    expect(movedDown!.nextText.split('\n')[6]).toBe('![图1](https://example.com/1.png#w=480)');
+
+    // Move image up above frontmatter attempt -> clamped safely to line 4 (below frontmatter!)
+    const movedUp = computeMovedLineDocument(doc, 5, 1, false, {
+      minLineNum: 4,
+      maxLineNum: 7,
+    });
+    expect(movedUp !== null).toBe(true);
+    expect(movedUp!.movedLineNumber).toBe(4);
+    expect(movedUp!.nextText.split('\n')[3]).toBe('![图1](https://example.com/1.png#w=480)');
+
+    // Dropping right onto its own slot is a no-op
+    expect(computeMovedLineDocument(doc, 5, 5, false, { minLineNum: 4, maxLineNum: 7 })).toBeNull();
+    expect(computeMovedLineDocument(doc, 5, 5, true, { minLineNum: 4, maxLineNum: 7 })).toBeNull();
   });
 });

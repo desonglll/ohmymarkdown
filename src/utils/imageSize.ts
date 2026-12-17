@@ -168,3 +168,54 @@ export function rewriteMarkdownImageMeta(
 
   return `![${nextAlt}](${leadWs}${openAngle}${nextSrc}${closeAngle}${titleSegment}${trailWs})`;
 }
+
+export interface MoveLineResult {
+  nextText: string;
+  movedLineNumber: number; // 1-based line number of the moved line in `nextText`
+}
+
+/**
+ * Pure helper that moves a standalone block line (e.g. an image `![alt](url)`)
+ * from 1-based `origLineNum` to before/after 1-based `targetLineNum`, respecting
+ * optional `minLineNum` (e.g. below frontmatter) and `maxLineNum` (e.g. above hidden notes).
+ * Returns `null` when the move is a no-op.
+ */
+export function computeMovedLineDocument(
+  docText: string,
+  origLineNum: number,
+  targetLineNum: number,
+  insertAfter: boolean,
+  bounds?: { minLineNum?: number; maxLineNum?: number }
+): MoveLineResult | null {
+  const lines = docText.split('\n');
+  if (origLineNum < 1 || origLineNum > lines.length) return null;
+
+  const minLine = Math.max(1, bounds?.minLineNum ?? 1);
+  const maxLine = Math.min(lines.length, bounds?.maxLineNum ?? lines.length);
+  const clampedTarget = Math.max(minLine, Math.min(maxLine, targetLineNum));
+
+  let destIdx = insertAfter ? clampedTarget : clampedTarget - 1;
+  const origIdx = origLineNum - 1;
+
+  // Enforce bounds in 0-based splice coordinates
+  destIdx = Math.max(minLine - 1, Math.min(maxLine, destIdx));
+
+  // No-op when dropping right before or right after the item's own line
+  if (destIdx === origIdx || destIdx === origIdx + 1) {
+    return null;
+  }
+
+  const [moved] = lines.splice(origIdx, 1);
+  if (moved === undefined) return null;
+  if (destIdx > origIdx) destIdx -= 1;
+  const clampedDest = Math.max(0, Math.min(destIdx, lines.length));
+  lines.splice(clampedDest, 0, moved);
+
+  const nextText = lines.join('\n');
+  if (nextText === docText) return null;
+
+  return {
+    nextText,
+    movedLineNumber: clampedDest + 1,
+  };
+}

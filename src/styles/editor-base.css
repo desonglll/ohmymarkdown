@@ -2010,6 +2010,123 @@
   opacity: 1;
 }
 
+/* Top-left floating drag-to-reorder grip pill */
+.cm-md-image-drag-grip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 20, 26, 0.82);
+  color: rgba(255, 255, 255, 0.88);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  opacity: 0;
+  transform: translateY(-2px);
+  pointer-events: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 20px -6px rgba(0, 0, 0, 0.4);
+  transition: opacity 150ms ease, transform 150ms ease, background-color 120ms ease;
+  z-index: 5;
+}
+
+.cm-md-image-frame:hover .cm-md-image-drag-grip {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.cm-md-image-drag-grip:hover {
+  background: rgba(18, 20, 26, 0.94);
+  color: #ffffff;
+}
+
+.cm-md-image-drag-grip:active {
+  cursor: grabbing;
+}
+
+.cm-md-image-frame.is-resizing .cm-md-image-drag-grip,
+.cm-md-image-frame.is-dragging .cm-md-image-toolbar,
+.cm-md-image-frame.is-dragging .cm-md-image-handle,
+.cm-md-image-frame.is-dragging .cm-md-image-drag-grip {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.cm-md-image-frame.is-dragging {
+  opacity: 0.42;
+  transform: scale(0.985);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.cm-md-image-frame.is-dragging img {
+  cursor: grabbing !important;
+  outline: 2px dashed var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* Floating thumbnail ghost pill while dragging an image */
+.cm-md-image-drag-ghost {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  background: rgba(18, 20, 26, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-family: var(--font-ui-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  white-space: nowrap;
+}
+
+.cm-md-image-drag-ghost-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+/* Horizontal drop-target indicator line across the editor */
+.cm-md-image-drop-line {
+  position: fixed;
+  z-index: 9999;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent-color, #2563eb);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, #2563eb) 22%, transparent);
+  pointer-events: none;
+}
+
+.cm-md-image-drop-line::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--accent-color, #2563eb);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
 .cm-md-image-widget figcaption,
 .cm-md-image-widget .cm-md-image-caption {
   margin-top: 6px;
