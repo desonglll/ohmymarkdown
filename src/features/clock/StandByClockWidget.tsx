@@ -221,20 +221,23 @@ export const StandByClockWidget: React.FC<StandByClockWidgetProps> = ({
         cycleStyle();
       }}
     >
-      {/* Floating Hover Micro-Control Strip (Zero clutter at rest!) */}
+      {/* Floating Hover Micro-Control Strip (Zero clutter at rest; pb-1.5 bridges hover gap cleanly!) */}
       <div
-        className={`absolute left-0 bottom-[calc(100%+6px)] flex items-center gap-1 px-1.5 py-1 rounded-full transition-all duration-180 ${
+        className={`absolute left-0 bottom-full pb-1.5 transition-all duration-180 ${
           hovered || focusMenuOpen
             ? 'opacity-100 translate-y-0 pointer-events-auto'
             : 'opacity-0 translate-y-1 pointer-events-none'
         }`}
-        style={{
-          backgroundColor: 'rgba(18, 18, 22, 0.9)',
-          border: '1px solid rgba(255, 255, 255, 0.14)',
-          boxShadow: '0 8px 24px -6px rgba(0, 0, 0, 0.42)',
-          backdropFilter: 'blur(12px)',
-        }}
       >
+        <div
+          className="flex items-center gap-1 px-1.5 py-1 rounded-full"
+          style={{
+            backgroundColor: 'rgba(18, 18, 22, 0.9)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            boxShadow: '0 8px 24px -6px rgba(0, 0, 0, 0.42)',
+            backdropFilter: 'blur(12px)',
+          }}
+        >
         <button
           type="button"
           onClick={cycleStyle}
@@ -304,6 +307,7 @@ export const StandByClockWidget: React.FC<StandByClockWidgetProps> = ({
         >
           <Minus size={11} weight="bold" />
         </button>
+        </div>
       </div>
 
       {/* Quick Focus Picker Popover */}

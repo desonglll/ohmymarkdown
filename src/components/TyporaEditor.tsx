@@ -2765,7 +2765,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     return (
       <div
         ref={outerHostRef}
-        className={`typora-editor-host flex-1 min-w-0 h-full overflow-clip relative ${
+        className={`typora-editor-host flex-1 min-w-0 min-h-0 overflow-clip relative ${
           hasInlineMarginNotes ? 'has-margin-notes' : ''
         } ${hasInlineLeftOutline ? 'has-left-outline' : ''} ${
           settings.paragraphFirstLineIndent && !settings.sourceMode
