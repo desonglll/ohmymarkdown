@@ -36,8 +36,8 @@
   --caret-color: #1a73e8;
 
   /* Code (Signature Gemini Soft Rounded Card) */
-  --code-bg: #f8f9fa;
-  --code-border: #e3e5e8;
+  --code-bg: #f7f9fc;
+  --code-border: #dfe5ee;
   --inline-code-bg: #f0f4f9;
   --inline-code-color: #1f1f1f;
 
@@ -168,11 +168,11 @@
   padding-top: 0.6em;
 }
 
-/* 1:1 Gemini Soft 16px Rounded Code Card (#f0f4f9 header + #f8f9fa body) */
+/* 1:1 Gemini Soft 16px Rounded Code Card (#eef3f9 header + #f7f9fc body) */
 [data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-line {
-  background-color: #f8f9fa;
-  border-left: 1px solid #e3e5e8;
-  border-right: 1px solid #e3e5e8;
+  background-color: #f7f9fc;
+  border-left: 1px solid #dfe5ee;
+  border-right: 1px solid #dfe5ee;
   padding-left: 20px !important;
   padding-right: 20px !important;
   font-size: 0.88em;
@@ -181,13 +181,14 @@
 }
 
 [data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-start {
-  background-color: #f0f4f9;
-  border-top: 1px solid #e3e5e8;
-  border-bottom: 1px solid #e3e7ee;
+  background-color: #eef3f9;
+  border-top: 1px solid #dfe5ee;
+  border-bottom: 1px solid #e1e7f0;
   border-top-left-radius: 16px;
   border-top-right-radius: 16px;
-  padding-top: 10px !important;
-  padding-bottom: 10px !important;
+  line-height: 1.25 !important;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
 }
 
 [data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-start + .cm-line.cm-md-codeblock-line:not(.cm-md-codeblock-end) {
@@ -195,10 +196,13 @@
 }
 
 [data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-end {
-  border-bottom: 1px solid #e3e5e8;
+  border-bottom: 1px solid #dfe5ee;
   border-bottom-left-radius: 16px;
   border-bottom-right-radius: 16px;
-  padding-bottom: 12px !important;
+}
+
+[data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-end:not(.cm-md-codeblock-end-collapsed) {
+  padding-bottom: 10px !important;
 }
 
 /* Gemini Code Card Header: Language label flush LEFT, Copy icon flush RIGHT */

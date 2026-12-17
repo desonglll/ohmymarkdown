@@ -37,8 +37,8 @@
   --caret-color: #0d0d0d;
 
   /* Code (Signature ChatGPT Pure Gray Code Card) */
-  --code-bg: #f9f9f9;
-  --code-border: rgba(13, 13, 13, 0.08);
+  --code-bg: #f7f7f8;
+  --code-border: rgba(13, 13, 13, 0.09);
   --inline-code-bg: #ececec;
   --inline-code-color: #0d0d0d;
 
@@ -184,11 +184,11 @@
   text-decoration-color: #0d0d0d;
 }
 
-/* 1:1 ChatGPT Code Card (#f9f9f9 body + #f3f3f3 header strip, 12px radius) */
+/* 1:1 ChatGPT Code Card (#f7f7f8 body + #efefef header strip, 12px radius) */
 [data-theme="chatgpt"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-line {
-  background-color: #f9f9f9;
-  border-left: 1px solid rgba(13, 13, 13, 0.08);
-  border-right: 1px solid rgba(13, 13, 13, 0.08);
+  background-color: #f7f7f8;
+  border-left: 1px solid rgba(13, 13, 13, 0.09);
+  border-right: 1px solid rgba(13, 13, 13, 0.09);
   padding-left: 18px !important;
   padding-right: 18px !important;
   font-size: 0.86em;
@@ -197,13 +197,14 @@
 }
 
 [data-theme="chatgpt"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-start {
-  background-color: #f3f3f3;
-  border-top: 1px solid rgba(13, 13, 13, 0.08);
+  background-color: #efefef;
+  border-top: 1px solid rgba(13, 13, 13, 0.09);
   border-bottom: 1px solid rgba(13, 13, 13, 0.06);
   border-top-left-radius: 12px;
   border-top-right-radius: 12px;
-  padding-top: 9px !important;
-  padding-bottom: 9px !important;
+  line-height: 1.25 !important;
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
 }
 
 [data-theme="chatgpt"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-start + .cm-line.cm-md-codeblock-line:not(.cm-md-codeblock-end) {
@@ -211,10 +212,13 @@
 }
 
 [data-theme="chatgpt"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-end {
-  border-bottom: 1px solid rgba(13, 13, 13, 0.08);
+  border-bottom: 1px solid rgba(13, 13, 13, 0.09);
   border-bottom-left-radius: 12px;
   border-bottom-right-radius: 12px;
-  padding-bottom: 11px !important;
+}
+
+[data-theme="chatgpt"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-end:not(.cm-md-codeblock-end-collapsed) {
+  padding-bottom: 10px !important;
 }
 
 /* ChatGPT Code Card Header: Language flush LEFT, Copy flush RIGHT */

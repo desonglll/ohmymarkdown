@@ -273,9 +273,9 @@ class CodeFenceToolbarWidget extends WidgetType {
     langInput.type = 'text';
     langInput.className = 'cm-md-code-lang-input';
     langInput.value = this.language;
-    langInput.placeholder = 'plain';
+    langInput.placeholder = 'text';
     langInput.setAttribute('aria-label', 'Code block language');
-    langInput.size = Math.max(5, (this.language || 'plain').length + 1);
+    langInput.size = Math.max(4, (this.language || 'text').length + 1);
 
     const commitLang = (): void => {
       const nextLang = langInput.value.trim();
@@ -1452,6 +1452,9 @@ function buildInlineDecorations(
         if (ln === codeBlock.startLine) classes.push('cm-md-codeblock-start');
         if (ln === codeBlock.endLine && codeBlock.closed) {
           classes.push('cm-md-codeblock-end');
+          if (!isLineActive && codeBlock.language !== 'mermaid') {
+            classes.push('cm-md-codeblock-end-collapsed');
+          }
         }
         if (codeBlock.indentSpaces >= 2) {
           classes.push('cm-md-codeblock-indented');

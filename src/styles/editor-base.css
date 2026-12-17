@@ -189,7 +189,7 @@
   border-radius: 2px;
 }
 
-.cm-editor .cm-activeLine {
+.cm-editor .cm-activeLine:not(.cm-md-codeblock-line):not(.cm-md-callout) {
   background-color: transparent;
 }
 
@@ -864,8 +864,9 @@
   border-top: 1px solid var(--code-border);
   border-top-left-radius: 8px;
   border-top-right-radius: 8px;
-  padding-top: 10px !important;
-  padding-bottom: 4px !important;
+  line-height: 1.25 !important;
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
   margin-top: 0;
 }
 
@@ -875,6 +876,23 @@
   border-bottom-right-radius: 8px;
   padding-bottom: 10px !important;
   margin-bottom: 0;
+}
+
+/* Collapse inactive closing fence (```) into a clean rounded bottom cap — reveals when cursor enters */
+.cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-end-collapsed {
+  height: 12px !important;
+  min-height: 12px !important;
+  line-height: 12px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  overflow: hidden;
+}
+
+.cm-md-codeblock-fence-dim {
+  color: transparent !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  user-select: none;
 }
 
 .cm-md-code-toolbar {
