@@ -681,7 +681,8 @@ class LineDecorationCollector {
     from: number,
     to: number,
     className: string,
-    attributes?: Record<string, string>
+    attributes?: Record<string, string>,
+    inclusive = false
   ): void {
     const safeFrom = Math.max(this.lineFrom, from);
     const safeTo = Math.min(this.lineTo, to);
@@ -690,6 +691,7 @@ class LineDecorationCollector {
       Decoration.mark({
         class: className,
         attributes,
+        ...(inclusive ? { inclusive: true } : {}),
       }).range(safeFrom, safeTo)
     );
   }
@@ -742,7 +744,17 @@ function glueKinsokuAround(
 ): void {
   const glued = computeKinsokuGlueRange(lineText, startOffset, endOffset);
   if (glued) {
-    collector.addMark(lineFrom + glued.from, lineFrom + glued.to, 'cm-md-kinsoku-glue');
+    // CRITICAL: `inclusive: true` gives `startSide = -1` / `endSide = +1`, which sorts
+    // strictly OUTSIDE `Decoration.replace({ widget })` (`startSide = 499999999`,
+    // `endSide = -599999999`). Without `inclusive: true`, CM6 closes the replace widget
+    // BEFORE opening the mark, leaving `$Q$` outside `.cm-md-kinsoku-glue`!
+    collector.addMark(
+      lineFrom + glued.from,
+      lineFrom + glued.to,
+      'cm-md-kinsoku-glue',
+      undefined,
+      true
+    );
   }
 }
 

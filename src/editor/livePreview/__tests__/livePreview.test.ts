@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { EditorState, Transaction } from '@codemirror/state';
+import { EditorState, RangeSet, Transaction } from '@codemirror/state';
+import { Decoration, WidgetType } from '@codemirror/view';
 import { ensureSyntaxTree } from '@codemirror/language';
 import {
   addTableColumn,
@@ -823,5 +824,48 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     const glued3 = computeKinsokuGlueRange(line2, xStart, xStart + 3);
     expect(glued3 !== null).toBe(true);
     expect(line2.slice(glued3!.from, glued3!.to)).toBe('$x$**。');
+
+    // Verify CodeMirror 6 RangeSet.spans nests BOTH the replace widget AND trailing `，`
+    // inside the SAME `.cm-md-kinsoku-glue` mark when `inclusive: true` is set!
+    class DummyInlineMath extends WidgetType {
+      toDOM(): HTMLElement {
+        return null as unknown as HTMLElement;
+      }
+    }
+    const decoSet = Decoration.set(
+      [
+        Decoration.replace({ widget: new DummyInlineMath() }).range(qStart, qEnd),
+        Decoration.mark({ class: 'cm-md-kinsoku-glue', inclusive: true }).range(
+          glued1!.from,
+          glued1!.to
+        ),
+      ],
+      true
+    );
+    let widgetInsideGlue = false;
+    let commaReusedSameGlueSpan = false;
+    RangeSet.spans([decoSet], qStart - 2, qEnd + 2, {
+      span(from, to, active, openStart) {
+        if (
+          from === qEnd &&
+          to === qEnd + 1 &&
+          active.some((m) => m.spec.class === 'cm-md-kinsoku-glue') &&
+          openStart === 1
+        ) {
+          commaReusedSameGlueSpan = true;
+        }
+      },
+      point(from, to, _value, active) {
+        if (
+          from === qStart &&
+          to === qEnd &&
+          active.some((m) => m.spec.class === 'cm-md-kinsoku-glue')
+        ) {
+          widgetInsideGlue = true;
+        }
+      },
+    });
+    expect(widgetInsideGlue).toBe(true);
+    expect(commaReusedSameGlueSpan).toBe(true);
   });
 });
