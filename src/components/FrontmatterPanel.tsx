@@ -24,6 +24,9 @@ import {
   X,
 } from '@phosphor-icons/react';
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Select,
   SelectContent,
   SelectItem,
@@ -134,6 +137,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
   const fieldIdPrefix = useId();
 
   const [expanded, setExpanded] = useState(false);
+  const [addingCustomProp, setAddingCustomProp] = useState(false);
   const [addingTag, setAddingTag] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
   const [addingFormTag, setAddingFormTag] = useState(false);
@@ -381,6 +385,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
     setCustomDrafts(nextCustom);
     setNewPropKey('');
     setNewPropValue('');
+    setAddingCustomProp(false);
     emitFrontmatter({ custom: nextCustom });
   };
 
@@ -817,7 +822,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
             )}
           </div>
 
-          {/* Right Controls: Pin, Favorite, Properties Toggle & Notes Pill */}
+          {/* Right Controls: Pin, Favorite, Properties Popover & Notes Pill */}
           <div className="flex items-center gap-1.5 shrink-0 text-[12px]">
             {onTogglePin ? (
               <button
@@ -838,13 +843,9 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                         : 'Pin document to top'
                 }
                 aria-label={locale === 'zh-CN' ? '置顶文档' : 'Pin document'}
-                className="inline-flex items-center justify-center p-1 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                className={`om-icon-btn w-[26px] h-[26px] ${isPinned ? 'is-active' : ''}`}
                 style={{
-                  borderColor: isPinned
-                    ? 'color-mix(in srgb, var(--accent-color) 48%, transparent)'
-                    : 'var(--subtle-border-color)',
-                  backgroundColor: isPinned ? 'var(--active-item-bg)' : 'transparent',
-                  color: isPinned ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                  color: isPinned ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
                 }}
               >
                 <PushPin size={13} weight={isPinned ? 'fill' : 'regular'} />
@@ -870,87 +871,553 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                         : 'Add to Favorites'
                 }
                 aria-label={locale === 'zh-CN' ? '收藏文档' : 'Favorite document'}
-                className="inline-flex items-center justify-center p-1 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+                className="om-icon-btn w-[26px] h-[26px]"
                 style={{
-                  borderColor: isFavorited
-                    ? 'rgba(245, 158, 11, 0.48)'
-                    : 'var(--subtle-border-color)',
-                  backgroundColor: isFavorited
-                    ? 'rgba(245, 158, 11, 0.12)'
-                    : 'transparent',
-                  color: isFavorited ? '#d97706' : 'var(--muted-text-color)',
+                  backgroundColor: isFavorited ? 'rgba(245, 158, 11, 0.12)' : undefined,
+                  color: isFavorited ? '#d97706' : 'var(--ui-ink-muted)',
                 }}
               >
                 <Star size={13} weight={isFavorited ? 'fill' : 'regular'} />
               </button>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              aria-expanded={expanded}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-              style={{
-                borderColor: expanded
-                  ? 'var(--accent-color)'
-                  : 'var(--subtle-border-color)',
-                backgroundColor: expanded
-                  ? 'var(--active-item-bg)'
-                  : 'transparent',
-                color: expanded
-                  ? 'var(--accent-color)'
-                  : 'var(--muted-text-color)',
+            {/* Floating Editorial Properties Popover (Zero layout shift on editor canvas!) */}
+            <Popover
+              open={expanded}
+              onOpenChange={(nextOpen) => {
+                setExpanded(nextOpen);
+                if (!nextOpen) {
+                  setAddingCustomProp(false);
+                  setAddingFormTag(false);
+                }
               }}
             >
-              <SlidersHorizontal size={13} weight="regular" />
-              <span className="font-medium">{labels.properties}</span>
-              {shortDate && (
-                <span className="hidden sm:inline text-[11px] opacity-70 tabular-nums">
-                  · {shortDate}
-                </span>
-              )}
-              {expanded ? (
-                <CaretUp size={11} weight="bold" />
-              ) : (
-                <CaretDown size={11} weight="bold" />
-              )}
-            </button>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  className="om-secondary-pill h-[26px] px-2.5 text-[12px]"
+                  style={{
+                    backgroundColor: expanded ? 'var(--ui-surface-active)' : 'var(--ui-pill-bg)',
+                    color: expanded ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
+                  }}
+                >
+                  <SlidersHorizontal size={13} weight={expanded ? 'bold' : 'regular'} />
+                  <span className="font-medium">{labels.properties}</span>
+                  {shortDate && (
+                    <span className="hidden sm:inline text-[11px] opacity-65 tabular-nums">
+                      · {shortDate}
+                    </span>
+                  )}
+                  {expanded ? (
+                    <CaretUp size={10} weight="bold" className="opacity-70" />
+                  ) : (
+                    <CaretDown size={10} weight="bold" className="opacity-70" />
+                  )}
+                </button>
+              </PopoverTrigger>
+
+              <PopoverContent
+                align="end"
+                sideOffset={8}
+                className="w-[396px] max-w-[calc(100vw-24px)] p-0 overflow-hidden select-text"
+                style={{
+                  borderRadius: '16px',
+                  backgroundColor: 'var(--ui-surface-elevated)',
+                  border: '1px solid var(--ui-border)',
+                  boxShadow: '0 20px 48px -12px rgba(17, 17, 17, 0.2)',
+                }}
+              >
+                {/* Popover Header */}
+                <div
+                  className="flex items-center justify-between gap-2 px-4 py-2.5 border-b"
+                  style={{
+                    borderColor: 'var(--ui-border-subtle)',
+                    backgroundColor: 'var(--ui-surface-subtle)',
+                  }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <SlidersHorizontal size={13} weight="duotone" style={{ color: 'var(--ui-ink)' }} />
+                    <span
+                      className="text-[12.5px] font-semibold tracking-[-0.01em]"
+                      style={{ color: 'var(--ui-ink)' }}
+                    >
+                      {locale === 'zh-CN' ? '文档属性' : locale === 'ja' ? 'ドキュメント属性' : 'Document Properties'}
+                    </span>
+                    <span
+                      className="text-[10px] font-mono px-1.5 py-0.5 rounded-full"
+                      style={{
+                        backgroundColor: 'var(--ui-chip-bg)',
+                        color: 'var(--ui-ink-muted)',
+                      }}
+                    >
+                      YAML
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(false)}
+                    className="om-icon-btn w-6 h-6"
+                    aria-label="Close properties"
+                  >
+                    <X size={12} weight="bold" />
+                  </button>
+                </div>
+
+                {/* Borderless Notion / Linear-style Property Rows */}
+                <div className="px-3 py-2.5 max-h-[min(70vh,460px)] overflow-y-auto space-y-0.5 text-[12.5px]">
+                  {/* Title */}
+                  <div className="grid grid-cols-[88px_1fr] gap-2 items-center min-h-[32px]">
+                    <label
+                      htmlFor={`${fieldIdPrefix}-title`}
+                      className="flex items-center gap-1.5 px-1.5 text-[12px]"
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                    >
+                      <FileText size={13} weight="regular" className="shrink-0 opacity-75" />
+                      <span className="truncate">{labels.title}</span>
+                    </label>
+                    <input
+                      id={`${fieldIdPrefix}-title`}
+                      type="text"
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onBlur={() => commitTitle(titleDraft)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      placeholder={labels.titlePlaceholder}
+                      className="w-full px-2 py-1 rounded-lg bg-transparent hover:bg-[var(--ui-surface-subtle)] focus:bg-[var(--ui-surface-subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--ui-border-strong)] text-[12.5px] font-medium transition-colors"
+                      style={{ color: 'var(--ui-ink)' }}
+                    />
+                  </div>
+
+                  {/* Created Date */}
+                  <div className="group grid grid-cols-[88px_1fr] gap-2 items-center min-h-[32px]">
+                    <label
+                      htmlFor={`${fieldIdPrefix}-created`}
+                      className="flex items-center gap-1.5 px-1.5 text-[12px]"
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                    >
+                      <CalendarBlank size={13} weight="regular" className="shrink-0 opacity-75" />
+                      <span className="truncate">{labels.created}</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id={`${fieldIdPrefix}-created`}
+                        type="text"
+                        value={dateDraft}
+                        onChange={(e) => setDateDraft(e.target.value)}
+                        onBlur={() => emitFrontmatter({ date: dateDraft.trim() })}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                        }}
+                        placeholder="YYYY-MM-DD HH:mm:ss"
+                        className="w-full pl-2 pr-7 py-1 rounded-lg bg-transparent hover:bg-[var(--ui-surface-subtle)] focus:bg-[var(--ui-surface-subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--ui-border-strong)] text-[12px] font-mono tabular-nums transition-colors"
+                        style={{ color: 'var(--ui-ink-body)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nowStr = formatYamlDate();
+                          setDateDraft(nowStr);
+                          emitFrontmatter({ date: nowStr });
+                        }}
+                        title={labels.now}
+                        aria-label={labels.now}
+                        className="om-icon-btn absolute right-1 w-5 h-5 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                      >
+                        <Clock size={12} weight="regular" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Updated Date */}
+                  <div className="group grid grid-cols-[88px_1fr] gap-2 items-center min-h-[32px]">
+                    <label
+                      htmlFor={`${fieldIdPrefix}-updated`}
+                      className="flex items-center gap-1.5 px-1.5 text-[12px]"
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                    >
+                      <Clock size={13} weight="regular" className="shrink-0 opacity-75" />
+                      <span className="truncate">{labels.updated}</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id={`${fieldIdPrefix}-updated`}
+                        type="text"
+                        value={updatedDraft}
+                        onChange={(e) => setUpdatedDraft(e.target.value)}
+                        onBlur={() => emitFrontmatter({ updated: updatedDraft.trim() })}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                        }}
+                        placeholder="YYYY-MM-DD HH:mm:ss"
+                        className="w-full pl-2 pr-7 py-1 rounded-lg bg-transparent hover:bg-[var(--ui-surface-subtle)] focus:bg-[var(--ui-surface-subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--ui-border-strong)] text-[12px] font-mono tabular-nums transition-colors"
+                        style={{ color: 'var(--ui-ink-body)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nowStr = formatYamlDate();
+                          setUpdatedDraft(nowStr);
+                          emitFrontmatter({ updated: nowStr });
+                        }}
+                        title={labels.now}
+                        aria-label={labels.now}
+                        className="om-icon-btn absolute right-1 w-5 h-5 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                      >
+                        <Clock size={12} weight="regular" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Tags */}
+                  <div className="grid grid-cols-[88px_1fr] gap-2 items-start py-1">
+                    <label
+                      htmlFor={`${fieldIdPrefix}-tags`}
+                      className="flex items-center gap-1.5 px-1.5 pt-1 text-[12px]"
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                    >
+                      <Tag size={13} weight="regular" className="shrink-0 opacity-75" />
+                      <span className="truncate">{labels.tags}</span>
+                    </label>
+                    <div className="flex items-center flex-wrap gap-1 px-1.5 py-0.5 min-h-[28px] rounded-lg hover:bg-[var(--ui-surface-subtle)] transition-colors">
+                      {frontmatter.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11px] font-medium"
+                          style={{
+                            backgroundColor: 'var(--ui-chip-bg)',
+                            color: 'var(--ui-ink)',
+                          }}
+                        >
+                          <span>{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeTag(tag)}
+                            className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer"
+                            aria-label={labels.removeTag(tag)}
+                          >
+                            <X size={9} weight="bold" />
+                          </button>
+                        </span>
+                      ))}
+                      {addingFormTag ? (
+                        <div className="relative">
+                          <input
+                            id={`${fieldIdPrefix}-tags`}
+                            ref={formTagInputRef}
+                            type="text"
+                            autoFocus
+                            value={formTagDraft}
+                            onChange={(e) => setFormTagDraft(e.target.value)}
+                            onBlur={() => {
+                              setTimeout(() => {
+                                if (formTagDraft.trim()) commitTag(formTagDraft, true);
+                                else setAddingFormTag(false);
+                              }, 120);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                              if (e.key === 'Enter' || e.key === ',') {
+                                e.preventDefault();
+                                commitTag(formTagDraft, true);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setFormTagDraft('');
+                                setAddingFormTag(false);
+                              }
+                            }}
+                            placeholder={labels.tagPlaceholder}
+                            aria-label={labels.tags}
+                            className="w-24 px-2 py-0.5 rounded-full text-[11px] outline-none"
+                            style={{
+                              backgroundColor: 'var(--ui-surface-active)',
+                              color: 'var(--ui-ink)',
+                            }}
+                          />
+                          {formTagSuggestions.length > 0 && (
+                            <div
+                              className="absolute left-0 top-[calc(100%+4px)] min-w-[140px] py-1 rounded-xl border z-50 shadow-lg"
+                              style={{
+                                backgroundColor: 'var(--ui-surface-elevated)',
+                                borderColor: 'var(--ui-border)',
+                              }}
+                            >
+                              {formTagSuggestions.map((sug) => (
+                                <button
+                                  key={sug}
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    commitTag(sug, true);
+                                  }}
+                                  className="w-full px-2.5 py-1 text-left text-[12px] flex items-center gap-1.5 hover:bg-[var(--ui-surface-hover)] cursor-pointer"
+                                  style={{ color: 'var(--ui-ink-body)' }}
+                                >
+                                  <Tag size={11} weight="duotone" className="opacity-65" />
+                                  <span className="truncate">{sug}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          id={`${fieldIdPrefix}-tags`}
+                          type="button"
+                          onClick={() => {
+                            setAddingFormTag(true);
+                            setTimeout(() => formTagInputRef.current?.focus(), 0);
+                          }}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)]"
+                          style={{ color: 'var(--ui-ink-muted)' }}
+                        >
+                          <Plus size={10} weight="bold" />
+                          <span>{labels.tag}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Author */}
+                  <div className="grid grid-cols-[88px_1fr] gap-2 items-center min-h-[32px]">
+                    <label
+                      htmlFor={`${fieldIdPrefix}-author`}
+                      className="flex items-center gap-1.5 px-1.5 text-[12px]"
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                    >
+                      <User size={13} weight="regular" className="shrink-0 opacity-75" />
+                      <span className="truncate">{labels.author}</span>
+                    </label>
+                    <input
+                      id={`${fieldIdPrefix}-author`}
+                      type="text"
+                      value={authorDraft}
+                      onChange={(e) => setAuthorDraft(e.target.value)}
+                      onBlur={() =>
+                        emitFrontmatter({
+                          author: authorDraft.trim() || undefined,
+                        })
+                      }
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      placeholder={authorDefault || labels.authorPlaceholder}
+                      className="w-full px-2 py-1 rounded-lg bg-transparent hover:bg-[var(--ui-surface-subtle)] focus:bg-[var(--ui-surface-subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--ui-border-strong)] text-[12.5px] transition-colors"
+                      style={{ color: 'var(--ui-ink-body)' }}
+                    />
+                  </div>
+
+                  {/* Description */}
+                  <div className="grid grid-cols-[88px_1fr] gap-2 items-center min-h-[32px]">
+                    <label
+                      htmlFor={`${fieldIdPrefix}-description`}
+                      className="flex items-center gap-1.5 px-1.5 text-[12px]"
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                    >
+                      <TextAlignLeft size={13} weight="regular" className="shrink-0 opacity-75" />
+                      <span className="truncate">{labels.description}</span>
+                    </label>
+                    <input
+                      id={`${fieldIdPrefix}-description`}
+                      type="text"
+                      value={descDraft}
+                      onChange={(e) => setDescDraft(e.target.value)}
+                      onBlur={() =>
+                        emitFrontmatter({
+                          description: descDraft.trim() || undefined,
+                        })
+                      }
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      placeholder={labels.descPlaceholder}
+                      className="w-full px-2 py-1 rounded-lg bg-transparent hover:bg-[var(--ui-surface-subtle)] focus:bg-[var(--ui-surface-subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--ui-border-strong)] text-[12.5px] transition-colors"
+                      style={{ color: 'var(--ui-ink-body)' }}
+                    />
+                  </div>
+
+                  {/* Draft Toggle Switch */}
+                  <div className="grid grid-cols-[88px_1fr] gap-2 items-center min-h-[32px]">
+                    <label
+                      htmlFor={`${fieldIdPrefix}-draft`}
+                      className="flex items-center gap-1.5 px-1.5 text-[12px]"
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                    >
+                      <EyeSlash size={13} weight="regular" className="shrink-0 opacity-75" />
+                      <span className="truncate">{labels.draft}</span>
+                    </label>
+                    <div className="flex items-center gap-2 px-2">
+                      <Switch
+                        id={`${fieldIdPrefix}-draft`}
+                        checked={Boolean(frontmatter.draft)}
+                        onCheckedChange={(checked) => emitFrontmatter({ draft: checked })}
+                        aria-label={labels.draft}
+                      />
+                      <span
+                        className="text-[11.5px] font-medium"
+                        style={{
+                          color: frontmatter.draft ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
+                        }}
+                      >
+                        {frontmatter.draft ? labels.draftOn : labels.draftOff}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Existing Custom YAML Properties */}
+                  {customEntries.length > 0 && (
+                    <div
+                      className="pt-1.5 mt-1.5 border-t space-y-0.5"
+                      style={{ borderColor: 'var(--ui-border-subtle)' }}
+                    >
+                      {customEntries.map(([key, val]) => (
+                        <div
+                          key={key}
+                          className="group grid grid-cols-[88px_1fr_auto] gap-1.5 items-center min-h-[30px]"
+                        >
+                          <span
+                            className="px-1.5 text-[11.5px] font-mono truncate"
+                            style={{ color: 'var(--ui-ink-muted)' }}
+                            title={key}
+                          >
+                            {key}
+                          </span>
+                          <input
+                            type="text"
+                            value={val}
+                            aria-label={key}
+                            onChange={(e) => {
+                              const nextCustom = {
+                                ...customDrafts,
+                                [key]: e.target.value,
+                              };
+                              setCustomDrafts(nextCustom);
+                            }}
+                            onBlur={() => emitFrontmatter({ custom: customDrafts })}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                            }}
+                            className="w-full px-2 py-1 rounded-lg bg-transparent hover:bg-[var(--ui-surface-subtle)] focus:bg-[var(--ui-surface-subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--ui-border-strong)] text-[12px] transition-colors"
+                            style={{ color: 'var(--ui-ink-body)' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomProp(key)}
+                            title={labels.removeProp}
+                            aria-label={`${labels.removeProp} ${key}`}
+                            className="om-icon-btn w-6 h-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          >
+                            <Trash size={12} weight="regular" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Collapsible + Add Custom Property Trigger */}
+                  <div
+                    className="pt-2 mt-1.5 border-t"
+                    style={{ borderColor: 'var(--ui-border-subtle)' }}
+                  >
+                    {addingCustomProp ? (
+                      <div className="flex items-center gap-1.5 px-1">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={newPropKey}
+                          aria-label={labels.propKey}
+                          onChange={(e) => setNewPropKey(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCustomProp();
+                            } else if (e.key === 'Escape') {
+                              setAddingCustomProp(false);
+                            }
+                          }}
+                          placeholder="slug / cover"
+                          className="w-[108px] px-2 py-1 rounded-lg text-[11.5px] font-mono outline-none"
+                          style={{
+                            backgroundColor: 'var(--ui-surface-subtle)',
+                            color: 'var(--ui-ink)',
+                          }}
+                        />
+                        <input
+                          type="text"
+                          value={newPropValue}
+                          aria-label={labels.propValue}
+                          onChange={(e) => setNewPropValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCustomProp();
+                            } else if (e.key === 'Escape') {
+                              setAddingCustomProp(false);
+                            }
+                          }}
+                          placeholder={labels.propValue}
+                          className="flex-1 min-w-0 px-2 py-1 rounded-lg text-[12px] outline-none"
+                          style={{
+                            backgroundColor: 'var(--ui-surface-subtle)',
+                            color: 'var(--ui-ink)',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomProp}
+                          disabled={!newPropKey.trim()}
+                          className="om-cta-pill h-[26px] px-2.5 text-[11px] shrink-0"
+                        >
+                          {labels.addProp}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAddingCustomProp(true)}
+                        className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--ui-surface-subtle)]"
+                        style={{ color: 'var(--ui-ink-muted)' }}
+                      >
+                        <Plus size={12} weight="bold" />
+                        <span>{labels.addProp}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
 
             <button
               type="button"
               onClick={onToggleNotes}
               aria-pressed={notesOpen}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+              className="om-secondary-pill h-[26px] px-2.5 text-[12px]"
               style={{
-                borderColor: notesOpen
-                  ? 'var(--accent-color)'
-                  : 'var(--subtle-border-color)',
-                backgroundColor: notesOpen
-                  ? 'var(--active-item-bg)'
-                  : 'var(--side-bar-bg-color)',
-                color: notesOpen
-                  ? 'var(--accent-color)'
-                  : 'var(--muted-text-color)',
+                backgroundColor: notesOpen ? 'var(--ui-surface-active)' : 'var(--ui-pill-bg)',
+                color: notesOpen ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
               }}
             >
               <ChatText
-                size={14}
-                weight="duotone"
-                style={{
-                  color: notesOpen
-                    ? 'var(--accent-color)'
-                    : notesCount > 0
-                      ? 'var(--accent-color)'
-                      : 'var(--muted-text-color)',
-                }}
+                size={13}
+                weight={notesOpen || notesCount > 0 ? 'duotone' : 'regular'}
               />
               <span className="font-medium">{labels.notes}</span>
               {notesCount > 0 && (
                 <span
                   className="px-1.5 rounded-full text-[10.5px] font-semibold tabular-nums leading-[16px]"
                   style={{
-                    backgroundColor: 'var(--accent-color)',
-                    color: 'var(--accent-fg, #ffffff)',
+                    backgroundColor: 'var(--ui-cta-bg)',
+                    color: 'var(--ui-cta-fg)',
                   }}
                 >
                   {notesCount}
@@ -959,475 +1426,6 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
             </button>
           </div>
         </div>
-
-        {/* Expanded Visual Front Matter Properties Card */}
-        {expanded && (
-          <div
-            className="mt-2.5 mb-1 rounded-xl border p-3.5 text-[12.5px] select-text"
-            style={{
-              backgroundColor: 'var(--side-bar-bg-color)',
-              borderColor: 'var(--border-color)',
-            }}
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-y-2.5 gap-x-3 items-center">
-              {/* Title */}
-              <label
-                htmlFor={`${fieldIdPrefix}-title`}
-                className="flex items-center gap-1.5 text-[12px] font-medium"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                <FileText size={14} weight="duotone" className="shrink-0" />
-                <span>{labels.title}</span>
-              </label>
-              <input
-                id={`${fieldIdPrefix}-title`}
-                type="text"
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onBlur={() => commitTitle(titleDraft)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                  if (e.key === 'Enter') {
-                    e.currentTarget.blur();
-                  }
-                }}
-                placeholder={labels.titlePlaceholder}
-                className="w-full px-2.5 py-1 rounded-md border outline-none text-[12.5px] transition-colors"
-                style={{
-                  backgroundColor: 'var(--panel-bg-color)',
-                  borderColor: 'var(--subtle-border-color)',
-                  color: 'var(--heading-color)',
-                }}
-              />
-
-              {/* Created Date */}
-              <label
-                htmlFor={`${fieldIdPrefix}-created`}
-                className="flex items-center gap-1.5 text-[12px] font-medium"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                <CalendarBlank size={14} weight="duotone" className="shrink-0" />
-                <span>{labels.created}</span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  id={`${fieldIdPrefix}-created`}
-                  type="text"
-                  value={dateDraft}
-                  onChange={(e) => setDateDraft(e.target.value)}
-                  onBlur={() => emitFrontmatter({ date: dateDraft.trim() })}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Enter') e.currentTarget.blur();
-                  }}
-                  placeholder="YYYY-MM-DD HH:mm:ss"
-                  className="flex-1 min-w-0 px-2.5 py-1 rounded-md border outline-none text-[12px] font-mono tabular-nums"
-                  style={{
-                    backgroundColor: 'var(--panel-bg-color)',
-                    borderColor: 'var(--subtle-border-color)',
-                    color: 'var(--text-color)',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nowStr = formatYamlDate();
-                    setDateDraft(nowStr);
-                    emitFrontmatter({ date: nowStr });
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
-                  style={{
-                    backgroundColor: 'var(--panel-bg-color)',
-                    borderColor: 'var(--subtle-border-color)',
-                    color: 'var(--muted-text-color)',
-                  }}
-                >
-                  <Clock size={12} weight="regular" />
-                  <span>{labels.now}</span>
-                </button>
-              </div>
-
-              {/* Updated Date */}
-              <label
-                htmlFor={`${fieldIdPrefix}-updated`}
-                className="flex items-center gap-1.5 text-[12px] font-medium"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                <Clock size={14} weight="duotone" className="shrink-0" />
-                <span>{labels.updated}</span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  id={`${fieldIdPrefix}-updated`}
-                  type="text"
-                  value={updatedDraft}
-                  onChange={(e) => setUpdatedDraft(e.target.value)}
-                  onBlur={() => emitFrontmatter({ updated: updatedDraft.trim() })}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Enter') e.currentTarget.blur();
-                  }}
-                  placeholder="YYYY-MM-DD HH:mm:ss"
-                  className="flex-1 min-w-0 px-2.5 py-1 rounded-md border outline-none text-[12px] font-mono tabular-nums"
-                  style={{
-                    backgroundColor: 'var(--panel-bg-color)',
-                    borderColor: 'var(--subtle-border-color)',
-                    color: 'var(--text-color)',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nowStr = formatYamlDate();
-                    setUpdatedDraft(nowStr);
-                    emitFrontmatter({ updated: nowStr });
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
-                  style={{
-                    backgroundColor: 'var(--panel-bg-color)',
-                    borderColor: 'var(--subtle-border-color)',
-                    color: 'var(--muted-text-color)',
-                  }}
-                >
-                  <Clock size={12} weight="regular" />
-                  <span>{labels.now}</span>
-                </button>
-              </div>
-
-              {/* Tags */}
-              <label
-                htmlFor={`${fieldIdPrefix}-tags`}
-                className="flex items-center gap-1.5 text-[12px] font-medium self-start pt-1"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                <Tag size={14} weight="duotone" className="shrink-0" />
-                <span>{labels.tags}</span>
-              </label>
-              <div
-                className="flex items-center flex-wrap gap-1.5 px-2 py-1 rounded-md border min-h-[30px]"
-                style={{
-                  backgroundColor: 'var(--panel-bg-color)',
-                  borderColor: 'var(--subtle-border-color)',
-                }}
-              >
-                {frontmatter.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11.5px] font-medium"
-                    style={{
-                      backgroundColor: 'var(--active-item-bg)',
-                      color: 'var(--accent-color)',
-                    }}
-                  >
-                    <span>{tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeTag(tag)}
-                      className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer"
-                      aria-label={labels.removeTag(tag)}
-                    >
-                      <X size={10} weight="bold" />
-                    </button>
-                  </span>
-                ))}
-                {addingFormTag ? (
-                  <div className="relative">
-                    <input
-                      id={`${fieldIdPrefix}-tags`}
-                      ref={formTagInputRef}
-                      type="text"
-                      autoFocus
-                      value={formTagDraft}
-                      onChange={(e) => setFormTagDraft(e.target.value)}
-                      onBlur={() => {
-                        setTimeout(() => {
-                          if (formTagDraft.trim()) commitTag(formTagDraft, true);
-                          else setAddingFormTag(false);
-                        }, 120);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                        if (e.key === 'Enter' || e.key === ',') {
-                          e.preventDefault();
-                          commitTag(formTagDraft, true);
-                        } else if (e.key === 'Escape') {
-                          e.preventDefault();
-                          setFormTagDraft('');
-                          setAddingFormTag(false);
-                        }
-                      }}
-                      placeholder={labels.tagPlaceholder}
-                      aria-label={labels.tags}
-                      className="w-24 px-1.5 py-0.5 rounded text-[11.5px] outline-none"
-                      style={{
-                        backgroundColor: 'var(--code-bg)',
-                        color: 'var(--text-color)',
-                      }}
-                    />
-                    {formTagSuggestions.length > 0 && (
-                      <div
-                        className="absolute left-0 top-[calc(100%+4px)] min-w-[140px] py-1 rounded-lg border z-40 shadow-lg"
-                        style={{
-                          backgroundColor: 'var(--panel-bg-color)',
-                          borderColor: 'var(--border-color)',
-                        }}
-                      >
-                        {formTagSuggestions.map((sug) => (
-                          <button
-                            key={sug}
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              commitTag(sug, true);
-                            }}
-                            className="w-full px-2.5 py-1 text-left text-[12px] flex items-center gap-1.5 hover:bg-[var(--hover-bg)] cursor-pointer"
-                            style={{ color: 'var(--text-color)' }}
-                          >
-                            <Tag size={11} weight="duotone" className="opacity-65" />
-                            <span className="truncate">{sug}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <button
-                    id={`${fieldIdPrefix}-tags`}
-                    type="button"
-                    onClick={() => {
-                      setAddingFormTag(true);
-                      setTimeout(() => formTagInputRef.current?.focus(), 0);
-                    }}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11.5px] transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                    style={{ color: 'var(--muted-text-color)' }}
-                  >
-                    <Plus size={11} weight="bold" />
-                    <span>{labels.tag}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Author */}
-              <label
-                htmlFor={`${fieldIdPrefix}-author`}
-                className="flex items-center gap-1.5 text-[12px] font-medium"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                <User size={14} weight="duotone" className="shrink-0" />
-                <span>{labels.author}</span>
-              </label>
-              <input
-                id={`${fieldIdPrefix}-author`}
-                type="text"
-                value={authorDraft}
-                onChange={(e) => setAuthorDraft(e.target.value)}
-                onBlur={() =>
-                  emitFrontmatter({
-                    author: authorDraft.trim() || undefined,
-                  })
-                }
-                onKeyDown={(e) => {
-                  if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                  if (e.key === 'Enter') e.currentTarget.blur();
-                }}
-                placeholder={authorDefault || labels.authorPlaceholder}
-                className="w-full px-2.5 py-1 rounded-md border outline-none text-[12.5px]"
-                style={{
-                  backgroundColor: 'var(--panel-bg-color)',
-                  borderColor: 'var(--subtle-border-color)',
-                  color: 'var(--text-color)',
-                }}
-              />
-
-              {/* Description */}
-              <label
-                htmlFor={`${fieldIdPrefix}-description`}
-                className="flex items-center gap-1.5 text-[12px] font-medium"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                <TextAlignLeft size={14} weight="duotone" className="shrink-0" />
-                <span>{labels.description}</span>
-              </label>
-              <input
-                id={`${fieldIdPrefix}-description`}
-                type="text"
-                value={descDraft}
-                onChange={(e) => setDescDraft(e.target.value)}
-                onBlur={() =>
-                  emitFrontmatter({
-                    description: descDraft.trim() || undefined,
-                  })
-                }
-                onKeyDown={(e) => {
-                  if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                  if (e.key === 'Enter') e.currentTarget.blur();
-                }}
-                placeholder={labels.descPlaceholder}
-                className="w-full px-2.5 py-1 rounded-md border outline-none text-[12.5px]"
-                style={{
-                  backgroundColor: 'var(--panel-bg-color)',
-                  borderColor: 'var(--subtle-border-color)',
-                  color: 'var(--text-color)',
-                }}
-              />
-
-              {/* Draft Toggle Switch */}
-              <label
-                htmlFor={`${fieldIdPrefix}-draft`}
-                className="flex items-center gap-1.5 text-[12px] font-medium"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                <EyeSlash size={14} weight="duotone" className="shrink-0" />
-                <span>{labels.draft}</span>
-              </label>
-              <div className="flex items-center gap-2.5">
-                <Switch
-                  id={`${fieldIdPrefix}-draft`}
-                  checked={Boolean(frontmatter.draft)}
-                  onCheckedChange={(checked) => emitFrontmatter({ draft: checked })}
-                  aria-label={labels.draft}
-                />
-                <span
-                  className="text-[12px]"
-                  style={{
-                    color: frontmatter.draft
-                      ? 'var(--accent-color)'
-                      : 'var(--muted-text-color)',
-                  }}
-                >
-                  {frontmatter.draft ? labels.draftOn : labels.draftOff}
-                </span>
-              </div>
-            </div>
-
-            {/* Custom YAML Properties Section */}
-            <div
-              className="mt-3 pt-3 border-t"
-              style={{ borderColor: 'var(--subtle-border-color)' }}
-            >
-              <div
-                className="text-[11px] font-semibold uppercase tracking-wider mb-2"
-                style={{ color: 'var(--muted-text-color)' }}
-              >
-                {labels.customFields}
-              </div>
-
-              {customEntries.length > 0 && (
-                <div className="space-y-1.5 mb-2">
-                  {customEntries.map(([key, val]) => (
-                    <div
-                      key={key}
-                      className="grid grid-cols-[120px_1fr_auto] gap-2 items-center"
-                    >
-                      <span
-                        className="px-2 py-1 rounded-md text-[11.5px] font-mono truncate border"
-                        style={{
-                          backgroundColor: 'var(--code-bg)',
-                          borderColor: 'var(--subtle-border-color)',
-                          color: 'var(--muted-text-color)',
-                        }}
-                        title={key}
-                      >
-                        {key}
-                      </span>
-                      <input
-                        type="text"
-                        value={val}
-                        aria-label={key}
-                        onChange={(e) => {
-                          const nextCustom = {
-                            ...customDrafts,
-                            [key]: e.target.value,
-                          };
-                          setCustomDrafts(nextCustom);
-                        }}
-                        onBlur={() => emitFrontmatter({ custom: customDrafts })}
-                        onKeyDown={(e) => {
-                          if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                          if (e.key === 'Enter') e.currentTarget.blur();
-                        }}
-                        className="w-full px-2.5 py-1 rounded-md border outline-none text-[12px]"
-                        style={{
-                          backgroundColor: 'var(--panel-bg-color)',
-                          borderColor: 'var(--subtle-border-color)',
-                          color: 'var(--text-color)',
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCustomProp(key)}
-                        title={labels.removeProp}
-                        aria-label={`${labels.removeProp} ${key}`}
-                        className="p-1.5 rounded-md transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                        style={{ color: 'var(--muted-text-color)' }}
-                      >
-                        <Trash size={13} weight="regular" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* + Add Property Row */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
-                <input
-                  type="text"
-                  value={newPropKey}
-                  aria-label={labels.propKey}
-                  onChange={(e) => setNewPropKey(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddCustomProp();
-                    }
-                  }}
-                  placeholder={labels.propKey}
-                  className="sm:w-[180px] px-2.5 py-1 rounded-md border outline-none text-[12px] font-mono"
-                  style={{
-                    backgroundColor: 'var(--panel-bg-color)',
-                    borderColor: 'var(--subtle-border-color)',
-                    color: 'var(--text-color)',
-                  }}
-                />
-                <input
-                  type="text"
-                  value={newPropValue}
-                  aria-label={labels.propValue}
-                  onChange={(e) => setNewPropValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddCustomProp();
-                    }
-                  }}
-                  placeholder={labels.propValue}
-                  className="flex-1 min-w-0 px-2.5 py-1 rounded-md border outline-none text-[12px]"
-                  style={{
-                    backgroundColor: 'var(--panel-bg-color)',
-                    borderColor: 'var(--subtle-border-color)',
-                    color: 'var(--text-color)',
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={handleAddCustomProp}
-                  disabled={!newPropKey.trim()}
-                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed hover:bg-[var(--hover-bg)] shrink-0"
-                  style={{
-                    backgroundColor: 'var(--panel-bg-color)',
-                    borderColor: 'var(--border-color)',
-                    color: 'var(--accent-color)',
-                  }}
-                >
-                  <Plus size={12} weight="bold" />
-                  <span>{labels.addProp}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
         </div>
       </div>
     </div>
