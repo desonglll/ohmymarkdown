@@ -51,41 +51,18 @@ interface LightboxImage {
   alt: string;
 }
 
+import { THEME_REGISTRY, VALID_THEME_IDS } from '../styles/themeRegistry';
+
 const PREFS_STORAGE_KEY = 'ohmymarkdown-share-reader-prefs';
 
-const THEME_OPTIONS: Array<{
-  id: TyporaTheme;
-  label: string;
-  bg: string;
-  ink: string;
-  accent: string;
-}> = [
-  { id: 'github', label: 'GitHub', bg: '#ffffff', ink: '#16191d', accent: '#0969da' },
-  { id: 'gemini', label: 'Gemini', bg: '#ffffff', ink: '#1f1f1f', accent: '#1a73e8' },
-  { id: 'chatgpt', label: 'ChatGPT', bg: '#ffffff', ink: '#0d0d0d', accent: '#10a37f' },
-  { id: 'newsprint', label: 'Newsprint', bg: '#f3f2ee', ink: '#1f0909', accent: '#8c3b2b' },
-  { id: 'vue', label: 'Vue', bg: '#ffffff', ink: '#34495e', accent: '#42b983' },
-  { id: 'gothic', label: 'Gothic', bg: '#fcfcfc', ink: '#111827', accent: '#111827' },
-  { id: 'night', label: 'Night', bg: '#363b40', ink: '#e8edf2', accent: '#6ea8fe' },
-];
+const THEME_OPTIONS = THEME_REGISTRY;
 
-const VALID_THEMES = new Set<TyporaTheme>([
-  'github',
-  'gemini',
-  'chatgpt',
-  'newsprint',
-  'night',
-  'vue',
-  'gothic',
-]);
-const VALID_LIGHT_THEMES = new Set<Exclude<TyporaTheme, 'night'>>([
-  'github',
-  'gemini',
-  'chatgpt',
-  'newsprint',
-  'vue',
-  'gothic',
-]);
+const VALID_THEMES = VALID_THEME_IDS;
+const VALID_LIGHT_THEMES = new Set<Exclude<TyporaTheme, 'night'>>(
+  THEME_REGISTRY.filter((t) => !t.isDark).map(
+    (t) => t.id as Exclude<TyporaTheme, 'night'>
+  )
+);
 
 function loadReaderPrefs(): ShareReaderPrefs {
   const prefersDark =
@@ -777,10 +754,12 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
           <a
             href="/"
             className="inline-flex items-center gap-1.5 text-[14px] font-bold tracking-tight shrink-0 hover:opacity-80 transition-opacity"
-            style={{ color: 'var(--heading-color)' }}
+            style={{ color: 'var(--ui-ink)' }}
           >
-            <BookOpenText size={16} weight="duotone" style={{ color: 'var(--accent-color)' }} />
-            <span>OhMyMarkdown</span>
+            <span className="om-brand-mark w-[24px] h-[24px] text-[12px]" aria-hidden="true">
+              M
+            </span>
+            <span className="tracking-[-0.02em]">OhMyMarkdown</span>
           </a>
 
           {parsedDoc ? (
@@ -805,11 +784,7 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
             <button
               type="button"
               onClick={() => setMobileTocOpen((v) => !v)}
-              className="lg:hidden h-[30px] px-2.5 rounded-lg border text-[12px] inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] cursor-pointer"
-              style={{
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-color)',
-              }}
+              className="lg:hidden om-secondary-pill h-[30px] px-3 text-[12px]"
             >
               <ListBullets size={14} />
               <span>目录</span>
@@ -821,10 +796,9 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
               <button
                 type="button"
                 onClick={() => void handleCopyMarkdown()}
-                className="h-[30px] px-2.5 rounded-lg border text-[12px] inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                className="om-secondary-pill h-[30px] px-3 text-[12px]"
                 style={{
-                  borderColor: 'var(--border-color)',
-                  color: copiedMd ? 'var(--success-color)' : 'var(--text-color)',
+                  color: copiedMd ? 'var(--ui-success)' : 'var(--ui-pill-fg)',
                 }}
                 title="复制 Markdown 原文"
               >
@@ -834,11 +808,7 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
               <button
                 type="button"
                 onClick={() => exportMarkdownFile(unlocked.title, unlocked.content)}
-                className="h-[30px] px-2.5 rounded-lg border text-[12px] inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                style={{
-                  borderColor: 'var(--border-color)',
-                  color: 'var(--text-color)',
-                }}
+                className="om-secondary-pill h-[30px] px-3 text-[12px]"
                 title="下载 .md 文件"
               >
                 <DownloadSimple size={13} />
@@ -847,15 +817,15 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
             </>
           ) : null}
 
-          {/* Reading Typography & 5-Theme Popover */}
+          {/* Reading Typography & Multi-Theme Popover */}
           <div ref={appearanceRef} className="relative">
             <button
               type="button"
               onClick={() => setAppearanceOpen((v) => !v)}
-              className="h-[30px] px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+              className="om-secondary-pill h-[30px] px-3 text-[12px]"
               style={{
-                borderColor: appearanceOpen ? 'var(--accent-color)' : 'var(--border-color)',
-                color: appearanceOpen ? 'var(--accent-color)' : 'var(--text-color)',
+                backgroundColor: appearanceOpen ? 'var(--ui-cta-bg)' : 'var(--ui-pill-bg)',
+                color: appearanceOpen ? 'var(--ui-cta-fg)' : 'var(--ui-pill-fg)',
               }}
               title="阅读主题与排版设置"
               aria-expanded={appearanceOpen}
@@ -866,22 +836,22 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
 
             {appearanceOpen ? (
               <div
-                className="absolute right-0 mt-2 w-[264px] rounded-xl border p-3.5 space-y-3.5 z-50"
+                className="absolute right-0 mt-2 w-[280px] rounded-[16px] border p-4 space-y-3.5 z-50"
                 style={{
-                  backgroundColor: 'var(--panel-bg-color)',
-                  borderColor: 'var(--border-color)',
-                  boxShadow: 'var(--shadow-lg)',
+                  backgroundColor: 'var(--ui-surface-elevated)',
+                  borderColor: 'var(--ui-border)',
+                  boxShadow: 'var(--elev-lg)',
                 }}
               >
-                {/* 5 Typora Themes */}
+                {/* All Registered Themes */}
                 <div className="space-y-2">
                   <div
                     className="text-[11px] font-semibold tracking-wide uppercase"
-                    style={{ color: 'var(--muted-text-color)' }}
+                    style={{ color: 'var(--ui-ink-muted)' }}
                   >
                     阅读主题
                   </div>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
                     {THEME_OPTIONS.map((item) => {
                       const active = prefs.theme === item.id;
                       return (
@@ -889,11 +859,11 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
                           key={item.id}
                           type="button"
                           onClick={() => setTheme(item.id)}
-                          className="flex flex-col items-center gap-1 py-1.5 px-1 rounded-lg border transition-colors cursor-pointer"
+                          className="flex flex-col items-center gap-1 py-1.5 px-1 rounded-[10px] border transition-all cursor-pointer hover:bg-[var(--ui-surface-hover)]"
                           style={{
-                            borderColor: active ? 'var(--accent-color)' : 'var(--subtle-border-color)',
+                            borderColor: active ? 'var(--ui-ink)' : 'var(--ui-border-subtle)',
                             backgroundColor: active
-                              ? 'color-mix(in srgb, var(--accent-color) 10%, transparent)'
+                              ? 'var(--ui-surface-active)'
                               : 'transparent',
                           }}
                           title={item.label}
@@ -903,7 +873,7 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
                             style={{
                               backgroundColor: item.bg,
                               color: item.ink,
-                              borderColor: active ? item.accent : 'rgba(128,128,128,0.28)',
+                              borderColor: active ? 'var(--ui-ink)' : 'rgba(128,128,128,0.28)',
                             }}
                           >
                             A
@@ -911,7 +881,7 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
                           <span
                             className="text-[10px] leading-none truncate max-w-full"
                             style={{
-                              color: active ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                              color: active ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
                               fontWeight: active ? 600 : 400,
                             }}
                           >
@@ -1014,10 +984,10 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
           <button
             type="button"
             onClick={toggleQuickDark}
-            className="w-[30px] h-[30px] rounded-lg border flex items-center justify-center hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+            className="w-[30px] h-[30px] rounded-full flex items-center justify-center hover:bg-[var(--ui-pill-bg-hover)] transition-colors cursor-pointer"
             style={{
-              borderColor: 'var(--border-color)',
-              color: 'var(--muted-text-color)',
+              backgroundColor: 'var(--ui-pill-bg)',
+              color: 'var(--ui-pill-fg)',
             }}
             title={isDark ? '切换浅色主题' : '切换夜间主题'}
             aria-label="Toggle dark theme"
@@ -1027,11 +997,7 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
 
           <a
             href="/"
-            className="h-[30px] px-3 rounded-lg text-[12px] font-medium inline-flex items-center transition-opacity hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--accent-color)',
-              color: 'var(--accent-fg, #ffffff)',
-            }}
+            className="om-cta-pill h-[30px] px-3.5 text-[12px]"
           >
             打开工作台
           </a>
@@ -1043,7 +1009,7 @@ export const PublicShareView: React.FC<PublicShareViewProps> = ({ token }) => {
             className="absolute left-0 bottom-[-1px] h-[2px] pointer-events-none transition-[width] duration-75"
             style={{
               width: `${scrollProgress}%`,
-              backgroundColor: 'var(--accent-color)',
+              backgroundColor: 'var(--ui-ink)',
               opacity: scrollProgress > 0.5 ? 0.85 : 0,
             }}
           />

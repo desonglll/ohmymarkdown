@@ -22,7 +22,7 @@ export const PopoverContent = React.forwardRef<
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          'ui-popover-content z-[115] w-72 rounded-xl border border-[var(--border-color)] bg-[var(--panel-bg-color)] p-3 text-[var(--text-color)] shadow-[var(--shadow-lg)] outline-none',
+          'ui-popover-content z-[115] w-72 rounded-[14px] border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] p-3 text-[var(--ui-ink-body)] shadow-[var(--elev-md)] outline-none',
           className
         )}
         {...props}

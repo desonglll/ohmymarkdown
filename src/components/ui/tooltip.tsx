@@ -16,7 +16,7 @@ export const TooltipContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        'ui-tooltip-content z-[140] rounded-md border border-[var(--border-color)] bg-[var(--panel-bg-color)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-color)] shadow-[var(--shadow-md)] select-none',
+        'ui-tooltip-content z-[140] rounded-full bg-[var(--ui-cta-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--ui-cta-fg)] shadow-[var(--elev-sm)] select-none',
         className
       )}
       {...props}

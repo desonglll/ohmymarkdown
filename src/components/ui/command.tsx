@@ -10,7 +10,7 @@ export const Command = React.forwardRef<
   <CommandPrimitive
     ref={ref}
     className={cn(
-      'flex h-full w-full flex-col overflow-hidden rounded-xl bg-[var(--panel-bg-color)] text-[var(--text-color)]',
+      'flex h-full w-full flex-col overflow-hidden rounded-[18px] bg-[var(--ui-surface-elevated)] text-[var(--ui-ink-body)]',
       className
     )}
     {...props}
@@ -25,7 +25,7 @@ export const CommandInput = React.forwardRef<
   }
 >(({ className, prefixBadge, ...props }, ref) => (
   <div
-    className="flex items-center gap-2 border-b border-[var(--subtle-border-color)] px-3.5 py-2.5"
+    className="flex items-center gap-2.5 border-b border-[var(--ui-border-subtle)] px-4 py-3"
     cmdk-input-wrapper=""
   >
     <MagnifyingGlass size={16} className="shrink-0 text-[var(--muted-text-color)]" />
@@ -33,7 +33,7 @@ export const CommandInput = React.forwardRef<
     <CommandPrimitive.Input
       ref={ref}
       className={cn(
-        'flex h-7 w-full bg-transparent text-[13.5px] text-[var(--text-color)] placeholder:text-[var(--muted-text-color)] outline-none disabled:cursor-not-allowed disabled:opacity-50',
+        'flex h-7 w-full bg-transparent text-[13.5px] text-[var(--ui-ink)] placeholder:text-[var(--ui-ink-subtle)] outline-none disabled:cursor-not-allowed disabled:opacity-50',
         className
       )}
       {...props}
@@ -103,7 +103,7 @@ export const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-[13px] text-[var(--text-color)] outline-none transition-colors',
+      'relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-[13px] text-[var(--ui-ink-body)] outline-none transition-colors',
       className
     )}
     {...props}
@@ -118,7 +118,7 @@ export function CommandShortcut({
   return (
     <span
       className={cn(
-        'ml-auto shrink-0 rounded border border-[var(--kbd-border,var(--border-color))] bg-[var(--kbd-bg,var(--side-bar-bg-color))] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--muted-text-color)]',
+        'ml-auto shrink-0 rounded-full border border-[var(--ui-border-subtle)] bg-[var(--ui-surface-subtle)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ui-ink-muted)]',
         className
       )}
       {...props}

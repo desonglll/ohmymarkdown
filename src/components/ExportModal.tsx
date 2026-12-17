@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { THEME_REGISTRY } from '../styles/themeRegistry';
 import {
   Check,
   CheckCircle,
@@ -72,15 +73,7 @@ export interface ExportModalProps {
   }>;
 }
 
-const EXPORT_THEMES: Array<{ id: TyporaTheme; label: string; swatch: string }> = [
-  { id: 'github', label: 'GitHub', swatch: '#ffffff' },
-  { id: 'gemini', label: 'Gemini', swatch: '#d3e3fd' },
-  { id: 'chatgpt', label: 'ChatGPT', swatch: '#ececec' },
-  { id: 'newsprint', label: 'Newsprint', swatch: '#f3f2ee' },
-  { id: 'night', label: 'Night', swatch: '#363b40' },
-  { id: 'vue', label: 'Vue', swatch: '#42b983' },
-  { id: 'gothic', label: 'Gothic', swatch: '#fcfcfc' },
-];
+const EXPORT_THEMES = THEME_REGISTRY;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

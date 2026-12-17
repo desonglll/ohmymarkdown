@@ -130,30 +130,29 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
 
   return (
     <div
-      className="shrink-0 h-[33px] flex items-center border-b select-none px-1.5 gap-1"
+      className="shrink-0 flex items-center border-b select-none px-2 gap-1.5"
       style={{
-        backgroundColor: 'var(--side-bar-bg-color)',
-        borderColor: 'var(--subtle-border-color)',
+        height: 'var(--chrome-tabbar-h, 36px)',
+        backgroundColor: 'var(--ui-surface-rail)',
+        borderColor: 'var(--ui-border-subtle)',
       }}
       role="tablist"
       aria-label={pick('已打开文档标签栏', 'Open Document Tabs', 'ドキュメントタブ')}
     >
       {/* Home + Back / Forward Navigation History Buttons */}
-      <div className="flex items-center gap-0.5 shrink-0 pr-1 border-r" style={{ borderColor: 'var(--subtle-border-color)' }}>
+      <div className="flex items-center gap-0.5 shrink-0 pr-1.5 border-r" style={{ borderColor: 'var(--ui-border-subtle)' }}>
         <button
           type="button"
           onClick={onGoHome}
           title={pick('首页 · 每日概念记忆与工作台', 'Home · Daily Concept Recall', 'ホーム · 毎日の概念復習')}
           aria-label={pick('首页', 'Home', 'ホーム')}
           aria-pressed={isHomeActive}
-          className="h-[24px] px-1.5 rounded-md flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] text-[11.5px]"
+          className="h-[26px] px-2 rounded-full flex items-center gap-1 transition-all duration-150 cursor-pointer hover:bg-[var(--ui-surface-hover)] text-[11.5px]"
           style={{
-            backgroundColor: isHomeActive ? 'var(--bg-color)' : 'transparent',
-            color: isHomeActive ? 'var(--accent-color)' : 'var(--muted-text-color)',
+            backgroundColor: isHomeActive ? 'var(--ui-surface-elevated)' : 'transparent',
+            color: isHomeActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
             fontWeight: isHomeActive ? 600 : 400,
-            boxShadow: isHomeActive
-              ? '0 1px 2px rgba(0, 0, 0, 0.06), inset 0 0 0 1px var(--subtle-border-color)'
-              : undefined,
+            boxShadow: isHomeActive ? 'var(--elev-xs)' : undefined,
           }}
         >
           <House size={13} weight={isHomeActive ? 'duotone' : 'regular'} />
@@ -167,8 +166,8 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
           onClick={onNavigateBack}
           title={pick('返回上一篇文档 (Alt+[)', 'Navigate Back (Alt+[)', '戻る (Alt+[)')}
           aria-label={pick('返回上一篇', 'Back', '戻る')}
-          className="w-[24px] h-[24px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)] disabled:opacity-30 disabled:cursor-default disabled:hover:bg-transparent"
-          style={{ color: 'var(--muted-text-color)' }}
+          className="w-[24px] h-[24px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] disabled:opacity-30 disabled:cursor-default disabled:hover:bg-transparent"
+          style={{ color: 'var(--ui-ink-muted)' }}
         >
           <ArrowLeft size={13} weight="bold" />
         </button>
@@ -179,8 +178,8 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
             onClick={onNavigateForward}
             title={pick('前进到下一篇文档 (Alt+])', 'Navigate Forward (Alt+])', '進む (Alt+])')}
             aria-label={pick('前进', 'Forward', '進む')}
-            className="w-[24px] h-[24px] rounded-md flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--hover-bg)] disabled:opacity-30 disabled:cursor-default disabled:hover:bg-transparent"
-            style={{ color: 'var(--muted-text-color)' }}
+            className="w-[24px] h-[24px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] disabled:opacity-30 disabled:cursor-default disabled:hover:bg-transparent"
+            style={{ color: 'var(--ui-ink-muted)' }}
           >
             <ArrowRight size={13} weight="bold" />
           </button>
@@ -188,7 +187,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
       </div>
 
       {/* Scrollable Horizontal Tab Strip */}
-      <div className="flex-1 min-w-0 flex items-center gap-0.5 overflow-x-auto no-scrollbar h-full py-1">
+      <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar h-full py-1">
         {tabDocs.map((doc) => {
           const isActive = doc.id === activeDocId;
           const isPinned = pinnedSet.has(doc.id);
@@ -253,15 +252,15 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                   ? `${title} · ${pick('概念卡', 'Concept Card', '概念カード')}`
                   : `${doc.folder ? `${doc.folder}/` : ''}${doc.title}`
               }
-              className="group relative h-[25px] max-w-[190px] min-w-[78px] px-2 rounded-md flex items-center gap-1.5 text-[12px] cursor-pointer shrink-0 transition-colors"
+              className="group relative h-[26px] max-w-[196px] min-w-[82px] px-2.5 rounded-full flex items-center gap-1.5 text-[12px] cursor-pointer shrink-0 transition-all duration-150 hover:bg-[var(--ui-surface-hover)]"
               style={{
-                backgroundColor: isActive ? 'var(--bg-color)' : 'transparent',
-                color: isActive ? 'var(--heading-color)' : 'var(--muted-text-color)',
+                backgroundColor: isActive ? 'var(--ui-surface-elevated)' : 'transparent',
+                color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
                 fontWeight: isActive ? 550 : 400,
                 boxShadow: isDropTarget
-                  ? 'inset 2px 0 0 0 var(--accent-color)'
+                  ? 'inset 2px 0 0 0 var(--ui-ink)'
                   : isActive
-                    ? '0 1px 2px rgba(0, 0, 0, 0.06), inset 0 0 0 1px var(--subtle-border-color)'
+                    ? 'var(--elev-xs)'
                     : undefined,
               }}
             >
@@ -270,15 +269,15 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                   size={13}
                   weight="duotone"
                   className="shrink-0"
-                  style={{ color: 'var(--accent-color)' }}
+                  style={{ color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)' }}
                 />
               ) : (
                 <FileText
                   size={13}
                   weight={isActive ? 'duotone' : 'regular'}
-                  className="shrink-0 opacity-75"
+                  className="shrink-0 opacity-80"
                   style={{
-                    color: isActive ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                    color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
                   }}
                 />
               )}
@@ -287,10 +286,10 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
 
               {isConcept ? (
                 <span
-                  className="hidden sm:inline shrink-0 px-1 rounded text-[9.5px] font-medium"
+                  className="hidden sm:inline shrink-0 px-1.5 rounded-full text-[9.5px] font-medium"
                   style={{
-                    backgroundColor: 'color-mix(in srgb, var(--accent-color) 11%, transparent)',
-                    color: 'var(--accent-color)',
+                    backgroundColor: 'var(--ui-chip-bg)',
+                    color: 'var(--ui-chip-fg)',
                   }}
                 >
                   {pick('概念', 'Card', '概念')}
@@ -300,7 +299,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
               {isActive && isDirty ? (
                 <span
                   className="w-1.5 h-1.5 rounded-full shrink-0 group-hover:hidden"
-                  style={{ backgroundColor: 'var(--accent-color)' }}
+                  style={{ backgroundColor: 'var(--ui-ink)' }}
                   aria-label={pick('未保存修改', 'Unsaved changes', '未保存')}
                 />
               ) : null}
@@ -312,8 +311,8 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                     e.stopPropagation();
                     onTogglePinTab(doc.id);
                   }}
-                  className="w-[16px] h-[16px] rounded flex items-center justify-center shrink-0 hover:bg-[var(--hover-bg)] cursor-pointer"
-                  style={{ color: 'var(--accent-color)' }}
+                  className="w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--ui-surface-hover)] cursor-pointer"
+                  style={{ color: 'var(--ui-ink)' }}
                   title={pick('取消固定标签页', 'Unpin tab', 'ピン留めを解除')}
                   aria-label={pick('取消固定标签页', 'Unpin tab', 'ピン留めを解除')}
                 >
@@ -326,12 +325,12 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                     e.stopPropagation();
                     onCloseTab(doc.id);
                   }}
-                  className={`w-[16px] h-[16px] rounded flex items-center justify-center shrink-0 hover:bg-[var(--hover-bg)] transition-opacity cursor-pointer ${
+                  className={`w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--ui-surface-hover)] transition-opacity cursor-pointer ${
                     isActive || isMobile
-                      ? 'opacity-65 hover:opacity-100'
-                      : 'opacity-0 group-hover:opacity-75 hover:!opacity-100'
+                      ? 'opacity-60 hover:opacity-100'
+                      : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
                   }`}
-                  style={{ color: 'var(--muted-text-color)' }}
+                  style={{ color: 'var(--ui-ink-muted)' }}
                   title={pick('关闭标签页', 'Close tab', 'タブを閉じる')}
                   aria-label={pick('关闭标签页', 'Close tab', 'タブを閉じる')}
                 >
@@ -350,8 +349,8 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
           onClick={onCreateNewDoc}
           title={pick('新建文档标签页', 'New document tab', '新規ドキュメント')}
           aria-label={pick('新建文档', 'New document', '新規ドキュメント')}
-          className="w-[24px] h-[24px] rounded-md flex items-center justify-center shrink-0 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-          style={{ color: 'var(--muted-text-color)' }}
+          className="w-[24px] h-[24px] rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
+          style={{ color: 'var(--ui-ink-muted)' }}
         >
           <Plus size={13} weight="bold" />
         </button>
@@ -361,8 +360,8 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
             onClick={onCloseAllTabs}
             title={pick('关闭全部标签页并返回首页', 'Close all tabs & go Home', 'すべてのタブを閉じてホームへ')}
             aria-label={pick('关闭全部标签页', 'Close all tabs', 'すべてのタブを閉じる')}
-            className="h-[24px] px-1.5 rounded-md flex items-center gap-1 shrink-0 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] text-[11px]"
-            style={{ color: 'var(--muted-text-color)' }}
+            className="h-[24px] px-2 rounded-full flex items-center gap-1 shrink-0 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] text-[11px]"
+            style={{ color: 'var(--ui-ink-muted)' }}
           >
             <X size={11.5} weight="bold" />
             <span className="hidden lg:inline">{pick('全部关闭', 'Close All', '全閉じる')}</span>

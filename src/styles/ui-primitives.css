@@ -183,30 +183,30 @@
 /* Radix menu & select focus/highlight states */
 .ui-menu-item[data-highlighted],
 .ui-select-item[data-highlighted] {
-  background-color: var(--hover-bg);
-  color: var(--text-color);
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
   outline: none;
 }
 
 .ui-menu-item[data-disabled],
 .ui-select-item[data-disabled] {
-  opacity: 0.45;
+  opacity: 0.42;
   pointer-events: none;
 }
 
-/* Radix Switch state styling */
+/* Radix Switch state styling (Obsidian Ink / Alabaster monochrome) */
 .ui-switch {
-  background-color: var(--border-color);
-  transition: background-color 160ms ease;
+  background-color: var(--ui-switch-track);
+  transition: background-color var(--dur-base) var(--ease-out-expo);
 }
 
 .ui-switch[data-state="checked"] {
-  background-color: var(--accent-color);
+  background-color: var(--ui-switch-checked);
 }
 
 .ui-switch-thumb {
-  background-color: #ffffff;
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  background-color: var(--ui-switch-thumb);
+  transition: transform var(--dur-base) var(--ease-out-expo);
   transform: translateX(2px);
 }
 
@@ -216,49 +216,50 @@
 
 /* Radix Tabs active trigger */
 .ui-tabs-trigger[data-state="active"] {
-  background-color: var(--panel-bg-color);
-  color: var(--text-color);
-  box-shadow: var(--shadow-sm);
+  background-color: var(--ui-surface-elevated);
+  color: var(--ui-ink);
+  box-shadow: var(--elev-xs);
 }
 
 /* cmdk Command Palette items */
 [cmdk-group-heading] {
   padding: 6px 10px 4px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted-text-color);
+  letter-spacing: 0.06em;
+  color: var(--ui-ink-muted);
   user-select: none;
 }
 
 [cmdk-item][data-selected="true"] {
-  background-color: var(--active-item-bg);
-  color: var(--text-color);
+  background-color: var(--ui-surface-active);
+  color: var(--ui-ink);
 }
 
 [cmdk-item][data-disabled="true"] {
-  opacity: 0.45;
+  opacity: 0.42;
   pointer-events: none;
 }
 
 /* Vaul mobile drawer handle */
 .ui-drawer-handle {
-  width: 40px;
+  width: 38px;
   height: 4px;
-  border-radius: 9999px;
-  background-color: var(--border-color);
+  border-radius: var(--radius-pill);
+  background-color: var(--ui-border-strong);
   margin: 10px auto 6px;
   flex-shrink: 0;
 }
 
-/* Sonner toast surface matched to Typora theme */
+/* Sonner toast surface matched to Warm Monochrome Editorial Tokens */
 [data-sonner-toaster] [data-sonner-toast] {
-  font-family: var(--font-body) !important;
-  background: var(--panel-bg-color) !important;
-  color: var(--text-color) !important;
-  border: 1px solid var(--border-color) !important;
-  box-shadow: var(--shadow-lg) !important;
+  font-family: var(--font-ui) !important;
+  background: var(--ui-surface-elevated) !important;
+  color: var(--ui-ink) !important;
+  border: 1px solid var(--ui-border) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: var(--elev-md) !important;
 }
 
 /* Reduced motion */

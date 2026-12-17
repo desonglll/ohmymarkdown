@@ -443,13 +443,10 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                 }
                 aria-label={labels.toggleOutline}
                 aria-pressed={outlineOpen}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium transition-all duration-150 cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] shrink-0"
                 style={{
-                  backgroundColor: outlineOpen ? 'var(--active-item-bg)' : 'transparent',
-                  borderColor: outlineOpen
-                    ? 'color-mix(in srgb, var(--accent-color) 45%, transparent)'
-                    : 'var(--subtle-border-color)',
-                  color: outlineOpen ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                  backgroundColor: outlineOpen ? 'var(--ui-surface-active)' : 'var(--ui-pill-bg)',
+                  color: outlineOpen ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
                 }}
               >
                 <ListBullets
@@ -494,19 +491,16 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                       : 'To Learn'
                 }
                 aria-pressed={unknownsOpen}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium transition-all duration-150 cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] shrink-0"
                 style={{
                   backgroundColor: unknownsOpen
-                    ? 'rgba(139, 92, 246, 0.13)'
-                    : 'transparent',
-                  borderColor: unknownsOpen
-                    ? 'rgba(124, 58, 237, 0.48)'
-                    : 'var(--subtle-border-color)',
+                    ? 'var(--ui-violet-soft)'
+                    : 'var(--ui-pill-bg)',
                   color: unknownsOpen
-                    ? '#7c3aed'
+                    ? 'var(--ui-violet)'
                     : unknownCount > 0
-                      ? 'var(--heading-color)'
-                      : 'var(--muted-text-color)',
+                      ? 'var(--ui-ink)'
+                      : 'var(--ui-ink-muted)',
                 }}
               >
                 <Question
@@ -514,7 +508,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                   weight={unknownsOpen || unknownCount > 0 ? 'duotone' : 'regular'}
                   className="shrink-0"
                   style={{
-                    color: unknownsOpen || unknownCount > 0 ? '#7c3aed' : undefined,
+                    color: unknownsOpen || unknownCount > 0 ? 'var(--ui-violet)' : undefined,
                   }}
                 />
                 <span className="hidden sm:inline">
@@ -528,8 +522,8 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                   <span
                     className="px-1.5 py-0 rounded-full text-[10.5px] font-semibold tabular-nums leading-[1.45]"
                     style={{
-                      backgroundColor: 'rgba(139, 92, 246, 0.16)',
-                      color: '#7c3aed',
+                      backgroundColor: 'var(--ui-violet-soft)',
+                      color: 'var(--ui-violet)',
                     }}
                   >
                     {unknownCount}
@@ -564,19 +558,16 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                       : 'Concepts'
                 }
                 aria-pressed={conceptsOpen}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[12px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)] shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium transition-all duration-150 cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] shrink-0"
                 style={{
                   backgroundColor: conceptsOpen
-                    ? 'var(--active-item-bg)'
-                    : 'transparent',
-                  borderColor: conceptsOpen
-                    ? 'color-mix(in srgb, var(--accent-color) 48%, transparent)'
-                    : 'var(--subtle-border-color)',
+                    ? 'var(--ui-surface-active)'
+                    : 'var(--ui-pill-bg)',
                   color: conceptsOpen
-                    ? 'var(--accent-color)'
+                    ? 'var(--ui-ink)'
                     : conceptsCount > 0
-                      ? 'var(--heading-color)'
-                      : 'var(--muted-text-color)',
+                      ? 'var(--ui-ink)'
+                      : 'var(--ui-ink-muted)',
                 }}
               >
                 <Article
@@ -586,7 +577,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                   style={{
                     color:
                       conceptsOpen || conceptsCount > 0
-                        ? 'var(--accent-color)'
+                        ? 'var(--ui-ink)'
                         : undefined,
                   }}
                 />
@@ -686,7 +677,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                 onValueChange={(val) => onMoveFolder(val === '__root__' ? '' : val)}
               >
                 <SelectTrigger
-                  className="h-auto w-auto min-w-0 max-w-[180px] gap-1.5 rounded-md border-[var(--subtle-border-color)] bg-[var(--side-bar-bg-color)] px-2 py-0.5 text-[12px] font-medium text-[var(--muted-text-color)] hover:bg-[var(--hover-bg)] hover:border-[var(--subtle-border-color)]"
+                  className="h-auto w-auto min-w-0 max-w-[180px] gap-1.5 rounded-full border-transparent bg-[var(--ui-pill-bg)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--ui-ink-body)] hover:bg-[var(--ui-pill-bg-hover)]"
                   title={labels.moveFolder}
                   aria-label={labels.moveFolder}
                 >
@@ -694,7 +685,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                     <FolderSimple
                       size={13}
                       weight="duotone"
-                      style={{ color: 'var(--accent-color)' }}
+                      style={{ color: 'var(--ui-ink-muted)' }}
                       className="shrink-0"
                     />
                     <span className="max-w-[140px] truncate">
@@ -721,22 +712,22 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
               aria-hidden="true"
             />
 
-            {/* Quick Tag Chips */}
+            {/* Calm Warm-Stone Tag Chips */}
             {frontmatter.tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11.5px] font-medium"
+                className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 rounded-full text-[11.5px] font-medium transition-colors"
                 style={{
-                  backgroundColor: 'var(--active-item-bg)',
-                  color: 'var(--accent-color)',
+                  backgroundColor: 'var(--ui-chip-bg)',
+                  color: 'var(--ui-chip-fg)',
                 }}
               >
-                <Tag size={11} weight="duotone" className="opacity-80 shrink-0" />
+                <Tag size={10.5} weight="regular" className="opacity-65 shrink-0" />
                 <span>{tag}</span>
                 <button
                   type="button"
                   onClick={() => removeTag(tag)}
-                  className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer"
+                  className="p-0.5 rounded-full hover:bg-[var(--ui-surface-hover)] cursor-pointer opacity-70 hover:opacity-100"
                   aria-label={labels.removeTag(tag)}
                 >
                   <X size={10} weight="bold" />

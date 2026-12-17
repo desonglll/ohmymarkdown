@@ -4,6 +4,7 @@
 
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
+@import "./tokens.css";
 @import "./themes/github.css";
 @import "./themes/newsprint.css";
 @import "./themes/night.css";

@@ -42,8 +42,8 @@ const LABEL_STYLE: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'space-between',
   fontSize: '12.5px',
-  fontWeight: 600,
-  color: 'var(--heading-color, var(--text-color))',
+  fontWeight: 550,
+  color: 'var(--ui-ink)',
   marginBottom: '6px',
 };
 
@@ -172,9 +172,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         >
           <SelectTrigger
             aria-label="Language"
-            className="h-8 w-auto min-w-[116px] gap-1.5 rounded-lg bg-[var(--panel-bg-color)] px-2.5 text-xs shadow-xs"
+            className="h-8 w-auto min-w-[110px] gap-1.5 rounded-full border-transparent bg-[var(--ui-pill-bg)] px-3 text-xs font-medium text-[var(--ui-pill-fg)] hover:bg-[var(--ui-pill-bg-hover)]"
           >
-            <Globe size={14} weight="duotone" className="shrink-0 text-[var(--muted-text-color)]" />
+            <Globe size={14} weight="regular" className="shrink-0 text-[var(--ui-ink-muted)]" />
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">
@@ -195,68 +195,48 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           gap: '22px',
         }}
       >
-        {/* Minimalist TypoMark Branding */}
+        {/* Editorial Warm Monochrome Branding */}
         <div
           style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
-            gap: '10px',
+            gap: '14px',
           }}
         >
           <div
             aria-hidden="true"
+            className="om-brand-mark"
             style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'var(--panel-bg-color)',
-              border: '1px solid var(--border-color)',
-              boxShadow: 'var(--shadow-sm, 0 1px 2px rgba(0,0,0,0.06))',
-              color: 'var(--accent-color)',
-              fontFamily: 'var(--font-heading, var(--font-body))',
-              fontSize: '20px',
-              fontWeight: 700,
-              letterSpacing: '-0.04em',
-              userSelect: 'none',
+              width: '48px',
+              height: '48px',
+              borderRadius: '14px',
+              boxShadow: 'var(--elev-sm)',
+              fontSize: '21px',
             }}
           >
-            T
-            <span
-              style={{
-                fontSize: '12px',
-                fontWeight: 600,
-                opacity: 0.72,
-                marginLeft: '1px',
-                transform: 'translateY(2px)',
-              }}
-            >
-              M
-            </span>
+            M
           </div>
           <div>
             <h1
               style={{
                 margin: 0,
-                fontSize: '22px',
-                fontWeight: 600,
-                letterSpacing: '-0.02em',
-                color: 'var(--heading-color, var(--text-color))',
-                fontFamily: 'var(--font-heading, var(--font-body))',
+                fontSize: '26px',
+                fontWeight: 700,
+                letterSpacing: 'var(--tracking-display, -0.03em)',
+                color: 'var(--ui-ink)',
+                fontFamily: 'var(--font-ui-display)',
               }}
             >
               OhMyMarkdown
             </h1>
             <p
               style={{
-                margin: '4px 0 0',
-                fontSize: '13px',
-                color: 'var(--muted-text-color)',
-                letterSpacing: '0.01em',
+                margin: '6px 0 0',
+                fontSize: '13.5px',
+                color: 'var(--ui-ink-muted)',
+                letterSpacing: '-0.005em',
               }}
             >
               {t('auth.subtitle')}
@@ -267,11 +247,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         {/* Auth Card */}
         <div
           style={{
-            backgroundColor: 'var(--panel-bg-color)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '14px',
-            boxShadow: 'var(--shadow-md, 0 4px 16px rgba(0,0,0,0.1))',
-            padding: '26px 26px 24px',
+            backgroundColor: 'var(--ui-surface-elevated)',
+            border: '1px solid var(--ui-border)',
+            borderRadius: '22px',
+            boxShadow: 'var(--elev-md)',
+            padding: '28px 28px 26px',
             display: 'flex',
             flexDirection: 'column',
             gap: '18px',
@@ -568,13 +548,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </div>
             )}
 
-            {/* Submit Button */}
+            {/* Submit Button — Signature Obsidian Pill CTA */}
             <Button
               type="submit"
               variant="primary"
               size="lg"
               disabled={submitting}
-              className="mt-1 h-10 w-full rounded-lg text-[13.5px] font-semibold"
+              className="mt-1.5 h-[42px] w-full rounded-full text-[14px] font-semibold"
             >
               {submitting ? (
                 <>

@@ -1,0 +1,409 @@
+/* ==========================================================================
+   OhMyMarkdown — 3-Tier Design Token System
+   Aesthetic: Warm Monochrome Editorial Minimalism (Swiss Neo-Minimalist)
+   Architecture:
+     Tier 1: Primitive Scales (--p-*, --radius-*, --ease-*, --dur-*, --elev-*)
+     Tier 2: Semantic UI Chrome Tokens (--ui-*) — decoupled from Markdown prose
+     Tier 3: Theme Overrides ([data-theme="..."]) — add new themes with 1 block
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Tailwind CSS v4 @theme Bridge (Zero-runtime utility mapping)
+   -------------------------------------------------------------------------- */
+@theme inline {
+  --color-ui-bg: var(--ui-bg);
+  --color-ui-bar: var(--ui-surface-bar);
+  --color-ui-rail: var(--ui-surface-rail);
+  --color-ui-elevated: var(--ui-surface-elevated);
+  --color-ui-subtle: var(--ui-surface-subtle);
+  --color-ui-hover: var(--ui-surface-hover);
+  --color-ui-active: var(--ui-surface-active);
+
+  --color-ui-ink: var(--ui-ink);
+  --color-ui-body: var(--ui-ink-body);
+  --color-ui-muted: var(--ui-ink-muted);
+  --color-ui-placeholder: var(--ui-ink-subtle);
+
+  --color-ui-border: var(--ui-border);
+  --color-ui-border-subtle: var(--ui-border-subtle);
+  --color-ui-border-strong: var(--ui-border-strong);
+
+  --color-ui-cta: var(--ui-cta-bg);
+  --color-ui-cta-hover: var(--ui-cta-bg-hover);
+  --color-ui-cta-fg: var(--ui-cta-fg);
+
+  --color-ui-pill: var(--ui-pill-bg);
+  --color-ui-pill-hover: var(--ui-pill-bg-hover);
+  --color-ui-pill-fg: var(--ui-pill-fg);
+
+  --color-ui-chip: var(--ui-chip-bg);
+  --color-ui-chip-fg: var(--ui-chip-fg);
+
+  --color-ui-brand: var(--ui-brand-bg);
+  --color-ui-brand-fg: var(--ui-brand-fg);
+
+  --color-ui-success: var(--ui-success);
+  --color-ui-warning: var(--ui-warning);
+  --color-ui-danger: var(--ui-danger);
+  --color-ui-info: var(--ui-info);
+
+  --radius-control: var(--radius-sm);
+  --radius-panel: var(--radius-lg);
+  --radius-modal: var(--radius-xl);
+  --radius-pill: var(--radius-pill);
+}
+
+/* --------------------------------------------------------------------------
+   Tier 1: Primitive Design Scales (Theme-Agnostic Constants)
+   -------------------------------------------------------------------------- */
+:root {
+  /* Warm Alabaster & Stone Neutrals */
+  --p-white: #ffffff;
+  --p-stone-25: #fcfcfb;
+  --p-stone-50: #f9f8f6;
+  --p-stone-100: #f3f2ee;
+  --p-stone-150: #ebe9e3;
+  --p-stone-200: #e2dfd8;
+  --p-stone-300: #d1cdc3;
+  --p-stone-400: #9d998f;
+  --p-stone-500: #6e6b63;
+  --p-stone-600: #504d46;
+  --p-stone-700: #373530;
+  --p-stone-800: #242320;
+  --p-stone-900: #161614;
+  --p-obsidian: #111110;
+
+  /* Calibrated Dark Slate/Charcoal Neutrals */
+  --p-night-950: #1a1c20;
+  --p-night-900: #22252a;
+  --p-night-850: #282c31;
+  --p-night-800: #2f343a;
+  --p-night-750: #363b40;
+  --p-night-700: #424850;
+  --p-night-600: #535b65;
+  --p-night-300: #9aa4ae;
+  --p-night-100: #e8eaed;
+  --p-night-50: #f4f3ef;
+
+  /* Restrained Semantic Accents */
+  --p-emerald-600: #059669;
+  --p-emerald-400: #34d399;
+  --p-amber-600: #b45309;
+  --p-amber-400: #fbbf24;
+  --p-crimson-600: #dc2626;
+  --p-crimson-400: #f87171;
+  --p-cobalt-600: #2563eb;
+  --p-cobalt-400: #6ea8fe;
+  --p-violet-600: #6d28d9;
+  --p-violet-400: #a78bfa;
+
+  /* Geometry / Radius Scale */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
+  --radius-pill: 9999px;
+
+  /* Typography Primitives for UI Chrome */
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei",
+    sans-serif;
+  --font-ui-display: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "PingFang SC", "Hiragino Sans GB", "Segoe UI", "Microsoft YaHei",
+    sans-serif;
+  --tracking-display: -0.03em;
+  --tracking-heading: -0.02em;
+
+  /* Motion Primitives */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 110ms;
+  --dur-base: 160ms;
+  --dur-slow: 240ms;
+
+  /* Elevation / Shadow Scale (Warm Monochrome Light) */
+  --elev-xs: 0 1px 2px rgba(17, 17, 15, 0.05), 0 0 0 1px rgba(17, 17, 15, 0.04);
+  --elev-sm: 0 2px 6px rgba(17, 17, 15, 0.06), 0 1px 2px rgba(17, 17, 15, 0.04);
+  --elev-md: 0 8px 24px -4px rgba(17, 17, 15, 0.09), 0 2px 6px rgba(17, 17, 15, 0.04);
+  --elev-lg: 0 20px 48px -12px rgba(17, 17, 15, 0.16), 0 4px 12px rgba(17, 17, 15, 0.06);
+
+  /* Chrome Layout Metrics */
+  --chrome-header-h: 44px;
+  --chrome-tabbar-h: 36px;
+  --chrome-statusbar-h: 28px;
+}
+
+/* --------------------------------------------------------------------------
+   Tier 2: Semantic UI Chrome Tokens (Default Light — Warm Monochrome Editorial)
+   -------------------------------------------------------------------------- */
+:root {
+  /* Surfaces */
+  --ui-bg: var(--bg-color, var(--p-white));
+  --ui-surface-bar: var(--p-white);
+  --ui-surface-rail: var(--p-stone-50);
+  --ui-surface-elevated: var(--p-white);
+  --ui-surface-subtle: var(--p-stone-100);
+  --ui-surface-hover: rgba(17, 17, 15, 0.048);
+  --ui-surface-active: var(--p-stone-150);
+  --ui-backdrop: rgba(17, 17, 15, 0.34);
+
+  /* Foreground / Ink */
+  --ui-ink: var(--p-obsidian);
+  --ui-ink-body: var(--p-stone-800);
+  --ui-ink-muted: var(--p-stone-500);
+  --ui-ink-subtle: var(--p-stone-400);
+
+  /* Borders & Focus Ring */
+  --ui-border: rgba(17, 17, 15, 0.095);
+  --ui-border-subtle: rgba(17, 17, 15, 0.06);
+  --ui-border-strong: rgba(17, 17, 15, 0.22);
+  --ui-ring: rgba(17, 17, 15, 0.16);
+
+  /* Signature Primary CTA (Solid Obsidian Ink Pill) */
+  --ui-cta-bg: var(--p-obsidian);
+  --ui-cta-bg-hover: var(--p-stone-800);
+  --ui-cta-fg: var(--p-white);
+
+  /* Signature Secondary Pill (Warm Stone / Bone Surface, Borderless) */
+  --ui-pill-bg: var(--p-stone-100);
+  --ui-pill-bg-hover: var(--p-stone-150);
+  --ui-pill-fg: var(--p-stone-900);
+
+  /* Calm Monochrome Chips / Tags */
+  --ui-chip-bg: var(--p-stone-100);
+  --ui-chip-fg: var(--p-stone-600);
+  --ui-chip-border: rgba(17, 17, 15, 0.06);
+
+  /* Brand Squircle Mark */
+  --ui-brand-bg: var(--p-obsidian);
+  --ui-brand-fg: var(--p-white);
+
+  /* Restrained Semantic Statuses */
+  --ui-success: var(--p-emerald-600);
+  --ui-success-soft: rgba(5, 150, 105, 0.1);
+  --ui-warning: var(--p-amber-600);
+  --ui-warning-soft: rgba(180, 83, 9, 0.1);
+  --ui-danger: var(--p-crimson-600);
+  --ui-danger-soft: rgba(220, 38, 38, 0.09);
+  --ui-info: var(--p-cobalt-600);
+  --ui-info-soft: rgba(37, 99, 235, 0.09);
+  --ui-violet: var(--p-violet-600);
+  --ui-violet-soft: rgba(109, 40, 217, 0.09);
+
+  /* Controls */
+  --ui-switch-track: var(--p-stone-200);
+  --ui-switch-checked: var(--p-obsidian);
+  --ui-switch-thumb: var(--p-white);
+}
+
+/* --------------------------------------------------------------------------
+   Tier 3: Theme-Specific UI Chrome Overrides (Extensible Multi-Theme Layer)
+   Adding any new UI/Document theme only needs a focused override block here.
+   -------------------------------------------------------------------------- */
+
+/* Newsprint: Harmonize chrome with warm editorial parchment */
+[data-theme="newsprint"] {
+  --ui-surface-bar: #f7f5f0;
+  --ui-surface-rail: #efece4;
+  --ui-surface-elevated: #faf8f3;
+  --ui-surface-subtle: #e9e5dc;
+  --ui-surface-active: #e0dbd0;
+  --ui-pill-bg: #eae6dd;
+  --ui-pill-bg-hover: #dfdacf;
+  --ui-chip-bg: #eae6dd;
+  --ui-border: rgba(36, 33, 27, 0.11);
+  --ui-border-subtle: rgba(36, 33, 27, 0.07);
+}
+
+/* Gemini: Crisp cool-alabaster chrome harmony */
+[data-theme="gemini"] {
+  --ui-surface-rail: #f8fafd;
+  --ui-surface-subtle: #f0f4f9;
+  --ui-surface-active: #e6ecf5;
+  --ui-pill-bg: #f0f4f9;
+  --ui-pill-bg-hover: #e4eaf3;
+  --ui-chip-bg: #f0f4f9;
+}
+
+/* ChatGPT: Pure crisp editorial white + soft neutral stone */
+[data-theme="chatgpt"] {
+  --ui-surface-rail: #f9f9f9;
+  --ui-surface-subtle: #f2f2f2;
+  --ui-surface-active: #e8e8e8;
+  --ui-pill-bg: #f2f2f2;
+  --ui-pill-bg-hover: #e7e7e7;
+  --ui-chip-bg: #f2f2f2;
+}
+
+/* Night (Dark Mode): Inverted Luminous Alabaster on Deep Charcoal */
+[data-theme="night"] {
+  --ui-bg: var(--p-night-750);
+  --ui-surface-bar: var(--p-night-900);
+  --ui-surface-rail: var(--p-night-850);
+  --ui-surface-elevated: var(--p-night-800);
+  --ui-surface-subtle: rgba(255, 255, 255, 0.065);
+  --ui-surface-hover: rgba(255, 255, 255, 0.08);
+  --ui-surface-active: rgba(255, 255, 255, 0.13);
+  --ui-backdrop: rgba(8, 10, 14, 0.62);
+
+  --ui-ink: var(--p-night-50);
+  --ui-ink-body: var(--p-night-100);
+  --ui-ink-muted: var(--p-night-300);
+  --ui-ink-subtle: #747e89;
+
+  --ui-border: rgba(255, 255, 255, 0.11);
+  --ui-border-subtle: rgba(255, 255, 255, 0.07);
+  --ui-border-strong: rgba(255, 255, 255, 0.24);
+  --ui-ring: rgba(244, 243, 239, 0.28);
+
+  /* Inverted Signature CTA: Luminous Alabaster Pill with Obsidian Ink */
+  --ui-cta-bg: var(--p-night-50);
+  --ui-cta-bg-hover: var(--p-white);
+  --ui-cta-fg: var(--p-obsidian);
+
+  --ui-pill-bg: rgba(255, 255, 255, 0.085);
+  --ui-pill-bg-hover: rgba(255, 255, 255, 0.14);
+  --ui-pill-fg: var(--p-night-50);
+
+  --ui-chip-bg: rgba(255, 255, 255, 0.085);
+  --ui-chip-fg: #cfd5dc;
+  --ui-chip-border: rgba(255, 255, 255, 0.08);
+
+  --ui-brand-bg: var(--p-night-50);
+  --ui-brand-fg: var(--p-obsidian);
+
+  --ui-success: var(--p-emerald-400);
+  --ui-success-soft: rgba(52, 211, 153, 0.14);
+  --ui-warning: var(--p-amber-400);
+  --ui-warning-soft: rgba(251, 191, 36, 0.14);
+  --ui-danger: var(--p-crimson-400);
+  --ui-danger-soft: rgba(248, 113, 113, 0.14);
+  --ui-info: var(--p-cobalt-400);
+  --ui-info-soft: rgba(110, 168, 254, 0.14);
+  --ui-violet: var(--p-violet-400);
+  --ui-violet-soft: rgba(167, 139, 250, 0.15);
+
+  --ui-switch-track: var(--p-night-700);
+  --ui-switch-checked: var(--p-night-50);
+  --ui-switch-thumb: var(--p-obsidian);
+
+  --elev-xs: 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --elev-sm: 0 2px 8px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --elev-md: 0 10px 28px -4px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.26);
+  --elev-lg: 0 24px 56px -12px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.34);
+}
+
+/* --------------------------------------------------------------------------
+   Shared Editorial Chrome Utility Classes (Reusable across the platform)
+   -------------------------------------------------------------------------- */
+.om-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--ui-brand-bg);
+  color: var(--ui-brand-fg);
+  border-radius: 7px;
+  font-family: var(--font-ui-display);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  user-select: none;
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-out-expo),
+    opacity var(--dur-fast) ease;
+}
+
+.om-brand-mark:hover {
+  transform: scale(1.03);
+}
+
+.om-cta-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background-color: var(--ui-cta-bg);
+  color: var(--ui-cta-fg);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) ease;
+}
+
+.om-cta-pill:hover:not(:disabled) {
+  background-color: var(--ui-cta-bg-hover);
+}
+
+.om-cta-pill:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.om-cta-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.om-secondary-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background-color: var(--ui-pill-bg);
+  color: var(--ui-pill-fg);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.om-secondary-pill:hover:not(:disabled) {
+  background-color: var(--ui-pill-bg-hover);
+}
+
+.om-secondary-pill:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.om-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2.5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--ui-surface-subtle);
+}
+
+.om-segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--ui-ink-muted);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) var(--ease-out-expo);
+}
+
+.om-segmented-item:hover:not(.is-active) {
+  color: var(--ui-ink-body);
+}
+
+.om-segmented-item.is-active {
+  background-color: var(--ui-surface-elevated);
+  color: var(--ui-ink);
+  box-shadow: var(--elev-xs);
+}

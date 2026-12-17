@@ -163,11 +163,11 @@ export const StatusBar: React.FC<StatusBarProps> = ({
 
   return (
     <footer
-      className="typomark-statusbar h-[28px] shrink-0 select-none flex items-center justify-between gap-2 px-2.5 text-[11.5px] border-t relative z-30"
+      className="typomark-statusbar h-[28px] shrink-0 select-none flex items-center justify-between gap-2 px-3 text-[11.5px] border-t relative z-30"
       style={{
-        backgroundColor: 'var(--status-bg-color)',
-        borderColor: 'var(--border-color)',
-        color: 'var(--muted-text-color)',
+        backgroundColor: 'var(--ui-surface-bar)',
+        borderColor: 'var(--ui-border-subtle)',
+        color: 'var(--ui-ink-muted)',
       }}
     >
       {/* Left: Typora Mode Toggles & Emacs Status */}
@@ -176,11 +176,11 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onToggleSidebar}
           title="Toggle Sidebar (Cmd+Shift+L)"
-          className="p-1 rounded transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+          className="p-1 rounded-full transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
           style={{
             color: settings.sidebarOpen
-              ? 'var(--accent-color)'
-              : 'var(--muted-text-color)',
+              ? 'var(--ui-ink)'
+              : 'var(--ui-ink-muted)',
           }}
           aria-label="Toggle Sidebar"
         >
@@ -191,12 +191,12 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onToggleSourceMode}
           title={`Toggle Source Code Mode (${getActionShortcutLabel('view.toggleSourceMode')})`}
-          className="px-1.5 py-0.5 rounded flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+          className="px-1.5 py-0.5 rounded-full flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
           style={{
-            backgroundColor: settings.sourceMode ? 'var(--active-item-bg)' : undefined,
+            backgroundColor: settings.sourceMode ? 'var(--ui-surface-active)' : undefined,
             color: settings.sourceMode
-              ? 'var(--accent-color)'
-              : 'var(--muted-text-color)',
+              ? 'var(--ui-ink)'
+              : 'var(--ui-ink-muted)',
           }}
           aria-label="Toggle Source Code Mode"
         >
@@ -207,41 +207,41 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onToggleFocusMode}
           title={`Toggle Focus Mode (F8 / ${formatShortcut('Alt-Shift-8')})`}
-          className="px-1.5 py-0.5 rounded text-[11px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] hidden sm:inline-flex"
+          className="px-2 py-0.5 rounded-full text-[11px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] hidden sm:inline-flex"
           style={{
-            backgroundColor: settings.focusMode ? 'var(--active-item-bg)' : undefined,
+            backgroundColor: settings.focusMode ? 'var(--ui-surface-active)' : undefined,
             color: settings.focusMode
-              ? 'var(--accent-color)'
-              : 'var(--muted-text-color)',
+              ? 'var(--ui-ink)'
+              : 'var(--ui-ink-muted)',
           }}
         >
           <Eye className="w-3 h-3" weight={settings.focusMode ? 'duotone' : 'regular'} />
           <span>{t('status.focus')}</span>
-          <span className="opacity-60 font-mono text-[10px]">F8</span>
+          <span className="opacity-55 font-mono text-[10px]">F8</span>
         </button>
 
         <button
           type="button"
           onClick={onToggleTypewriterMode}
           title={`Toggle Typewriter Mode (F9 / ${formatShortcut('Alt-Shift-9')})`}
-          className="px-1.5 py-0.5 rounded text-[11px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] hidden md:inline-flex"
+          className="px-2 py-0.5 rounded-full text-[11px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] hidden md:inline-flex"
           style={{
             backgroundColor: settings.typewriterMode
-              ? 'var(--active-item-bg)'
+              ? 'var(--ui-surface-active)'
               : undefined,
             color: settings.typewriterMode
-              ? 'var(--accent-color)'
-              : 'var(--muted-text-color)',
+              ? 'var(--ui-ink)'
+              : 'var(--ui-ink-muted)',
           }}
         >
           <TextAlignCenter className="w-3 h-3" weight="regular" />
           <span>{t('status.typewriter')}</span>
-          <span className="opacity-60 font-mono text-[10px]">F9</span>
+          <span className="opacity-55 font-mono text-[10px]">F9</span>
         </button>
 
         <div
           className="h-3 border-l mx-0.5"
-          style={{ borderColor: 'var(--subtle-border-color)' }}
+          style={{ borderColor: 'var(--ui-border-subtle)' }}
         />
 
         {/* Emacs Mode Toggle Pill */}
@@ -253,17 +253,17 @@ export const StatusBar: React.FC<StatusBarProps> = ({
               ? 'Emacs Keybindings Active (click to disable)'
               : 'Emacs Keybindings Disabled (click to enable)'
           }
-          className="px-2 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
+          className="px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--ui-pill-bg-hover)]"
           style={{
-            backgroundColor: settings.emacsMode ? 'var(--active-item-bg)' : undefined,
-            color: settings.emacsMode ? 'var(--heading-color)' : 'var(--muted-text-color)',
+            backgroundColor: settings.emacsMode ? 'var(--ui-pill-bg)' : undefined,
+            color: settings.emacsMode ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
           }}
         >
           <span
             className="w-1.5 h-1.5 rounded-full shrink-0"
             style={{
-              backgroundColor: settings.emacsMode ? '#22c55e' : 'var(--muted-text-color)',
-              opacity: settings.emacsMode ? 1 : 0.45,
+              backgroundColor: settings.emacsMode ? 'var(--ui-success)' : 'var(--ui-ink-subtle)',
+              opacity: settings.emacsMode ? 1 : 0.5,
             }}
           />
           <span>Emacs</span>
@@ -274,10 +274,10 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <div className="flex items-center gap-1.5 ml-1 min-w-0">
             {emacsStatus.prefix ? (
               <span
-                className="px-1.5 py-0.2 rounded font-mono text-[11px] font-semibold"
+                className="px-2 py-0.2 rounded-full font-mono text-[11px] font-semibold"
                 style={{
-                  backgroundColor: 'var(--accent-color)',
-                  color: 'var(--accent-fg, #ffffff)',
+                  backgroundColor: 'var(--ui-cta-bg)',
+                  color: 'var(--ui-cta-fg)',
                 }}
               >
                 {emacsStatus.prefix}-
@@ -286,10 +286,10 @@ export const StatusBar: React.FC<StatusBarProps> = ({
 
             {emacsStatus.markActive ? (
               <span
-                className="px-1.5 py-0.2 rounded font-mono text-[10px] font-semibold tracking-wide"
+                className="px-2 py-0.2 rounded-full font-mono text-[10px] font-semibold tracking-wide"
                 style={{
-                  backgroundColor: 'var(--emacs-mark-bg)',
-                  color: 'var(--accent-color)',
+                  backgroundColor: 'var(--ui-surface-active)',
+                  color: 'var(--ui-ink)',
                 }}
               >
                 MARK
@@ -299,7 +299,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             {echoVisible && emacsStatus.message ? (
               <span
                 className="font-mono text-[11px] truncate max-w-[260px]"
-                style={{ color: 'var(--text-color)' }}
+                style={{ color: 'var(--ui-ink-body)' }}
               >
                 {emacsStatus.message}
               </span>
@@ -311,16 +311,16 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       {/* Center: Integrated Emacs Minibuffer */}
       {isMinibufferActive ? (
         <div
-          className="flex-1 min-w-0 max-w-[560px] mx-auto flex items-center gap-2 px-2 h-[22px] rounded border"
+          className="flex-1 min-w-0 max-w-[560px] mx-auto flex items-center gap-2 px-2.5 h-[22px] rounded-full border"
           style={{
-            backgroundColor: 'var(--bg-color)',
-            borderColor: 'var(--accent-color)',
-            color: 'var(--text-color)',
+            backgroundColor: 'var(--ui-surface-elevated)',
+            borderColor: 'var(--ui-border-strong)',
+            color: 'var(--ui-ink)',
           }}
         >
           <span
             className="font-mono text-[11px] font-semibold shrink-0"
-            style={{ color: 'var(--accent-color)' }}
+            style={{ color: 'var(--ui-ink)' }}
           >
             {minibufferPrompt}
           </span>

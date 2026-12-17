@@ -25,7 +25,7 @@ export const DrawerOverlay = React.forwardRef<
   <DrawerPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-[100] bg-black/45 backdrop-blur-[2px]',
+      'fixed inset-0 z-[100] bg-[var(--ui-backdrop)] backdrop-blur-[4px]',
       className
     )}
     {...props}
@@ -48,7 +48,7 @@ export const DrawerContent = React.forwardRef<
     <DrawerPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed z-[101] flex flex-col border-[var(--border-color)] bg-[var(--panel-bg-color)] text-[var(--text-color)] shadow-[var(--shadow-lg)] outline-none',
+        'fixed z-[101] flex flex-col border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] text-[var(--ui-ink-body)] shadow-[var(--elev-lg)] outline-none',
         direction === 'bottom' &&
           'inset-x-0 bottom-0 max-h-[86dvh] rounded-t-2xl border-t pb-[env(safe-area-inset-bottom)]',
         direction === 'left' &&

@@ -4,30 +4,30 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/cn';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/50 disabled:pointer-events-none disabled:opacity-45',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-xs font-medium transition-all duration-150 cursor-pointer select-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] disabled:pointer-events-none disabled:opacity-42',
   {
     variants: {
       variant: {
         default:
-          'border border-[var(--border-color)] bg-[var(--panel-bg-color)] text-[var(--text-color)] hover:bg-[var(--hover-bg)]',
+          'border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] text-[var(--ui-ink-body)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]',
         primary:
-          'border border-transparent bg-[var(--accent-color)] text-[var(--accent-fg,#ffffff)] hover:opacity-92 shadow-xs',
+          'border border-transparent bg-[var(--ui-cta-bg)] text-[var(--ui-cta-fg)] hover:bg-[var(--ui-cta-bg-hover)] shadow-[var(--elev-xs)]',
         secondary:
-          'border border-[var(--subtle-border-color)] bg-[var(--side-bar-bg-color)] text-[var(--text-color)] hover:bg-[var(--hover-bg)]',
+          'border border-transparent bg-[var(--ui-pill-bg)] text-[var(--ui-pill-fg)] hover:bg-[var(--ui-pill-bg-hover)]',
         ghost:
-          'border border-transparent bg-transparent text-[var(--text-color)] hover:bg-[var(--hover-bg)]',
+          'rounded-lg border border-transparent bg-transparent text-[var(--ui-ink-body)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]',
         destructive:
-          'border border-transparent bg-[var(--danger-color,#dc2626)] text-white hover:opacity-92',
+          'border border-transparent bg-[var(--ui-danger)] text-white hover:opacity-92',
         outline:
-          'border border-[var(--border-color)] bg-transparent text-[var(--text-color)] hover:bg-[var(--hover-bg)]',
+          'border border-[var(--ui-border)] bg-transparent text-[var(--ui-ink-body)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]',
       },
       size: {
-        xs: 'h-6 px-2 text-[11px]',
-        sm: 'h-7 px-2.5 text-xs',
-        md: 'h-8 px-3 text-[12.5px]',
-        lg: 'h-9 px-4 text-sm',
-        icon: 'h-7 w-7 p-0',
-        'icon-sm': 'h-6 w-6 p-0',
+        xs: 'h-6 px-2.5 text-[11px]',
+        sm: 'h-7 px-3 text-xs',
+        md: 'h-8 px-3.5 text-[12.5px]',
+        lg: 'h-10 px-5 text-[13.5px]',
+        icon: 'h-7 w-7 rounded-full p-0',
+        'icon-sm': 'h-6 w-6 rounded-full p-0',
       },
     },
     defaultVariants: {

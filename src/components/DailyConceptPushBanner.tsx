@@ -81,16 +81,16 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-      className="shrink-0 w-full border-b px-2.5 md:px-4 py-1.5 select-none"
+      className="shrink-0 w-full border-b px-3 md:px-4 py-2 select-none"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--accent-color) 5%, var(--bg-color))',
-        borderColor: 'color-mix(in srgb, var(--accent-color) 18%, var(--subtle-border-color))',
+        backgroundColor: 'var(--ui-surface-rail)',
+        borderColor: 'var(--ui-border-subtle)',
       }}
       role="region"
       aria-label={pick('每日概念记忆推送', 'Daily Concept Memory Push', '毎日の概念復習')}
     >
-      <div className="max-w-[920px] mx-auto flex items-center justify-between gap-2 flex-wrap">
-        {/* Left: Badge + Animated Concept Title + Proficiency Context */}
+      <div className="max-w-[920px] mx-auto flex items-center justify-between gap-2.5 flex-wrap">
+        {/* Left: Editorial Monochrome Badge + Concept Title + Proficiency Context */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={card.docId}
@@ -101,10 +101,10 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
             className="flex items-center gap-2 min-w-0 flex-1"
           >
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--accent-color) 13%, transparent)',
-                color: 'var(--accent-color)',
+                backgroundColor: 'var(--ui-pill-bg)',
+                color: 'var(--ui-ink)',
               }}
             >
               <Sparkle size={11} weight="fill" />
@@ -114,15 +114,15 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
             <button
               type="button"
               onClick={() => onStartReview(card.docId)}
-              className="text-[12.5px] font-semibold truncate hover:underline cursor-pointer text-left"
-              style={{ color: 'var(--heading-color)' }}
+              className="text-[13px] font-semibold tracking-[-0.01em] truncate hover:underline cursor-pointer text-left"
+              style={{ color: 'var(--ui-ink)' }}
               title={card.displayName}
             >
               {card.displayName}
             </button>
 
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full text-[10px] font-semibold shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-[1px] rounded-full text-[10px] font-semibold shrink-0"
               style={{
                 backgroundColor: visual.bg,
                 color: visual.color,
@@ -136,8 +136,8 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
             </span>
 
             <span
-              className="hidden sm:inline-flex items-center gap-1 text-[11px] truncate opacity-80"
-              style={{ color: 'var(--muted-text-color)' }}
+              className="hidden sm:inline-flex items-center gap-1 text-[11.5px] truncate"
+              style={{ color: 'var(--ui-ink-muted)' }}
             >
               {card.parentTitle ? (
                 <>
@@ -151,14 +151,14 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
           </motion.div>
         </AnimatePresence>
 
-        {/* Right: Actions */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Right: Signature Obsidian Primary Pill + Warm Stone Secondary Pill */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {reviewedTodayCount > 0 ? (
             <span
-              className="hidden md:inline-block text-[10.5px] px-1.5 py-0.5 rounded tabular-nums"
+              className="hidden md:inline-block text-[10.5px] px-2 py-0.5 rounded-full tabular-nums"
               style={{
-                color: 'var(--muted-text-color)',
-                backgroundColor: 'var(--hover-bg)',
+                color: 'var(--ui-ink-muted)',
+                backgroundColor: 'var(--ui-pill-bg)',
               }}
             >
               {pick(
@@ -172,11 +172,7 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
           <button
             type="button"
             onClick={() => onStartReview(card.docId)}
-            className="h-[24px] px-2.5 rounded-md text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer transition-opacity hover:opacity-90"
-            style={{
-              backgroundColor: 'var(--accent-color)',
-              color: '#ffffff',
-            }}
+            className="om-cta-pill h-[26px] px-3 text-[11.5px]"
           >
             <Brain size={12} weight="fill" />
             <span>
@@ -191,8 +187,7 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
           <button
             type="button"
             onClick={() => onOpenCard(card.docId)}
-            className="h-[24px] px-1.5 rounded-md text-[11px] inline-flex items-center gap-1 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-            style={{ color: 'var(--muted-text-color)' }}
+            className="om-secondary-pill h-[26px] px-2.5 text-[11.5px]"
             title={pick('直接打开概念卡查看/编辑', 'Open concept card', '概念カードを開く')}
           >
             <Article size={12} weight="duotone" />
@@ -203,8 +198,8 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
             <button
               type="button"
               onClick={() => onSkipToNext(card.docId)}
-              className="h-[24px] w-[24px] rounded-md flex items-center justify-center hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-              style={{ color: 'var(--muted-text-color)' }}
+              className="h-[26px] w-[26px] rounded-full flex items-center justify-center hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] transition-colors cursor-pointer"
+              style={{ color: 'var(--ui-ink-muted)' }}
               title={pick('换一张今日概念卡', 'Show another concept card', '別のカードへ')}
               aria-label={pick('换一张', 'Next card', '次のカード')}
             >
@@ -215,8 +210,8 @@ export const DailyConceptPushBanner: React.FC<DailyConceptPushBannerProps> = ({
           <button
             type="button"
             onClick={onDismissToday}
-            className="h-[24px] w-[24px] rounded-md flex items-center justify-center hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-            style={{ color: 'var(--muted-text-color)' }}
+            className="h-[26px] w-[26px] rounded-full flex items-center justify-center hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] transition-colors cursor-pointer"
+            style={{ color: 'var(--ui-ink-muted)' }}
             title={pick('今日不再提示（明天自动推送）', 'Dismiss for today', '今日は非表示')}
             aria-label={pick('今日关闭', 'Dismiss today', '今日は閉じる')}
           >

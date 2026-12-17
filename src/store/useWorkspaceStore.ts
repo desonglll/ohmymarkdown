@@ -6,6 +6,7 @@ import type {
   TyporaTheme,
 } from '../types';
 import { createStarterDocuments, STARTER_WELCOME_ID } from '../data';
+import { VALID_THEME_IDS } from '../styles/themeRegistry';
 import {
   clearAllDocumentsFromDb,
   deleteDocumentFromDb,
@@ -78,15 +79,7 @@ const MAX_LOCAL_VIEWPORTS = 100;
 const AUTOSAVE_DEBOUNCE_MS = 350;
 const CLOUD_SYNC_DEBOUNCE_MS = 650;
 const PREFS_SYNC_DEBOUNCE_MS = 350;
-const VALID_THEMES = new Set<TyporaTheme>([
-  'github',
-  'newsprint',
-  'night',
-  'vue',
-  'gothic',
-  'gemini',
-  'chatgpt',
-]);
+const VALID_THEMES = VALID_THEME_IDS;
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   theme: 'github',

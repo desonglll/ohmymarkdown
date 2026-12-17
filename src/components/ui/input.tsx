@@ -9,7 +9,7 @@ export const Input = React.forwardRef<
     ref={ref}
     type={type}
     className={cn(
-      'flex h-8 w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-color)] px-2.5 py-1 text-[13px] text-[var(--text-color)] placeholder:text-[var(--muted-text-color)]/75 transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-color)] focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/20 disabled:cursor-not-allowed disabled:opacity-50',
+      'flex h-8.5 w-full rounded-[10px] border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] px-3 py-1.5 text-[13px] text-[var(--ui-ink)] placeholder:text-[var(--ui-ink-subtle)] transition-all duration-150 hover:border-[var(--ui-border-strong)] focus-visible:outline-none focus-visible:border-[var(--ui-ink)] focus-visible:ring-3 focus-visible:ring-[var(--ui-ring)] disabled:cursor-not-allowed disabled:opacity-50',
       className
     )}
     {...props}
@@ -24,7 +24,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'flex min-h-[72px] w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-color)] px-2.5 py-2 text-[13px] text-[var(--text-color)] placeholder:text-[var(--muted-text-color)]/75 transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-color)] focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/20 disabled:cursor-not-allowed disabled:opacity-50',
+      'flex min-h-[76px] w-full rounded-[10px] border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] px-3 py-2 text-[13px] text-[var(--ui-ink)] placeholder:text-[var(--ui-ink-subtle)] transition-all duration-150 hover:border-[var(--ui-border-strong)] focus-visible:outline-none focus-visible:border-[var(--ui-ink)] focus-visible:ring-3 focus-visible:ring-[var(--ui-ring)] disabled:cursor-not-allowed disabled:opacity-50',
       className
     )}
     {...props}

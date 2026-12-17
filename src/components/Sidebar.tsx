@@ -926,18 +926,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const sidebarContent = (
     <div className="flex flex-col h-full min-h-0">
       {/* =================================================================== */}
-      {/* Top Space Switcher: Main Files Tree vs Dedicated Concept Vault      */}
+      {/* Top Space Switcher: Warm Stone Pill Segmented Control               */}
       {/* =================================================================== */}
       <div
-        className="px-2 pt-2 pb-1.5 border-b shrink-0"
-        style={{ borderColor: 'var(--subtle-border-color)' }}
+        className="px-2.5 pt-2.5 pb-2 border-b shrink-0"
+        style={{ borderColor: 'var(--ui-border-subtle)' }}
       >
         <div
-          className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border"
-          style={{
-            backgroundColor: 'var(--bg-color)',
-            borderColor: 'var(--subtle-border-color)',
-          }}
+          className="om-segmented grid grid-cols-2 w-full"
           role="tablist"
           aria-label={pick('切换工作空间视图', 'Switch sidebar space', 'サイドバー切替')}
         >
@@ -946,22 +942,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             role="tab"
             aria-selected={sidebarSpace === 'files'}
             onClick={() => setSidebarSpace('files')}
-            className="flex items-center justify-center gap-1.5 py-1 px-2 rounded-md text-[11.5px] font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor:
-                sidebarSpace === 'files' ? 'var(--active-item-bg)' : 'transparent',
-              color:
-                sidebarSpace === 'files'
-                  ? 'var(--accent-color)'
-                  : 'var(--muted-text-color)',
-            }}
+            className={`om-segmented-item py-1 px-2 text-[11.5px] ${
+              sidebarSpace === 'files' ? 'is-active' : ''
+            }`}
           >
             <FolderSimple
               size={13}
               weight={sidebarSpace === 'files' ? 'duotone' : 'regular'}
             />
             <span className="truncate">{pick('文件', 'Files', 'ファイル')}</span>
-            <span className="text-[10px] opacity-70 tabular-nums font-mono">
+            <span className="text-[10px] opacity-65 tabular-nums font-mono">
               {regularDocCount}
             </span>
           </button>
@@ -971,28 +961,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
             role="tab"
             aria-selected={sidebarSpace === 'concepts'}
             onClick={() => setSidebarSpace('concepts')}
-            className="flex items-center justify-center gap-1.5 py-1 px-2 rounded-md text-[11.5px] font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor:
-                sidebarSpace === 'concepts' ? 'var(--active-item-bg)' : 'transparent',
-              color:
-                sidebarSpace === 'concepts'
-                  ? 'var(--accent-color)'
-                  : 'var(--muted-text-color)',
-            }}
+            className={`om-segmented-item py-1 px-2 text-[11.5px] ${
+              sidebarSpace === 'concepts' ? 'is-active' : ''
+            }`}
           >
             <Article
               size={13}
               weight={sidebarSpace === 'concepts' ? 'duotone' : 'regular'}
             />
             <span className="truncate">{pick('概念空间', 'Concepts', '概念空間')}</span>
-            <span className="text-[10px] opacity-70 tabular-nums font-mono">
+            <span className="text-[10px] opacity-65 tabular-nums font-mono">
               {conceptCardsWithMeta.length}
             </span>
             {dueConceptCount > 0 ? (
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: '#f59e0b' }}
+                style={{ backgroundColor: 'var(--ui-warning)' }}
                 title={pick(
                   `${dueConceptCount} 张概念卡待复习`,
                   `${dueConceptCount} concept(s) due for review`,
@@ -1607,37 +1591,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Compact Search & Tag Filter Strip */}
       <div
-        className="px-2 py-1.5 space-y-1.5 border-b shrink-0"
-        style={{ borderColor: 'var(--subtle-border-color)' }}
+        className="px-2.5 py-2 space-y-1.5 border-b shrink-0"
+        style={{ borderColor: 'var(--ui-border-subtle)' }}
       >
         <div
-          className="flex items-center gap-1.5 px-2 h-[28px] md:h-[26px] rounded-md border transition-colors focus-within:border-[var(--accent-color)]"
+          className="flex items-center gap-1.5 px-2.5 h-[30px] md:h-[28px] rounded-full border transition-all duration-150 focus-within:border-[var(--ui-border-strong)] focus-within:bg-[var(--ui-surface-elevated)]"
           style={{
-            backgroundColor: 'var(--bg-color)',
-            borderColor: 'var(--border-color)',
+            backgroundColor: 'var(--ui-surface-subtle)',
+            borderColor: 'transparent',
           }}
         >
           <MagnifyingGlass
             size={13}
             weight="regular"
             className="shrink-0 opacity-65"
-            style={{ color: 'var(--muted-text-color)' }}
+            style={{ color: 'var(--ui-ink-muted)' }}
           />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('sidebar.searchFiles')}
-            className="w-full bg-transparent text-[16px] md:text-[12px] outline-none placeholder:opacity-55"
-            style={{ color: 'var(--text-color)' }}
+            className="w-full bg-transparent text-[16px] md:text-[12px] outline-none placeholder:opacity-60"
+            style={{ color: 'var(--ui-ink)' }}
             aria-label={t('sidebar.searchFiles')}
           />
           {searchQuery ? (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="p-0.5 rounded hover:bg-[var(--hover-bg)] cursor-pointer shrink-0"
-              style={{ color: 'var(--muted-text-color)' }}
+              className="p-0.5 rounded-full hover:bg-[var(--ui-surface-hover)] cursor-pointer shrink-0"
+              style={{ color: 'var(--ui-ink-muted)' }}
               aria-label={pick('清除搜索', 'Clear search', '検索をクリア')}
             >
               <X size={11} weight="bold" />
@@ -1991,13 +1975,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               const itemProps = item.getProps();
               const rowBg = isDropTarget
-                ? 'var(--active-item-bg)'
+                ? 'var(--ui-surface-active)'
                 : isSelected && isMultiSelectingDocs
-                  ? 'var(--active-item-bg)'
+                  ? 'var(--ui-surface-active)'
                   : isActiveDoc
-                    ? 'var(--active-item-bg)'
+                    ? 'var(--ui-surface-active)'
                     : isFocused
-                      ? 'var(--hover-bg)'
+                      ? 'var(--ui-surface-hover)'
                       : undefined;
 
               return (
@@ -2027,23 +2011,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }
                       }
                     }}
-                    className="group relative flex items-center gap-1 pr-1.5 cursor-pointer transition-colors hover:bg-[var(--hover-bg)] focus-visible:outline-none"
+                    className="group relative flex items-center gap-1 pr-2 mx-1.5 rounded-[8px] cursor-pointer transition-colors hover:bg-[var(--ui-surface-hover)] focus-visible:outline-none"
                     style={{
-                      height: isMobile ? '38px' : '26px',
+                      height: isMobile ? '38px' : '28px',
                       paddingLeft: `${8 + level * INDENT_STEP_PX}px`,
                       backgroundColor: rowBg,
                       boxShadow: isDropTarget
-                        ? 'inset 0 0 0 1.5px var(--accent-color)'
+                        ? 'inset 0 0 0 1.5px var(--ui-ink)'
                         : undefined,
                       color:
                         isActiveDoc || (isSelected && isMultiSelectingDocs)
-                          ? 'var(--accent-color)'
+                          ? 'var(--ui-ink)'
                           : isFolder
-                            ? 'var(--heading-color)'
-                            : 'var(--text-color)',
+                            ? 'var(--ui-ink)'
+                            : 'var(--ui-ink-body)',
+                      fontWeight: isActiveDoc ? 600 : undefined,
                     }}
                   >
-                    {/* VSCode-Style Vertical Indent Guides */}
+                    {/* Subtle Vertical Indent Guides */}
                     {Array.from({ length: level }).map((_, d) => (
                       <span
                         key={d}
@@ -2051,17 +2036,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         className="pointer-events-none absolute top-0 bottom-0 w-px opacity-50 group-hover:opacity-85"
                         style={{
                           left: `${14 + d * INDENT_STEP_PX}px`,
-                          backgroundColor: 'var(--subtle-border-color)',
+                          backgroundColor: 'var(--ui-border-subtle)',
                         }}
                       />
                     ))}
 
-                    {/* Active Document Left Indicator Bar */}
+                    {/* Active Document Left Indicator Pill */}
                     {isActiveDoc ? (
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute left-0 top-1 bottom-1 w-[2.5px] rounded-r-full"
-                        style={{ backgroundColor: 'var(--accent-color)' }}
+                        className="pointer-events-none absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-full"
+                        style={{ backgroundColor: 'var(--ui-ink)' }}
                       />
                     ) : null}
 
@@ -2096,25 +2081,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           size={15}
                           weight="duotone"
                           className="shrink-0"
-                          style={{ color: 'var(--accent-color)' }}
+                          style={{ color: 'var(--ui-ink-muted)' }}
                         />
                       ) : (
                         <FolderSimple
                           size={15}
                           weight="duotone"
                           className="shrink-0"
-                          style={{ color: 'var(--accent-color)' }}
+                          style={{ color: 'var(--ui-ink-muted)' }}
                         />
                       )
                     ) : (
                       <FileText
                         size={14}
                         weight={isActiveDoc ? 'duotone' : 'regular'}
-                        className="shrink-0 opacity-80"
+                        className="shrink-0 opacity-85"
                         style={{
                           color: isActiveDoc
-                            ? 'var(--accent-color)'
-                            : 'var(--muted-text-color)',
+                            ? 'var(--ui-ink)'
+                            : 'var(--ui-ink-muted)',
                         }}
                       />
                     )}

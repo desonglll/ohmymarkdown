@@ -19,7 +19,7 @@ export const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      'ui-menu-item flex cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-[var(--text-color)] outline-none',
+      'ui-menu-item flex cursor-pointer select-none items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-[12.5px] text-[var(--ui-ink-body)] outline-none',
       inset && 'pl-7',
       className
     )}
@@ -41,7 +41,7 @@ export const DropdownMenuSubContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        'ui-menu-content z-[120] min-w-[180px] max-h-[min(75dvh,460px)] overflow-y-auto rounded-lg border border-[var(--border-color)] bg-[var(--panel-bg-color)] p-1 text-[var(--text-color)] shadow-[var(--shadow-lg)]',
+        'ui-menu-content z-[120] min-w-[184px] max-h-[min(75dvh,460px)] overflow-y-auto rounded-[12px] border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] p-1.5 text-[var(--ui-ink-body)] shadow-[var(--elev-md)]',
         className
       )}
       {...props}
@@ -60,7 +60,7 @@ export const DropdownMenuContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        'ui-menu-content z-[115] min-w-[210px] max-h-[min(80dvh,520px)] overflow-y-auto rounded-lg border border-[var(--border-color)] bg-[var(--panel-bg-color)] p-1 text-[var(--text-color)] shadow-[var(--shadow-lg)]',
+        'ui-menu-content z-[115] min-w-[216px] max-h-[min(80dvh,520px)] overflow-y-auto rounded-[12px] border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] p-1.5 text-[var(--ui-ink-body)] shadow-[var(--elev-md)]',
         className
       )}
       {...props}
@@ -79,9 +79,9 @@ export const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      'ui-menu-item relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-[var(--text-color)] outline-none transition-colors',
+      'ui-menu-item relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-[12.5px] text-[var(--ui-ink-body)] outline-none transition-colors',
       inset && 'pl-7',
-      destructive && 'text-[var(--danger-color,#dc2626)]',
+      destructive && 'text-[var(--ui-danger)]',
       className
     )}
     {...props}
@@ -97,14 +97,14 @@ export const DropdownMenuCheckboxItem = React.forwardRef<
     ref={ref}
     checked={checked}
     className={cn(
-      'ui-menu-item relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-md py-1.5 pl-7 pr-2.5 text-[12.5px] text-[var(--text-color)] outline-none transition-colors',
+      'ui-menu-item relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-[8px] py-1.5 pl-7 pr-2.5 text-[12.5px] text-[var(--ui-ink-body)] outline-none transition-colors',
       className
     )}
     {...props}
   >
     <span className="absolute left-2 inline-flex h-3.5 w-3.5 items-center justify-center">
       <DropdownMenuPrimitive.ItemIndicator>
-        <Check size={13} weight="bold" style={{ color: 'var(--accent-color)' }} />
+        <Check size={13} weight="bold" style={{ color: 'var(--ui-ink)' }} />
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
     {children}
@@ -119,14 +119,14 @@ export const DropdownMenuRadioItem = React.forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      'ui-menu-item relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-md py-1.5 pl-7 pr-2.5 text-[12.5px] text-[var(--text-color)] outline-none transition-colors',
+      'ui-menu-item relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-[8px] py-1.5 pl-7 pr-2.5 text-[12.5px] text-[var(--ui-ink-body)] outline-none transition-colors',
       className
     )}
     {...props}
   >
     <span className="absolute left-2 inline-flex h-3.5 w-3.5 items-center justify-center">
       <DropdownMenuPrimitive.ItemIndicator>
-        <Check size={13} weight="bold" style={{ color: 'var(--accent-color)' }} />
+        <Check size={13} weight="bold" style={{ color: 'var(--ui-ink)' }} />
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
     {children}
@@ -143,7 +143,7 @@ export const DropdownMenuLabel = React.forwardRef<
   <DropdownMenuPrimitive.Label
     ref={ref}
     className={cn(
-      'px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--muted-text-color)] select-none',
+      'px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--ui-ink-muted)] select-none',
       inset && 'pl-7',
       className
     )}
@@ -158,7 +158,7 @@ export const DropdownMenuSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Separator
     ref={ref}
-    className={cn('my-1 h-px bg-[var(--subtle-border-color)]', className)}
+    className={cn('my-1 h-px bg-[var(--ui-border-subtle)]', className)}
     {...props}
   />
 ));
@@ -171,7 +171,7 @@ export function DropdownMenuShortcut({
   return (
     <span
       className={cn(
-        'ml-auto pl-3 text-[11px] font-mono tracking-tight text-[var(--muted-text-color)] opacity-85',
+        'ml-auto pl-3 text-[11px] font-mono tracking-tight text-[var(--ui-ink-muted)] opacity-80',
         className
       )}
       {...props}

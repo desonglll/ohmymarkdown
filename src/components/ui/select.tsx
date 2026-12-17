@@ -14,7 +14,7 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-8 w-full items-center justify-between gap-2 rounded-md border border-[var(--border-color)] bg-[var(--bg-color)] px-2.5 py-1 text-[12.5px] text-[var(--text-color)] transition-colors cursor-pointer hover:border-[var(--muted-text-color)]/60 focus-visible:outline-none focus-visible:border-[var(--accent-color)] focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/20 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate',
+      'flex h-8.5 w-full items-center justify-between gap-2 rounded-[10px] border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] px-3 py-1 text-[12.5px] text-[var(--ui-ink-body)] transition-all duration-150 cursor-pointer hover:border-[var(--ui-border-strong)] focus-visible:outline-none focus-visible:border-[var(--ui-ink)] focus-visible:ring-3 focus-visible:ring-[var(--ui-ring)] disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate',
       className
     )}
     {...props}
@@ -38,7 +38,7 @@ export const SelectContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={8}
       className={cn(
-        'ui-select-content relative z-[140] max-h-[min(60dvh,320px)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--panel-bg-color)] text-[var(--text-color)] shadow-[var(--shadow-lg)]',
+        'ui-select-content relative z-[140] max-h-[min(60dvh,320px)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[12px] border border-[var(--ui-border)] bg-[var(--ui-surface-elevated)] text-[var(--ui-ink-body)] shadow-[var(--elev-md)]',
         className
       )}
       {...props}
@@ -79,14 +79,14 @@ export const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'ui-select-item relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-7 pr-2.5 text-[12.5px] text-[var(--text-color)] outline-none transition-colors',
+      'ui-select-item relative flex w-full cursor-pointer select-none items-center rounded-[8px] py-1.5 pl-7 pr-2.5 text-[12.5px] text-[var(--ui-ink-body)] outline-none transition-colors',
       className
     )}
     {...props}
   >
     <span className="absolute left-2 inline-flex h-3.5 w-3.5 items-center justify-center">
       <SelectPrimitive.ItemIndicator>
-        <Check size={13} weight="bold" style={{ color: 'var(--accent-color)' }} />
+        <Check size={13} weight="bold" style={{ color: 'var(--ui-ink)' }} />
       </SelectPrimitive.ItemIndicator>
     </span>
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

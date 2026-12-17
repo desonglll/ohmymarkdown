@@ -76,21 +76,21 @@
 }
 
 /* --------------------------------------------------------------------------
-   3. Top Menu Bar (Typora Minimal 34px Chrome) & Dropdown Menus
+   3. Top Menu Bar (Editorial 44px Chrome) & Dropdown Menus
    -------------------------------------------------------------------------- */
 .typomark-menubar {
-  height: 38px;
-  min-height: 38px;
+  height: var(--chrome-header-h, 44px);
+  min-height: var(--chrome-header-h, 44px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 12px;
-  background-color: var(--menu-bg-color);
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-color);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Inter", sans-serif;
-  font-size: 12.5px;
+  padding: 0 14px;
+  background-color: var(--ui-surface-bar);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-ink-body);
+  font-family: var(--font-ui);
+  font-size: 13px;
   user-select: none;
   z-index: 40;
 }
@@ -98,35 +98,37 @@
 .typomark-menu-trigger {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 4px;
-  color: var(--text-color);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  color: var(--ui-ink-body);
   background: transparent;
   border: none;
   cursor: pointer;
-  font-size: 12.5px;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .typomark-menu-trigger:hover,
 .typomark-menu-trigger[aria-expanded="true"],
 .typomark-menu-trigger.is-open {
-  background-color: var(--hover-bg);
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
 }
 
 .typomark-menu-dropdown {
   position: absolute;
-  top: calc(100% + 3px);
+  top: calc(100% + 4px);
   left: 0;
   min-width: 236px;
-  padding: 5px;
-  background-color: var(--panel-bg-color);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  box-shadow: var(--shadow-md);
+  padding: 6px;
+  background-color: var(--ui-surface-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-md);
   z-index: 60;
-  animation: typomark-pop-in 0.11s ease-out;
+  animation: typomark-pop-in var(--dur-fast) var(--ease-out-expo);
 }
 
 .typomark-menu-item {
@@ -136,19 +138,19 @@
   justify-content: space-between;
   gap: 16px;
   padding: 6px 10px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   border: none;
   background: transparent;
-  color: var(--text-color);
+  color: var(--ui-ink-body);
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.1s ease, color 0.1s ease;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .typomark-menu-item:hover:not(:disabled) {
-  background-color: var(--active-item-bg);
-  color: var(--heading-color);
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
 }
 
 .typomark-menu-item:disabled {
@@ -160,14 +162,14 @@
   margin-left: auto;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--muted-text-color);
+  color: var(--ui-ink-muted);
   white-space: nowrap;
 }
 
 .typomark-menu-divider {
   height: 1px;
   margin: 4px 6px;
-  background-color: var(--subtle-border-color);
+  background-color: var(--ui-border-subtle);
 }
 
 /* --------------------------------------------------------------------------
@@ -178,10 +180,10 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  background-color: var(--side-bar-bg-color);
-  border-right: 1px solid var(--border-color);
-  color: var(--text-color);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  background-color: var(--ui-surface-rail);
+  border-right: 1px solid var(--ui-border-subtle);
+  color: var(--ui-ink-body);
+  font-family: var(--font-ui);
   font-size: 13px;
   user-select: none;
   flex-shrink: 0;
@@ -195,13 +197,12 @@
   height: 100%;
   cursor: col-resize;
   z-index: 30;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--dur-base) ease;
 }
 
 .typomark-sidebar-resize-handle:hover,
 .typomark-sidebar-resize-handle.is-resizing {
-  background-color: var(--accent-color);
-  opacity: 0.45;
+  background-color: var(--ui-border-strong);
 }
 
 .typomark-outline-item {
@@ -212,24 +213,24 @@
   border: none;
   border-left: 2px solid transparent;
   background: transparent;
-  color: var(--text-color);
+  color: var(--ui-ink-body);
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
 }
 
 .typomark-outline-item:hover {
-  background-color: var(--hover-bg);
+  background-color: var(--ui-surface-hover);
 }
 
 .typomark-outline-item.is-active {
-  background-color: var(--active-item-bg);
-  border-left-color: var(--accent-color);
-  color: var(--accent-color);
+  background-color: var(--ui-surface-active);
+  border-left-color: var(--ui-ink);
+  color: var(--ui-ink);
   font-weight: 600;
 }
 
@@ -240,37 +241,37 @@
   gap: 8px;
   padding: 6px 10px;
   margin: 1px 6px;
-  border-radius: 5px;
-  color: var(--text-color);
+  border-radius: var(--radius-sm);
+  color: var(--ui-ink-body);
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .typomark-file-item:hover {
-  background-color: var(--hover-bg);
+  background-color: var(--ui-surface-hover);
 }
 
 .typomark-file-item.is-active {
-  background-color: var(--active-item-bg);
-  color: var(--heading-color);
+  background-color: var(--ui-surface-active);
+  color: var(--ui-ink);
   font-weight: 600;
 }
 
 /* --------------------------------------------------------------------------
-   5. Bottom Status Bar (28px Unobtrusive Chrome) & Emacs Minibuffer
+   5. Bottom Status Bar (28px Quiet Chrome) & Emacs Minibuffer
    -------------------------------------------------------------------------- */
 .typomark-statusbar {
-  height: 28px;
-  min-height: 28px;
+  height: var(--chrome-statusbar-h, 28px);
+  min-height: var(--chrome-statusbar-h, 28px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 0 12px;
-  background-color: var(--status-bg-color);
-  border-top: 1px solid var(--border-color);
-  color: var(--muted-text-color);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+  background-color: var(--ui-surface-bar);
+  border-top: 1px solid var(--ui-border-subtle);
+  color: var(--ui-ink-muted);
+  font-family: var(--font-ui);
   font-size: 11.5px;
   user-select: none;
   z-index: 35;
@@ -281,24 +282,24 @@
   align-items: center;
   gap: 4px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 7px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: var(--muted-text-color);
+  color: var(--ui-ink-muted);
   font-size: 11.5px;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .typomark-status-btn:hover {
-  background-color: var(--hover-bg);
-  color: var(--text-color);
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
 }
 
 .typomark-status-btn.is-active {
-  background-color: var(--active-item-bg);
-  color: var(--accent-color);
+  background-color: var(--ui-surface-active);
+  color: var(--ui-ink);
   font-weight: 600;
 }
 
@@ -309,17 +310,17 @@
   align-items: center;
   gap: 8px;
   padding: 4px 12px;
-  background-color: var(--panel-bg-color);
-  border-top: 1px solid var(--accent-color);
-  color: var(--text-color);
+  background-color: var(--ui-surface-elevated);
+  border-top: 1px solid var(--ui-border-strong);
+  color: var(--ui-ink-body);
   font-family: var(--font-mono);
   font-size: 12.5px;
-  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06);
-  animation: typomark-slide-up 0.12s ease-out;
+  box-shadow: 0 -4px 16px rgba(17, 17, 15, 0.06);
+  animation: typomark-slide-up var(--dur-fast) var(--ease-out-expo);
 }
 
 .typomark-minibuffer-prompt {
-  color: var(--accent-color);
+  color: var(--ui-ink);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -330,44 +331,44 @@
   border: none;
   outline: none;
   background: transparent;
-  color: var(--text-color);
+  color: var(--ui-ink);
   font-family: var(--font-mono);
   font-size: 12.5px;
 }
 
 .typomark-minibuffer-info {
   font-size: 11.5px;
-  color: var(--muted-text-color);
+  color: var(--ui-ink-muted);
   white-space: nowrap;
 }
 
 .typomark-emacs-chord {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
-  border-radius: 3px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  background-color: var(--active-item-bg);
-  color: var(--accent-color);
+  background-color: var(--ui-surface-active);
+  color: var(--ui-ink);
 }
 
 /* --------------------------------------------------------------------------
-   6. Modals & M-x Command Palette Glass / Elevated Animations
+   6. Modals & M-x Command Palette Elevated Surfaces
    -------------------------------------------------------------------------- */
 .typomark-modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(15, 23, 42, 0.38);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background-color: var(--ui-backdrop);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding-top: min(14vh, 110px);
   z-index: 100;
-  animation: typomark-fade-in 0.14s ease-out;
+  animation: typomark-fade-in var(--dur-base) var(--ease-out-expo);
 }
 
 .typomark-modal-panel,
@@ -376,13 +377,13 @@
   max-height: 76vh;
   display: flex;
   flex-direction: column;
-  background-color: var(--panel-bg-color);
-  color: var(--text-color);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  box-shadow: var(--shadow-lg);
+  background-color: var(--ui-surface-elevated);
+  color: var(--ui-ink-body);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--elev-lg);
   overflow: hidden;
-  animation: typomark-scale-in 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: typomark-scale-in var(--dur-base) var(--ease-out-expo);
 }
 
 @keyframes typomark-fade-in {

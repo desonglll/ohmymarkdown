@@ -56,6 +56,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui';
 import { InspirationalQuote } from './InspirationalQuote';
+import { THEME_REGISTRY } from '../styles/themeRegistry';
 
 export interface MenuBarProps {
   activeDoc: MarkdownDocument | null;
@@ -104,15 +105,7 @@ type OpenMenuKey =
   | 'quick-account'
   | null;
 
-const THEME_META: Array<{ id: TyporaTheme; label: string; swatch: string; desc: string }> = [
-  { id: 'github', label: 'GitHub', swatch: '#ffffff', desc: 'Crisp classic light' },
-  { id: 'gemini', label: 'Gemini', swatch: '#d3e3fd', desc: 'Google Gemini clean card' },
-  { id: 'chatgpt', label: 'ChatGPT', swatch: '#ececec', desc: 'OpenAI ChatGPT editorial' },
-  { id: 'newsprint', label: 'Newsprint', swatch: '#f3f2ee', desc: 'Warm serif paper' },
-  { id: 'night', label: 'Night', swatch: '#363b40', desc: 'Iconic dark mode' },
-  { id: 'vue', label: 'Vue', swatch: '#42b983', desc: 'Clean emerald accent' },
-  { id: 'gothic', label: 'Gothic', swatch: '#fcfcfc', desc: 'Minimalist sans' },
-];
+const THEME_META = THEME_REGISTRY;
 
 export const MenuBar: React.FC<MenuBarProps> = ({
   activeDoc,
@@ -657,15 +650,13 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     setMobileSheetOpen(false);
                     item.onClick();
                   }}
-                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-xl border text-[12px] font-medium active:scale-[0.97] transition-transform"
+                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl border text-[12px] font-medium active:scale-[0.97] transition-all"
                   style={{
                     backgroundColor: item.active
-                      ? 'var(--active-item-bg)'
-                      : 'var(--side-bar-bg-color)',
-                    borderColor: item.active
-                      ? 'var(--accent-color)'
-                      : 'var(--subtle-border-color)',
-                    color: item.active ? 'var(--accent-color)' : 'var(--text-color)',
+                      ? 'var(--ui-cta-bg)'
+                      : 'var(--ui-pill-bg)',
+                    borderColor: 'transparent',
+                    color: item.active ? 'var(--ui-cta-fg)' : 'var(--ui-pill-fg)',
                   }}
                 >
                   {item.icon}
@@ -801,18 +792,17 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   setMobileSheetOpen(false);
                   onOpenAccount();
                 }}
-                className="w-full flex items-center justify-between px-3.5 py-3 rounded-xl border active:scale-[0.99]"
+                className="w-full flex items-center justify-between px-3.5 py-3 rounded-2xl active:scale-[0.99] transition-transform"
                 style={{
-                  backgroundColor: 'var(--side-bar-bg-color)',
-                  borderColor: 'var(--subtle-border-color)',
+                  backgroundColor: 'var(--ui-pill-bg)',
                 }}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span
                     className="w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0"
                     style={{
-                      backgroundColor: 'var(--accent-color)',
-                      color: 'var(--accent-fg, #ffffff)',
+                      backgroundColor: 'var(--ui-brand-bg)',
+                      color: 'var(--ui-brand-fg)',
                     }}
                   >
                     {(currentUser.displayName || currentUser.username)
@@ -847,31 +837,37 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       </Drawer>
 
       {/* =================================================================== */}
-      {/* DESKTOP HEADER (>= 768px): Authentic Minimal Typora Menu Bar        */}
+      {/* DESKTOP HEADER (>= 768px): Warm Monochrome Editorial Menu Bar       */}
       {/* =================================================================== */}
       <header
-        className="typomark-menubar hidden md:flex h-[38px] shrink-0 select-none items-center justify-between gap-2 px-3 text-[12.5px] border-b relative z-40"
+        className="typomark-menubar hidden md:flex shrink-0 select-none items-center justify-between gap-2.5 px-3.5 text-[13px] border-b relative z-40"
         style={{
-          backgroundColor: 'var(--menu-bg-color)',
-          borderColor: 'var(--border-color)',
-          color: 'var(--text-color)',
+          height: 'var(--chrome-header-h, 44px)',
+          backgroundColor: 'var(--ui-surface-bar)',
+          borderColor: 'var(--ui-border-subtle)',
+          color: 'var(--ui-ink-body)',
         }}
       >
-        {/* Left: Brand mark + Classic Typora Top Menus */}
-        <div className="flex items-center gap-0.5 shrink-0">
+        {/* Left: Obsidian Squircle Brand Mark + Editorial Top Menus */}
+        <div className="flex items-center gap-1 shrink-0">
           <div
-            className="flex items-center gap-1.5 pr-2 mr-1 border-r"
-            style={{ borderColor: 'var(--subtle-border-color)' }}
+            className="flex items-center gap-2 pr-2.5 mr-1 border-r"
+            style={{ borderColor: 'var(--ui-border-subtle)' }}
             title={pick(
               'OhMyMarkdown — 沉浸式在线 Markdown 工作室',
               'OhMyMarkdown — Seamless Markdown Studio',
               'OhMyMarkdown — シームレスな Markdown スタジオ'
             )}
           >
-            <Sparkle className="w-3.5 h-3.5 shrink-0" weight="duotone" style={{ color: 'var(--accent-color)' }} />
             <span
-              className="font-semibold tracking-tight text-[12px] hidden lg:inline"
-              style={{ color: 'var(--heading-color)' }}
+              className="om-brand-mark w-[24px] h-[24px] text-[12px]"
+              aria-hidden="true"
+            >
+              M
+            </span>
+            <span
+              className="font-semibold tracking-[-0.02em] text-[13px] hidden lg:inline"
+              style={{ color: 'var(--ui-ink)' }}
             >
               OhMyMarkdown
             </span>
@@ -901,10 +897,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                           setOpenMenu(key);
                         }
                       }}
-                      className="px-2 py-1 rounded text-[12.5px] leading-none transition-colors cursor-pointer hover:bg-[var(--hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/45"
+                      className="h-[28px] px-2.5 rounded-full text-[13px] font-medium leading-none transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
                       style={{
-                        backgroundColor: isOpen ? 'var(--active-item-bg)' : undefined,
-                        color: isOpen ? 'var(--accent-color)' : 'var(--text-color)',
+                        backgroundColor: isOpen ? 'var(--ui-surface-active)' : undefined,
+                        color: isOpen ? 'var(--ui-ink)' : 'var(--ui-ink-body)',
                       }}
                     >
                       {group.label}
@@ -1038,10 +1034,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           ) : null}
         </div>
 
-        {/* Right: Unified Sync+History Pill + Compact Toolbar + Account */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Right: Unified Sync+History Pill + Segmented Switcher + Obsidian Share CTA + Account */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Quick Action Icon Buttons */}
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-1">
             {/* Unified Cloud OSS Sync Status Pill & Version History */}
             {syncStatus && onOpenHistory ? (
               <button
@@ -1056,24 +1052,24 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                         ? t('status.offline')
                         : `${t('status.ossSynced')} — ${t('menu.versionHistory')}`
                 }
-                className="px-2 py-1 mr-0.5 rounded-full text-[11px] flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] border"
+                className="h-[28px] px-2.5 mr-0.5 rounded-full text-[11.5px] flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--ui-pill-bg-hover)]"
                 style={{
-                  borderColor:
+                  backgroundColor:
                     syncStatus.state === 'conflict'
-                      ? '#f59e0b'
-                      : 'var(--subtle-border-color)',
+                      ? 'var(--ui-warning-soft)'
+                      : 'var(--ui-pill-bg)',
                   color:
                     syncStatus.state === 'conflict'
-                      ? '#d97706'
-                      : 'var(--muted-text-color)',
+                      ? 'var(--ui-warning)'
+                      : 'var(--ui-ink-muted)',
                 }}
               >
                 {isDirty || syncStatus.state === 'syncing' ? (
-                  <CircleNotch className="w-3 h-3 animate-spin" weight="bold" style={{ color: 'var(--accent-color)' }} />
+                  <CircleNotch className="w-3 h-3 animate-spin" weight="bold" style={{ color: 'var(--ui-ink)' }} />
                 ) : syncStatus.state === 'offline' || syncStatus.state === 'error' ? (
                   <CloudSlash className="w-3 h-3" weight="duotone" />
                 ) : (
-                  <CloudCheck className="w-3 h-3" weight="duotone" style={{ color: 'var(--success-color, #059669)' }} />
+                  <CloudCheck className="w-3 h-3" weight="duotone" style={{ color: 'var(--ui-success)' }} />
                 )}
                 <span className="hidden xl:inline font-medium">
                   {isDirty || syncStatus.state === 'syncing'
@@ -1088,7 +1084,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 </span>
                 {syncStatus.onlinePeers > 1 ? (
                   <span
-                    className="inline-flex items-center gap-0.5 text-[10px] opacity-80"
+                    className="inline-flex items-center gap-0.5 text-[10.5px] opacity-80"
                     title={pick(
                       `已同步 ${syncStatus.onlinePeers} 个在线标签页/设备`,
                       `${syncStatus.onlinePeers} active tabs/devices synced`,
@@ -1099,7 +1095,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     {syncStatus.onlinePeers}
                   </span>
                 ) : null}
-                <ClockCounterClockwise className="w-3 h-3 opacity-70" weight="duotone" />
+                <ClockCounterClockwise className="w-3 h-3 opacity-65" weight="duotone" />
               </button>
             ) : null}
 
@@ -1108,22 +1104,18 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onAction('format.document')}
               title={`${t('menu.formatDocument')} (${sc('format.document')})`}
-              className="p-1.5 rounded transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-              style={{ color: 'var(--muted-text-color)' }}
+              className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
+              style={{ color: 'var(--ui-ink-muted)' }}
               aria-label={t('menu.formatDocument')}
             >
               <MagicWand className="w-3.5 h-3.5" weight="duotone" />
             </button>
 
-            {/* 3-Mode View Switcher Pill: Markdown Preview | Source Code | PPT Presentation */}
+            {/* 4-Mode View Switcher Pill: Warm Stone Segmented Track */}
             <div
               role="group"
               aria-label={pick('视图模式', 'View Mode', '表示モード')}
-              className="inline-flex items-center p-0.5 rounded-md border"
-              style={{
-                backgroundColor: 'var(--side-bar-bg-color)',
-                borderColor: 'var(--subtle-border-color)',
-              }}
+              className="om-segmented h-[28px]"
             >
               <button
                 type="button"
@@ -1134,21 +1126,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     : settings.sourceMode && onAction('view.toggleSourceMode')
                 }
                 title={pick('Markdown 预览', 'Live Preview', 'プレビュー')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor:
-                    !presentationMode && !settings.sourceMode
-                      ? 'var(--bg-color)'
-                      : 'transparent',
-                  color:
-                    !presentationMode && !settings.sourceMode
-                      ? 'var(--heading-color)'
-                      : 'var(--muted-text-color)',
-                  boxShadow:
-                    !presentationMode && !settings.sourceMode
-                      ? '0 1px 2px rgba(0,0,0,0.06)'
-                      : undefined,
-                }}
+                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
+                  !presentationMode && !settings.sourceMode ? 'is-active' : ''
+                }`}
               >
                 <Eye className="w-3 h-3" weight="duotone" />
                 <span className="hidden lg:inline">{pick('预览', 'Preview', 'プレビュー')}</span>
@@ -1162,21 +1142,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     : onAction('view.toggleSourceMode')
                 }
                 title={`${t('menu.sourceMode')} (${sc('view.toggleSourceMode')})`}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor:
-                    !presentationMode && settings.sourceMode
-                      ? 'var(--bg-color)'
-                      : 'transparent',
-                  color:
-                    !presentationMode && settings.sourceMode
-                      ? 'var(--accent-color)'
-                      : 'var(--muted-text-color)',
-                  boxShadow:
-                    !presentationMode && settings.sourceMode
-                      ? '0 1px 2px rgba(0,0,0,0.06)'
-                      : undefined,
-                }}
+                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
+                  !presentationMode && settings.sourceMode ? 'is-active' : ''
+                }`}
               >
                 <Code className="w-3 h-3" weight="regular" />
                 <span className="hidden lg:inline">{pick('源码', 'Source', 'ソース')}</span>
@@ -1186,19 +1154,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onAction('view.toggleLivePptSidebar')}
                 title={t('menu.livePptPreview')}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor:
-                    !presentationMode && livePptOpen ? 'var(--bg-color)' : 'transparent',
-                  color:
-                    !presentationMode && livePptOpen
-                      ? 'var(--accent-color)'
-                      : 'var(--muted-text-color)',
-                  boxShadow:
-                    !presentationMode && livePptOpen
-                      ? '0 1px 2px rgba(0,0,0,0.06)'
-                      : undefined,
-                }}
+                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
+                  !presentationMode && livePptOpen ? 'is-active' : ''
+                }`}
               >
                 <SplitHorizontal className="w-3 h-3" weight="duotone" />
                 <span className="hidden xl:inline">{pick('分屏 PPT', 'Split PPT', '分割 PPT')}</span>
@@ -1212,36 +1170,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     : onAction('view.togglePresentationMode')
                 }
                 title={`${t('menu.pptMode')} (${sc('view.togglePresentationMode')})`}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: presentationMode ? 'var(--bg-color)' : 'transparent',
-                  color: presentationMode ? 'var(--accent-color)' : 'var(--muted-text-color)',
-                  boxShadow: presentationMode ? '0 1px 2px rgba(0,0,0,0.06)' : undefined,
-                }}
+                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
+                  presentationMode ? 'is-active' : ''
+                }`}
               >
                 <Presentation className="w-3 h-3" weight="duotone" />
                 <span>{pick('演示', 'PPT', 'PPT')}</span>
               </button>
             </div>
-
-            {/* Public Document Share Button */}
-            {onShareDoc && activeDoc ? (
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={onShareDoc}
-                title={pick('分享当前文档给他人阅读', 'Share this document', 'ドキュメントを共有')}
-                className="inline-flex items-center gap-1 h-[24px] px-2 rounded-md border text-[11px] font-medium transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--accent-color) 9%, transparent)',
-                  borderColor: 'color-mix(in srgb, var(--accent-color) 28%, var(--subtle-border-color))',
-                  color: 'var(--accent-color)',
-                }}
-              >
-                <ShareNetwork className="w-3.5 h-3.5" weight="duotone" />
-                <span>{pick('分享', 'Share', '共有')}</span>
-              </button>
-            ) : null}
 
             {/* Quick Theme Switcher (Radix DropdownMenu) */}
             <DropdownMenu
@@ -1255,14 +1191,14 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <button
                   type="button"
                   title={`${t('menu.themes')}: ${settings.theme}`}
-                  className="p-1.5 rounded transition-colors cursor-pointer hover:bg-[var(--hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/45"
+                  className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
                   style={{
                     backgroundColor:
-                      openMenu === 'quick-theme' ? 'var(--active-item-bg)' : undefined,
+                      openMenu === 'quick-theme' ? 'var(--ui-surface-active)' : undefined,
                     color:
                       openMenu === 'quick-theme'
-                        ? 'var(--accent-color)'
-                        : 'var(--muted-text-color)',
+                        ? 'var(--ui-ink)'
+                        : 'var(--ui-ink-muted)',
                   }}
                   aria-label={pick('切换主题', 'Switch Theme', 'テーマを切り替え')}
                 >
@@ -1275,7 +1211,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 onCloseAutoFocus={handleMenuCloseAutoFocus}
               >
                 <DropdownMenuLabel>
-                  {pick('Typora 主题', 'Typora Themes', 'Typora テーマ')}
+                  {pick('文档主题', 'Document Themes', 'ドキュメントテーマ')}
                 </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                   value={settings.theme}
@@ -1292,7 +1228,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                           className="w-3 h-3 rounded-full border shrink-0"
                           style={{
                             backgroundColor: th.swatch,
-                            borderColor: 'var(--border-color)',
+                            borderColor: 'var(--ui-border-strong)',
                           }}
                         />
                         <span className="truncate">{th.label}</span>
@@ -1315,19 +1251,19 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <button
                   type="button"
                   title={t('menu.language')}
-                  className="px-1.5 py-1 rounded text-[11px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/45"
+                  className="h-[28px] px-2 rounded-full text-[12px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
                   style={{
                     backgroundColor:
-                      openMenu === 'quick-lang' ? 'var(--active-item-bg)' : undefined,
+                      openMenu === 'quick-lang' ? 'var(--ui-surface-active)' : undefined,
                     color:
                       openMenu === 'quick-lang'
-                        ? 'var(--accent-color)'
-                        : 'var(--muted-text-color)',
+                        ? 'var(--ui-ink)'
+                        : 'var(--ui-ink-muted)',
                   }}
                   aria-label={t('menu.language')}
                 >
-                  <GlobeHemisphereWest className="w-3.5 h-3.5" weight="duotone" />
-                  <span className="hidden xl:inline uppercase text-[10px] font-medium">
+                  <GlobeHemisphereWest className="w-3.5 h-3.5" weight="regular" />
+                  <span className="hidden xl:inline text-[11.5px] font-medium">
                     {locale === 'zh-CN' ? '中文' : locale === 'ja' ? '日本語' : 'EN'}
                   </span>
                 </button>
@@ -1359,11 +1295,11 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               type="button"
               onClick={onOpenCommandPalette}
               title={`${t('menu.commandPalette')} (M-x / ${sc('view.commandPalette')})`}
-              className="px-1.5 py-1 rounded text-[11px] font-mono flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-              style={{ color: 'var(--muted-text-color)' }}
+              className="h-[28px] px-2 rounded-full text-[11.5px] font-mono flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
+              style={{ color: 'var(--ui-ink-muted)' }}
               aria-label={t('menu.commandPalette')}
             >
-              <Command className="w-3 h-3" weight="regular" />
+              <Command className="w-3.5 h-3.5" weight="regular" />
               <span className="hidden lg:inline">M-x</span>
             </button>
 
@@ -1376,11 +1312,11 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   `Preferences & Fonts (${prefShortcut})`,
                   `環境設定・フォント (${prefShortcut})`
                 )}
-                className="p-1.5 rounded transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-                style={{ color: 'var(--muted-text-color)' }}
+                className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
+                style={{ color: 'var(--ui-ink-muted)' }}
                 aria-label={pick('偏好设置', 'Preferences', '環境設定')}
               >
-                <GearSix className="w-3.5 h-3.5" weight="duotone" />
+                <GearSix className="w-3.5 h-3.5" weight="regular" />
               </button>
             ) : null}
 
@@ -1388,8 +1324,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               type="button"
               onClick={onOpenShortcuts}
               title={`${t('menu.shortcuts')} (C-h b)`}
-              className="p-1.5 rounded transition-colors cursor-pointer hover:bg-[var(--hover-bg)]"
-              style={{ color: 'var(--muted-text-color)' }}
+              className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
+              style={{ color: 'var(--ui-ink-muted)' }}
               aria-label={t('menu.shortcuts')}
             >
               <Question className="w-3.5 h-3.5" weight="regular" />
@@ -1412,35 +1348,33 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     title={`${currentUser.displayName} (@${currentUser.username}) · ${
                       currentUser.role === 'admin' ? t('auth.roleAdmin') : t('auth.roleUser')
                     }`}
-                    className="ml-1 pl-1 pr-2 py-0.5 rounded-full flex items-center gap-1.5 text-[11.5px] border transition-colors cursor-pointer hover:bg-[var(--hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/45"
+                    className="h-[28px] pl-1 pr-2.5 rounded-full flex items-center gap-1.5 text-[12px] transition-colors cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
                     style={{
-                      borderColor:
-                        openMenu === 'quick-account'
-                          ? 'var(--accent-color)'
-                          : 'var(--subtle-border-color)',
                       backgroundColor:
-                        openMenu === 'quick-account' ? 'var(--active-item-bg)' : undefined,
-                      color: 'var(--text-color)',
+                        openMenu === 'quick-account'
+                          ? 'var(--ui-surface-active)'
+                          : 'var(--ui-pill-bg)',
+                      color: 'var(--ui-ink)',
                     }}
                     aria-label={t('menu.account')}
                   >
                     <span
-                      className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
+                      className="w-[20px] h-[20px] rounded-full flex items-center justify-center text-[10px] font-bold shrink-0"
                       style={{
-                        backgroundColor: 'var(--accent-color)',
-                        color: 'var(--accent-fg, #ffffff)',
+                        backgroundColor: 'var(--ui-brand-bg)',
+                        color: 'var(--ui-brand-fg)',
                       }}
                     >
                       {(currentUser.displayName || currentUser.username).slice(0, 1).toUpperCase()}
                     </span>
-                    <span className="hidden lg:inline max-w-[96px] truncate font-medium">
+                    <span className="hidden lg:inline max-w-[92px] truncate font-medium">
                       {currentUser.displayName || currentUser.username}
                     </span>
                     {currentUser.role === 'admin' ? (
                       <ShieldCheck
-                        className="w-3 h-3 shrink-0"
+                        className="w-3 h-3 shrink-0 opacity-75"
                         weight="duotone"
-                        style={{ color: 'var(--accent-color)' }}
+                        style={{ color: 'var(--ui-ink)' }}
                       />
                     ) : null}
                   </button>
@@ -1454,13 +1388,13 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   <div className="px-2.5 py-2">
                     <div
                       className="text-[12.5px] font-semibold truncate"
-                      style={{ color: 'var(--heading-color)' }}
+                      style={{ color: 'var(--ui-ink)' }}
                     >
                       {currentUser.displayName || currentUser.username}
                     </div>
                     <div
                       className="text-[11px] truncate flex items-center gap-1 mt-0.5"
-                      style={{ color: 'var(--muted-text-color)' }}
+                      style={{ color: 'var(--ui-ink-muted)' }}
                     >
                       <span>@{currentUser.username}</span>
                       <span>·</span>
@@ -1531,6 +1465,20 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            ) : null}
+
+            {/* Signature Primary Obsidian Ink Pill CTA: Share Document */}
+            {onShareDoc && activeDoc ? (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onShareDoc}
+                title={pick('分享当前文档给他人阅读', 'Share this document', 'ドキュメントを共有')}
+                className="om-cta-pill h-[28px] px-3.5 ml-0.5 text-[12px]"
+              >
+                <ShareNetwork className="w-3.5 h-3.5" weight="bold" />
+                <span>{pick('分享', 'Share', '共有')}</span>
+              </button>
             ) : null}
           </div>
         </div>

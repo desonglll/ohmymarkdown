@@ -289,12 +289,12 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
         }}
       >
         <div className="max-w-[880px] mx-auto space-y-7 pb-12">
-          {/* Greeting + Quick Actions Header */}
-          <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="space-y-1.5 min-w-0">
+          {/* Editorial Greeting + Signature Pill CTA Actions Header */}
+          <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-2">
+            <div className="space-y-2 min-w-0">
               <h1
-                className="text-[24px] sm:text-[28px] font-bold tracking-tight"
-                style={{ color: 'var(--heading-color)' }}
+                className="text-[28px] sm:text-[32px] font-bold tracking-[-0.03em] leading-[1.15]"
+                style={{ color: 'var(--ui-ink)', fontFamily: 'var(--font-ui-display)' }}
               >
                 {greeting}
               </h1>
@@ -307,41 +307,27 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenGlobalSearch}
-                className="h-[32px] px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                style={{
-                  borderColor: 'var(--border-color)',
-                  color: 'var(--text-color)',
-                  backgroundColor: 'var(--side-bar-bg-color)',
-                }}
+                className="om-secondary-pill h-[36px] px-3.5 text-[12.5px]"
               >
-                <MagnifyingGlass size={13} />
+                <MagnifyingGlass size={14} weight="regular" />
                 <span>{pick('搜索', 'Search', '検索')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setNewConceptOpen((v) => !v)}
-                className="h-[32px] px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                style={{
-                  borderColor: 'color-mix(in srgb, var(--accent-color) 35%, var(--border-color))',
-                  color: 'var(--accent-color)',
-                  backgroundColor: 'color-mix(in srgb, var(--accent-color) 7%, transparent)',
-                }}
+                className="om-secondary-pill h-[36px] px-4 text-[12.5px]"
               >
-                <Article size={13} weight="duotone" />
+                <Article size={14} weight="duotone" />
                 <span>{pick('新建概念卡', 'New Concept', '新規概念')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onCreateNewDoc}
-                className="h-[32px] px-3.5 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
-                style={{
-                  backgroundColor: 'var(--accent-color)',
-                  color: '#ffffff',
-                }}
+                className="om-cta-pill h-[36px] px-4.5 text-[12.5px]"
               >
-                <FilePlus size={13} weight="bold" />
+                <FilePlus size={14} weight="bold" />
                 <span>{pick('新建文档', 'New Note', '新規ノート')}</span>
               </button>
             </div>
@@ -358,13 +344,13 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                 setNewConceptTitle('');
                 setNewConceptOpen(false);
               }}
-              className="rounded-xl border p-3 flex items-center gap-2"
+              className="rounded-2xl border p-3.5 flex items-center gap-2.5"
               style={{
-                backgroundColor: 'var(--side-bar-bg-color)',
-                borderColor: 'color-mix(in srgb, var(--accent-color) 40%, var(--border-color))',
+                backgroundColor: 'var(--ui-surface-rail)',
+                borderColor: 'var(--ui-border-strong)',
               }}
             >
-              <Article size={16} weight="duotone" style={{ color: 'var(--accent-color)' }} />
+              <Article size={16} weight="duotone" style={{ color: 'var(--ui-ink)' }} />
               <input
                 type="text"
                 autoFocus
@@ -381,16 +367,12 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                   'Enter concept name (e.g. Softmax, FlashAttention) and press Enter…',
                   '概念名を入力して Enter で作成…'
                 )}
-                className="flex-1 min-w-0 bg-transparent text-[13px] outline-none"
-                style={{ color: 'var(--text-color)' }}
+                className="flex-1 min-w-0 bg-transparent text-[13.5px] outline-none"
+                style={{ color: 'var(--ui-ink)' }}
               />
               <button
                 type="submit"
-                className="h-[28px] px-3 rounded-md text-[12px] font-medium cursor-pointer shrink-0"
-                style={{
-                  backgroundColor: 'var(--accent-color)',
-                  color: '#ffffff',
-                }}
+                className="om-cta-pill h-[30px] px-3.5 text-[12px] shrink-0"
               >
                 {pick('创建并打开', 'Create', '作成')}
               </button>
@@ -401,18 +383,18 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sparkle size={15} weight="fill" style={{ color: 'var(--accent-color)' }} />
+                <Sparkle size={15} weight="fill" style={{ color: 'var(--ui-ink)' }} />
                 <h2
-                  className="text-[14px] font-semibold tracking-tight"
-                  style={{ color: 'var(--heading-color)' }}
+                  className="text-[14.5px] font-semibold tracking-[-0.015em]"
+                  style={{ color: 'var(--ui-ink)' }}
                 >
                   {pick('今日概念空间推荐', 'Daily Concept Spotlight', '今日の概念カード')}
                 </h2>
                 <span
-                  className="px-1.5 py-[1px] rounded text-[10px] font-mono"
+                  className="px-2 py-0.5 rounded-full text-[10px] font-mono"
                   style={{
-                    backgroundColor: 'var(--hover-bg)',
-                    color: 'var(--muted-text-color)',
+                    backgroundColor: 'var(--ui-chip-bg)',
+                    color: 'var(--ui-chip-fg)',
                   }}
                 >
                   Anki FSRS-5
@@ -423,8 +405,8 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                 <span
                   className="text-[11.5px] px-2.5 py-0.5 rounded-full tabular-nums font-medium"
                   style={{
-                    backgroundColor: 'rgba(5, 150, 105, 0.11)',
-                    color: '#059669',
+                    backgroundColor: 'var(--ui-success-soft)',
+                    color: 'var(--ui-success)',
                   }}
                 >
                   {pick(
@@ -444,12 +426,11 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.16, ease: 'easeOut' }}
-                  className="rounded-2xl border overflow-hidden"
+                  className="rounded-[20px] border overflow-hidden"
                   style={{
-                    backgroundColor: 'var(--bg-color)',
-                    borderColor:
-                      'color-mix(in srgb, var(--accent-color) 28%, var(--border-color))',
-                    boxShadow: '0 2px 12px -6px rgba(15, 23, 42, 0.08)',
+                    backgroundColor: 'var(--ui-surface-elevated)',
+                    borderColor: 'var(--ui-border)',
+                    boxShadow: 'var(--elev-sm)',
                   }}
                 >
                   {/* Card Top Summary */}
@@ -571,16 +552,12 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                       ) : null}
                     </div>
 
-                    {/* Action Bar — fixed-width toggle button so neighbors NEVER shift horizontally or vertically */}
+                    {/* Action Bar — Signature Obsidian + Warm Stone Pill Pair */}
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={() => setHeroExpanded((v) => !v)}
-                        className="h-[34px] min-w-[108px] px-3.5 rounded-lg text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
-                        style={{
-                          backgroundColor: 'var(--accent-color)',
-                          color: '#ffffff',
-                        }}
+                        className="om-cta-pill h-[36px] min-w-[114px] px-4 text-[12.5px] font-semibold"
                       >
                         {heroExpanded ? (
                           <CaretUp size={14} weight="bold" />
@@ -597,14 +574,7 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onStartConceptReview(hero.docId)}
-                        className="h-[34px] px-3.5 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
-                        style={{
-                          borderColor:
-                            'color-mix(in srgb, var(--accent-color) 35%, var(--border-color))',
-                          color: 'var(--accent-color)',
-                          backgroundColor:
-                            'color-mix(in srgb, var(--accent-color) 6%, transparent)',
-                        }}
+                        className="om-secondary-pill h-[36px] px-4 text-[12.5px]"
                       >
                         <Brain size={14} weight="duotone" />
                         <span>
