@@ -1582,22 +1582,56 @@ describe('User Preferences Cloud Persistence & Isolation (/api/v1/preferences)',
       });
       expect(putRes.status).toBe(200);
 
-      // Partial PATCH merges without clobbering existing settings or motto
+      // Partial PATCH merges without clobbering existing settings or motto, and persists full workbench state
       const patchRes = await fetch(`${srv1.url}/api/v1/preferences`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
         body: JSON.stringify({
           settings: { fontSize: 19 },
+          workbench: {
+            activeDocId: 'doc-flash-attn',
+            openTabIds: ['doc-welcome', 'doc-flash-attn', 'doc-llm-gw'],
+            pinnedTabIds: ['doc-welcome'],
+            expandedFolders: ['folder:Guides', 'folder:Notes', 'folder:work'],
+            leftRailMode: 'concepts',
+            livePptOpen: true,
+            docViewports: {
+              'doc-flash-attn': { anchor: 420, head: 420, scrollTop: 860, updatedAt: 1000 },
+              'doc-llm-gw': { anchor: 120, head: 150, scrollTop: 310, updatedAt: 900 },
+            },
+          },
         }),
       });
       expect(patchRes.status).toBe(200);
+      // Second partial viewport patch merges per-docId without dropping earlier doc viewports or tabs
+      const patchVpRes = await fetch(`${srv1.url}/api/v1/preferences`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+        body: JSON.stringify({
+          workbench: {
+            docViewports: {
+              'doc-flash-attn': { anchor: 512, head: 512, scrollTop: 1024, updatedAt: 2000 },
+            },
+          },
+        }),
+      });
+      expect(patchVpRes.status).toBe(200);
       const patched = (
-        (await patchRes.json()) as {
+        (await patchVpRes.json()) as {
           preferences: {
             settings: Record<string, unknown>;
             locale: string;
             customMotto: string;
             livePptWidth: number;
+            workbench?: {
+              activeDocId?: string;
+              openTabIds?: string[];
+              pinnedTabIds?: string[];
+              expandedFolders?: string[];
+              leftRailMode?: string;
+              livePptOpen?: boolean;
+              docViewports?: Record<string, { anchor: number; head: number; scrollTop: number; updatedAt: number }>;
+            };
           };
         }
       ).preferences;
@@ -1606,6 +1640,14 @@ describe('User Preferences Cloud Persistence & Isolation (/api/v1/preferences)',
       expect(patched.settings.cjkFont).toBe('noto-serif-sc');
       expect(patched.customMotto).toBe('行而不辍，未来可期');
       expect(patched.livePptWidth).toBe(520);
+      expect(patched.workbench?.activeDocId).toBe('doc-flash-attn');
+      expect(patched.workbench?.openTabIds).toEqual(['doc-welcome', 'doc-flash-attn', 'doc-llm-gw']);
+      expect(patched.workbench?.pinnedTabIds).toEqual(['doc-welcome']);
+      expect(patched.workbench?.expandedFolders).toEqual(['folder:Guides', 'folder:Notes', 'folder:work']);
+      expect(patched.workbench?.leftRailMode).toBe('concepts');
+      expect(patched.workbench?.livePptOpen).toBe(true);
+      expect(patched.workbench?.docViewports?.['doc-flash-attn']?.scrollTop).toBe(1024);
+      expect(patched.workbench?.docViewports?.['doc-llm-gw']?.scrollTop).toBe(310);
 
       // Strict user isolation: Bob still sees null (not Alice's preferences!)
       const bobGet = await fetch(`${srv1.url}/api/v1/preferences`, {
@@ -1643,6 +1685,15 @@ describe('User Preferences Cloud Persistence & Isolation (/api/v1/preferences)',
             locale: string;
             customMotto: string;
             livePptWidth: number;
+            workbench?: {
+              activeDocId?: string;
+              openTabIds?: string[];
+              pinnedTabIds?: string[];
+              expandedFolders?: string[];
+              leftRailMode?: string;
+              livePptOpen?: boolean;
+              docViewports?: Record<string, { anchor: number; head: number; scrollTop: number; updatedAt: number }>;
+            };
           };
         }
       ).preferences;
@@ -1652,6 +1703,14 @@ describe('User Preferences Cloud Persistence & Isolation (/api/v1/preferences)',
       expect(persisted.locale).toBe('zh-CN');
       expect(persisted.customMotto).toBe('行而不辍，未来可期');
       expect(persisted.livePptWidth).toBe(520);
+      expect(persisted.workbench?.activeDocId).toBe('doc-flash-attn');
+      expect(persisted.workbench?.openTabIds).toEqual(['doc-welcome', 'doc-flash-attn', 'doc-llm-gw']);
+      expect(persisted.workbench?.pinnedTabIds).toEqual(['doc-welcome']);
+      expect(persisted.workbench?.expandedFolders).toEqual(['folder:Guides', 'folder:Notes', 'folder:work']);
+      expect(persisted.workbench?.leftRailMode).toBe('concepts');
+      expect(persisted.workbench?.livePptOpen).toBe(true);
+      expect(persisted.workbench?.docViewports?.['doc-flash-attn']?.scrollTop).toBe(1024);
+      expect(persisted.workbench?.docViewports?.['doc-llm-gw']?.scrollTop).toBe(310);
     } finally {
       await srv2.stop();
     }

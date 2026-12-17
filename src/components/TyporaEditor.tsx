@@ -152,6 +152,9 @@ export interface TyporaEditorProps {
   onRenameTitle?: (nextTitle: string) => void;
   content: string;
   remoteUpdateSeq: number;
+  /** Incremented when cloud workbench viewports hydrate so editor restores exact scroll & cursor */
+  viewportHydratedSeq?: number;
+  onViewportChange?: (docId: string, viewport: { anchor: number; head: number; scrollTop: number; updatedAt: number }) => void;
   settings: EditorSettings;
   onChange: (content: string) => void;
   onActiveLineChange: (line: number) => void;
@@ -305,6 +308,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onRenameTitle,
       content,
       remoteUpdateSeq,
+      viewportHydratedSeq = 0,
+      onViewportChange,
       settings,
       onChange,
       onActiveLineChange,
@@ -838,6 +843,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onClickNote,
       onClearActiveNote,
       onMarginModeChange,
+      onViewportChange,
       notes,
       activeNoteId,
       sourceMode: settings.sourceMode,
@@ -862,6 +868,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onClickNote,
       onClearActiveNote,
       onMarginModeChange,
+      onViewportChange,
       notes,
       activeNoteId,
       sourceMode: settings.sourceMode,
@@ -1581,12 +1588,14 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       const persistCurrentCursorNow = (targetView: EditorView, targetDocId: string) => {
         if (!targetDocId) return;
         const sel = targetView.state.selection.main;
-        saveCursorToStorage(targetDocId, {
+        const vp = {
           anchor: sel.anchor,
           head: sel.head,
           scrollTop: Math.max(0, Math.round(targetView.scrollDOM.scrollTop)),
           updatedAt: Date.now(),
-        });
+        };
+        saveCursorToStorage(targetDocId, vp);
+        callbacksRef.current.onViewportChange?.(targetDocId, vp);
       };
       const schedulePersistCursor = (targetView: EditorView) => {
         if (saveCursorTimer !== null) clearTimeout(saveCursorTimer);
@@ -1938,13 +1947,20 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }, 190);
       };
 
+      const onVisibilityHide = () => {
+        if (document.visibilityState === 'hidden') {
+          onBeforeUnload();
+        }
+      };
+
       view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
       view.dom.addEventListener('mouseover', onWikiMouseOver);
       view.dom.addEventListener('mouseout', onWikiMouseOut);
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
       view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
-      window.addEventListener('beforeunload', onBeforeUnload);
-      window.addEventListener('pagehide', onBeforeUnload);
+      window.addEventListener('beforeunload', onBeforeUnload, { capture: true });
+      window.addEventListener('pagehide', onBeforeUnload, { capture: true });
+      document.addEventListener('visibilitychange', onVisibilityHide, { capture: true });
       if (typeof document !== 'undefined' && document.fonts) {
         void document.fonts.ready.then(onFontsLoaded);
         document.fonts.addEventListener('loadingdone', onFontsLoaded);
@@ -1983,8 +1999,9 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         view.dom.removeEventListener('mouseout', onWikiMouseOut);
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
         view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
-        window.removeEventListener('beforeunload', onBeforeUnload);
-        window.removeEventListener('pagehide', onBeforeUnload);
+        window.removeEventListener('beforeunload', onBeforeUnload, { capture: true });
+        window.removeEventListener('pagehide', onBeforeUnload, { capture: true });
+        document.removeEventListener('visibilitychange', onVisibilityHide, { capture: true });
         if (typeof document !== 'undefined' && document.fonts) {
           document.fonts.removeEventListener('loadingdone', onFontsLoaded);
         }
@@ -2003,12 +2020,14 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         const prevDocId = currentDocIdRef.current;
         if (prevDocId) {
           const prevSel = view.state.selection.main;
-          saveCursorToStorage(prevDocId, {
+          const prevVp = {
             anchor: prevSel.anchor,
             head: prevSel.head,
             scrollTop: Math.max(0, Math.round(view.scrollDOM.scrollTop)),
             updatedAt: Date.now(),
-          });
+          };
+          saveCursorToStorage(prevDocId, prevVp);
+          callbacksRef.current.onViewportChange?.(prevDocId, prevVp);
         }
 
         currentDocIdRef.current = docId;
@@ -2042,12 +2061,45 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         requestAnimationFrame(() => {
           if (viewRef.current !== view) return;
           view.scrollDOM.scrollTop = targetScrollTop;
+          // Re-apply once more on next frame in case KaTeX/Mermaid/fonts expanded document height
+          requestAnimationFrame(() => {
+            if (viewRef.current === view && Math.abs(view.scrollDOM.scrollTop - targetScrollTop) > 4) {
+              view.scrollDOM.scrollTop = targetScrollTop;
+            }
+          });
           if (shouldAutoFocusEditor()) {
             view.contentDOM.focus({ preventScroll: true });
           }
         });
       }
     }, [docId, content]);
+
+    // When cloud workbench viewports hydrate in a new browser after mount, snap to saved scroll & cursor
+    useEffect(() => {
+      if (viewportHydratedSeq === 0) return;
+      const view = viewRef.current;
+      if (!view || !docId) return;
+      const saved = loadSavedCursor(docId);
+      if (!saved) return;
+      const maxLen = view.state.doc.length;
+      const nextAnchor = Math.max(0, Math.min(saved.anchor, maxLen));
+      const nextHead = Math.max(0, Math.min(saved.head, maxLen));
+      const curSel = view.state.selection.main;
+      if (curSel.anchor !== nextAnchor || curSel.head !== nextHead) {
+        view.dispatch({ selection: { anchor: nextAnchor, head: nextHead } });
+      }
+      const lineNum = view.state.doc.lineAt(nextHead).number;
+      callbacksRef.current.onActiveLineChange(lineNum);
+      requestAnimationFrame(() => {
+        if (viewRef.current !== view) return;
+        view.scrollDOM.scrollTop = saved.scrollTop;
+        requestAnimationFrame(() => {
+          if (viewRef.current === view && Math.abs(view.scrollDOM.scrollTop - saved.scrollTop) > 4) {
+            view.scrollDOM.scrollTop = saved.scrollTop;
+          }
+        });
+      });
+    }, [viewportHydratedSeq, docId]);
 
     // Sync active Note highlight inside CodeMirror cleanly
     useEffect(() => {

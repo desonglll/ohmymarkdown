@@ -96,6 +96,30 @@ export type SyncEventName =
   | 'export.updated'
   | 'preferences.updated';
 
+export interface DocViewportState {
+  anchor: number;
+  head: number;
+  scrollTop: number;
+  updatedAt: number;
+}
+
+export interface WorkbenchStateSnapshot {
+  /** Active document ID, or empty string `""` when on Workspace Home */
+  activeDocId?: string;
+  /** Ordered open tab document IDs */
+  openTabIds?: string[];
+  /** Pinned tab document IDs */
+  pinnedTabIds?: string[];
+  /** Expanded sidebar folder node IDs (e.g. `folder:Notes`) */
+  expandedFolders?: string[];
+  /** Left-rail mode inside the editor */
+  leftRailMode?: 'outline' | 'unknowns' | 'concepts';
+  /** Whether the Live PPT split sidebar is open */
+  livePptOpen?: boolean;
+  /** Per-document cursor & scroll position (capped to 60 most recent entries) */
+  docViewports?: Record<string, DocViewportState>;
+}
+
 export interface UserPreferencesRecord {
   settings: Record<string, string | number | boolean>;
   locale?: 'zh-CN' | 'en' | 'ja';
@@ -103,6 +127,7 @@ export interface UserPreferencesRecord {
   livePptWidth?: number;
   pinnedDocIds?: string[];
   favoriteDocIds?: string[];
+  workbench?: WorkbenchStateSnapshot;
   updatedAt: number;
 }
 

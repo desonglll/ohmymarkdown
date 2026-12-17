@@ -112,6 +112,9 @@ export interface SidebarProps {
   onExternalRenameFolderHandled?: () => void;
   externalCreateSubfolderParent?: string | null;
   onExternalCreateSubfolderHandled?: () => void;
+  /** Cloud-synced expanded folder node IDs (`null` until user customizes or cloud hydrates) */
+  expandedFolders?: string[] | null;
+  onExpandedFoldersChange?: (next: string[]) => void;
 }
 
 interface InlineFolderCreateState {
@@ -158,6 +161,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onExternalRenameFolderHandled,
   externalCreateSubfolderParent,
   onExternalCreateSubfolderHandled,
+  expandedFolders = null,
+  onExpandedFoldersChange,
 }) => {
   const { locale, t } = useI18n();
   const isZh = locale === 'zh-CN';
@@ -182,8 +187,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [renamingConceptId, setRenamingConceptId] = useState<string | null>(null);
   const [renameConceptDraft, setRenameConceptDraft] = useState('');
 
-  // Controlled @headless-tree state
-  const [expandedItems, setExpandedItems] = useState<string[]>(() => {
+  // Controlled @headless-tree state (seeded from cloud/localStorage when available)
+  const [expandedItems, setExpandedItemsState] = useState<string[]>(() => {
+    if (Array.isArray(expandedFolders)) {
+      return expandedFolders;
+    }
     const initial = new Set<string>();
     for (const f of folders) {
       const top = getAncestorFolderPaths(f)[0];
@@ -196,6 +204,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
     return Array.from(initial);
   });
+  const expandedItemsRef = useRef(expandedItems);
+  expandedItemsRef.current = expandedItems;
+  const onExpandedFoldersChangeRef = useRef(onExpandedFoldersChange);
+  onExpandedFoldersChangeRef.current = onExpandedFoldersChange;
+
+  const setExpandedItems = useCallback(
+    (updater: string[] | ((prev: string[]) => string[])) => {
+      const next =
+        typeof updater === 'function' ? updater(expandedItemsRef.current) : updater;
+      const deduped = Array.from(new Set(next));
+      expandedItemsRef.current = deduped;
+      setExpandedItemsState(deduped);
+      onExpandedFoldersChangeRef.current?.(deduped);
+    },
+    []
+  );
+
+  // Sync external cloud/store updates to expandedFolders (e.g. hydration in another browser or SSE)
+  useEffect(() => {
+    if (!Array.isArray(expandedFolders)) return;
+    const cur = expandedItemsRef.current;
+    if (
+      cur.length === expandedFolders.length &&
+      cur.every((v, idx) => v === expandedFolders[idx])
+    ) {
+      return;
+    }
+    expandedItemsRef.current = expandedFolders;
+    setExpandedItemsState(expandedFolders);
+  }, [expandedFolders]);
   const [selectedItems, setSelectedItems] = useState<string[]>(() =>
     activeDocId ? [docNodeId(activeDocId)] : []
   );
@@ -367,18 +405,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
     isMobile,
   };
 
-  // Auto-expand top-level folders once when workspace first hydrates
+  // Auto-expand top-level folders when workspace first hydrates (only if user has no persisted folder state)
   useEffect(() => {
-    if (hasInitializedExpandedRef.current) return;
+    if (Array.isArray(expandedFolders)) {
+      hasInitializedExpandedRef.current = true;
+      return;
+    }
     if (treeModel.allFolderPaths.length === 0) return;
-    hasInitializedExpandedRef.current = true;
-    const toExpand = new Set<string>(expandedItems);
+    const toExpand = new Set<string>(expandedItemsRef.current);
+    let added = false;
     for (const fp of treeModel.allFolderPaths) {
       const top = getAncestorFolderPaths(fp)[0];
-      if (top) toExpand.add(folderNodeId(top));
+      if (top) {
+        const id = folderNodeId(top);
+        if (!toExpand.has(id)) {
+          toExpand.add(id);
+          added = true;
+        }
+      }
     }
-    setExpandedItems(Array.from(toExpand));
-  }, [treeModel.allFolderPaths]);
+    if (added) {
+      const next = Array.from(toExpand);
+      expandedItemsRef.current = next;
+      setExpandedItemsState(next);
+    }
+  }, [treeModel.allFolderPaths, expandedFolders]);
 
   // Auto-reveal active document's ancestor folders (VSCode Auto-Reveal behavior)
   useEffect(() => {
@@ -387,10 +438,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (!activeDoc) return;
     const ancestors = getAncestorFolderPaths(activeDoc.folder).map(folderNodeId);
     if (ancestors.length > 0) {
-      setExpandedItems((prev) => {
-        const missing = ancestors.filter((id) => !prev.includes(id));
-        return missing.length > 0 ? [...prev, ...missing] : prev;
-      });
+      const prev = expandedItemsRef.current;
+      const missing = ancestors.filter((id) => !prev.includes(id));
+      if (missing.length > 0) {
+        const next = [...prev, ...missing];
+        expandedItemsRef.current = next;
+        setExpandedItemsState(next);
+      }
     }
   }, [activeDocId, documents]);
 
@@ -482,10 +536,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         if (callbacksRef.current.isMobile) {
           callbacksRef.current.onClose?.();
         }
-      } else if (data.kind === 'folder') {
-        if (item.isExpanded()) item.collapse();
-        else item.expand();
       }
+      // NOTE: Do NOT call item.expand()/item.collapse() here for folders —
+      // @headless-tree's built-in onClick ALREADY toggles expand/collapse immediately
+      // after primaryAction(). Toggling here caused a synchronous expand->collapse
+      // double-toggle that made collapsed folders impossible to open on click!
     },
     canDrag: (items) =>
       items.length > 0 && items.every((item) => item.getId() !== TREE_ROOT_ID),

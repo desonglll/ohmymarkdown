@@ -7,11 +7,13 @@ import type {
   CloudDocument,
   CloudDocumentMeta,
   CreateDocInput,
+  DocViewportState,
   DocumentRevision,
   PendingOssWrite,
   UpdateDocInput,
   UpdateDocResult,
   UserPreferencesRecord,
+  WorkbenchStateSnapshot,
   WorkspaceManifest,
 } from './types.ts';
 
@@ -1516,6 +1518,7 @@ export class DurableStorageEngine {
               .filter((id): id is string => typeof id === 'string' && SAFE_DOC_ID_RE.test(id))
               .slice(0, 200)
           : undefined,
+        workbench: this.sanitizeWorkbench(parsed.workbench),
         updatedAt:
           typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
             ? parsed.updatedAt
@@ -1527,6 +1530,101 @@ export class DurableStorageEngine {
       this.preferencesCache.set(ws, null);
       return null;
     }
+  }
+
+  private sanitizeWorkbench(
+    raw: unknown,
+    existing?: WorkbenchStateSnapshot
+  ): WorkbenchStateSnapshot | undefined {
+    if (raw === undefined) return existing;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return existing;
+    }
+    const obj = raw as Record<string, unknown>;
+    const next: WorkbenchStateSnapshot = existing ? { ...existing } : {};
+
+    if (obj.activeDocId !== undefined) {
+      if (obj.activeDocId === '') {
+        next.activeDocId = '';
+      } else if (
+        typeof obj.activeDocId === 'string' &&
+        SAFE_DOC_ID_RE.test(obj.activeDocId.trim())
+      ) {
+        next.activeDocId = obj.activeDocId.trim();
+      }
+    }
+
+    const cleanIdList = (val: unknown, maxLen: number): string[] | undefined => {
+      if (!Array.isArray(val)) return undefined;
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of val) {
+        if (typeof item !== 'string') continue;
+        const cleaned = item.trim();
+        if (!cleaned || !SAFE_DOC_ID_RE.test(cleaned) || seen.has(cleaned)) continue;
+        seen.add(cleaned);
+        out.push(cleaned);
+        if (out.length >= maxLen) break;
+      }
+      return out;
+    };
+
+    const nextOpenTabs = cleanIdList(obj.openTabIds, 60);
+    if (nextOpenTabs !== undefined) next.openTabIds = nextOpenTabs;
+
+    const nextPinnedTabs = cleanIdList(obj.pinnedTabIds, 60);
+    if (nextPinnedTabs !== undefined) next.pinnedTabIds = nextPinnedTabs;
+
+    if (Array.isArray(obj.expandedFolders)) {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of obj.expandedFolders) {
+        if (typeof item !== 'string') continue;
+        const cleaned = item.trim().slice(0, 240);
+        if (!cleaned || seen.has(cleaned)) continue;
+        seen.add(cleaned);
+        out.push(cleaned);
+        if (out.length >= 200) break;
+      }
+      next.expandedFolders = out;
+    }
+
+    if (
+      obj.leftRailMode === 'outline' ||
+      obj.leftRailMode === 'unknowns' ||
+      obj.leftRailMode === 'concepts'
+    ) {
+      next.leftRailMode = obj.leftRailMode;
+    }
+
+    if (typeof obj.livePptOpen === 'boolean') {
+      next.livePptOpen = obj.livePptOpen;
+    }
+
+    if (obj.docViewports && typeof obj.docViewports === 'object' && !Array.isArray(obj.docViewports)) {
+      const merged: Record<string, DocViewportState> = { ...(existing?.docViewports ?? {}) };
+      for (const [docId, entry] of Object.entries(obj.docViewports as Record<string, unknown>)) {
+        if (!SAFE_DOC_ID_RE.test(docId) || !entry || typeof entry !== 'object') continue;
+        const e = entry as Record<string, unknown>;
+        const anchor = typeof e.anchor === 'number' && Number.isFinite(e.anchor) ? Math.max(0, Math.round(e.anchor)) : 0;
+        const head = typeof e.head === 'number' && Number.isFinite(e.head) ? Math.max(0, Math.round(e.head)) : anchor;
+        const scrollTop = typeof e.scrollTop === 'number' && Number.isFinite(e.scrollTop) ? Math.max(0, Math.round(e.scrollTop)) : 0;
+        const updatedAt = typeof e.updatedAt === 'number' && Number.isFinite(e.updatedAt) ? e.updatedAt : Date.now();
+        const prev = merged[docId];
+        if (!prev || updatedAt >= prev.updatedAt) {
+          merged[docId] = { anchor, head, scrollTop, updatedAt };
+        }
+      }
+      // Trim to 60 most recently updated viewports to keep preferences compact
+      const entries = Object.entries(merged).sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+      const trimmed: Record<string, DocViewportState> = {};
+      for (const [id, vp] of entries.slice(0, 60)) {
+        trimmed[id] = vp;
+      }
+      next.docViewports = trimmed;
+    }
+
+    return Object.keys(next).length > 0 ? next : undefined;
   }
 
   /**
@@ -1541,6 +1639,7 @@ export class DurableStorageEngine {
       livePptWidth?: unknown;
       pinnedDocIds?: unknown;
       favoriteDocIds?: unknown;
+      workbench?: unknown;
     }
   ): Promise<UserPreferencesRecord> {
     const ws = validateWorkspaceId(rawWs);
@@ -1637,6 +1736,8 @@ export class DurableStorageEngine {
         nextFavoriteDocIds = sanitizeDocIdList(patch.favoriteDocIds, 'favoriteDocIds');
       }
 
+      const nextWorkbench = this.sanitizeWorkbench(patch.workbench, existing.workbench);
+
       const nextRecord: UserPreferencesRecord = {
         settings: mergedSettings,
         ...(nextLocale !== undefined ? { locale: nextLocale } : {}),
@@ -1644,12 +1745,13 @@ export class DurableStorageEngine {
         ...(nextLivePptWidth !== undefined ? { livePptWidth: nextLivePptWidth } : {}),
         ...(nextPinnedDocIds !== undefined ? { pinnedDocIds: nextPinnedDocIds } : {}),
         ...(nextFavoriteDocIds !== undefined ? { favoriteDocIds: nextFavoriteDocIds } : {}),
+        ...(nextWorkbench !== undefined ? { workbench: nextWorkbench } : {}),
         updatedAt: Date.now(),
       };
 
       const serialized = JSON.stringify(nextRecord, null, 2);
-      if (Buffer.byteLength(serialized, 'utf8') > 32 * 1024) {
-        throw new StorageValidationError('Preferences payload exceeds 32 KB limit');
+      if (Buffer.byteLength(serialized, 'utf8') > 64 * 1024) {
+        throw new StorageValidationError('Preferences payload exceeds 64 KB limit');
       }
 
       await this.writeObjectDurable(

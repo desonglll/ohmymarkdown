@@ -102,6 +102,23 @@ export interface PresenceEventPayload {
   clients: Array<{ clientId: string; connectedAt: number }>;
 }
 
+export interface DocViewportState {
+  anchor: number;
+  head: number;
+  scrollTop: number;
+  updatedAt: number;
+}
+
+export interface WorkbenchStateSnapshot {
+  activeDocId?: string;
+  openTabIds?: string[];
+  pinnedTabIds?: string[];
+  expandedFolders?: string[];
+  leftRailMode?: 'outline' | 'unknowns' | 'concepts';
+  livePptOpen?: boolean;
+  docViewports?: Record<string, DocViewportState>;
+}
+
 export interface RemotePreferencesPayload {
   settings: Record<string, string | number | boolean>;
   locale?: 'zh-CN' | 'en' | 'ja';
@@ -109,6 +126,7 @@ export interface RemotePreferencesPayload {
   livePptWidth?: number;
   pinnedDocIds?: string[];
   favoriteDocIds?: string[];
+  workbench?: WorkbenchStateSnapshot;
   updatedAt: number;
 }
 
@@ -119,6 +137,7 @@ export interface PreferencesPatch {
   livePptWidth?: number;
   pinnedDocIds?: string[];
   favoriteDocIds?: string[];
+  workbench?: WorkbenchStateSnapshot;
 }
 
 export interface CloudEventHandlers {

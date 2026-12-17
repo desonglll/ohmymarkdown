@@ -22,9 +22,11 @@ import {
 import {
   cloudSync,
   type CloudSyncStatus,
+  type DocViewportState,
   type PreferencesPatch,
   type RemoteDocPayload,
   type RemotePreferencesPayload,
+  type WorkbenchStateSnapshot,
 } from './cloudSync';
 import { onUserLocaleChange, useI18nStore } from '../i18n';
 import { applyTypographyToDocument } from '../utils/fontManager';
@@ -68,6 +70,11 @@ const PINNED_DOCS_STORAGE_KEY = 'typomark-pinned-doc-ids';
 const FAVORITE_DOCS_STORAGE_KEY = 'typomark-favorite-doc-ids';
 const OPEN_TABS_STORAGE_KEY = 'typomark-open-tab-ids';
 const PINNED_TABS_STORAGE_KEY = 'typomark-pinned-tab-ids';
+const EXPANDED_FOLDERS_STORAGE_KEY = 'typomark-expanded-folders';
+const LEFT_RAIL_MODE_STORAGE_KEY = 'typomark-left-rail-mode';
+const LIVE_PPT_OPEN_STORAGE_KEY = 'typomark-live-ppt-open';
+const CURSOR_POSITIONS_STORAGE_KEY = 'typomark-cursor-positions';
+const MAX_LOCAL_VIEWPORTS = 100;
 const AUTOSAVE_DEBOUNCE_MS = 350;
 const CLOUD_SYNC_DEBOUNCE_MS = 650;
 const PREFS_SYNC_DEBOUNCE_MS = 350;
@@ -291,6 +298,124 @@ function persistActiveDocId(id: string): void {
   }
 }
 
+function loadPersistedExpandedFolders(): string[] | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_FOLDERS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return Array.from(
+      new Set(parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0))
+    ).slice(0, 200);
+  } catch {
+    return null;
+  }
+}
+
+function persistExpandedFolders(folders: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(EXPANDED_FOLDERS_STORAGE_KEY, JSON.stringify(folders.slice(0, 200)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadPersistedLeftRailMode(): 'outline' | 'unknowns' | 'concepts' {
+  if (typeof window === 'undefined') return 'outline';
+  try {
+    const raw = window.localStorage.getItem(LEFT_RAIL_MODE_STORAGE_KEY);
+    if (raw === 'unknowns' || raw === 'concepts') return raw;
+    return 'outline';
+  } catch {
+    return 'outline';
+  }
+}
+
+function persistLeftRailMode(mode: 'outline' | 'unknowns' | 'concepts'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LEFT_RAIL_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadPersistedLivePptOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(LIVE_PPT_OPEN_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function persistLivePptOpen(open: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LIVE_PPT_OPEN_STORAGE_KEY, open ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadPersistedDocViewports(): Record<string, DocViewportState> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CURSOR_POSITIONS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, DocViewportState>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistDocViewports(viewports: Record<string, DocViewportState>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const entries = Object.entries(viewports).sort(
+      (a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0)
+    );
+    const trimmed: Record<string, DocViewportState> = {};
+    for (const [k, v] of entries.slice(0, MAX_LOCAL_VIEWPORTS)) {
+      trimmed[k] = v;
+    }
+    window.localStorage.setItem(CURSOR_POSITIONS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function mergeDocViewportsMap(
+  localMap: Record<string, DocViewportState>,
+  remoteMap?: Record<string, DocViewportState>
+): Record<string, DocViewportState> {
+  if (!remoteMap) return localMap;
+  const merged: Record<string, DocViewportState> = { ...localMap };
+  for (const [docId, vp] of Object.entries(remoteMap)) {
+    if (
+      !vp ||
+      typeof vp.anchor !== 'number' ||
+      typeof vp.head !== 'number' ||
+      typeof vp.scrollTop !== 'number'
+    ) {
+      continue;
+    }
+    const prev = merged[docId];
+    if (!prev || (vp.updatedAt ?? 0) >= (prev.updatedAt ?? 0)) {
+      merged[docId] = {
+        anchor: Math.max(0, Math.round(vp.anchor)),
+        head: Math.max(0, Math.round(vp.head)),
+        scrollTop: Math.max(0, Math.round(vp.scrollTop)),
+        updatedAt: typeof vp.updatedAt === 'number' ? vp.updatedAt : Date.now(),
+      };
+    }
+  }
+  return merged;
+}
+
 function generateDocumentId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `doc-${crypto.randomUUID()}`;
@@ -364,6 +489,12 @@ export interface WorkspaceState {
   favoriteDocIds: string[];
   openTabIds: string[];
   pinnedTabIds: string[];
+  expandedFolders: string[] | null;
+  leftRailMode: 'outline' | 'unknowns' | 'concepts';
+  livePptOpen: boolean;
+  docViewports: Record<string, DocViewportState>;
+  /** Incremented when cloud workbench viewports hydrate so mounted editor snaps to saved scroll/cursor */
+  viewportHydratedSeq: number;
   navHistory: NavHistoryState;
   isDirty: boolean;
   lastSavedAt: number | null;
@@ -432,6 +563,10 @@ export interface WorkspaceState {
   setTheme: (theme: TyporaTheme) => void;
   setCustomMotto: (motto: string) => void;
   setLivePptWidth: (width: number) => void;
+  setExpandedFolders: (folders: string[]) => void;
+  setLeftRailMode: (mode: 'outline' | 'unknowns' | 'concepts') => void;
+  setLivePptOpen: (open: boolean) => void;
+  saveDocViewport: (docId: string, viewport: DocViewportState) => void;
   toggleSourceMode: () => void;
   toggleFocusMode: () => void;
   toggleTypewriterMode: () => void;
@@ -778,12 +913,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         });
       },
       onPreferencesUpdated: (prefs) => {
-        applyRemotePreferences(prefs);
+        applyRemotePreferences(prefs, false);
       },
     });
   };
 
-  const applyRemotePreferences = (remote: RemotePreferencesPayload) => {
+  const applyRemotePreferences = (
+    remote: RemotePreferencesPayload,
+    applySessionWorkbench = false
+  ) => {
     const mergedSettings = mergeEditorSettings(remote.settings);
     applyThemeToDocument(mergedSettings.theme);
     applyTypographyToDocument(mergedSettings);
@@ -821,10 +959,62 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     if (remote.locale) {
       useI18nStore.getState().applyRemoteLocale(remote.locale);
     }
+
+    const wb = remote.workbench;
+    if (wb && typeof wb === 'object') {
+      if (Array.isArray(wb.expandedFolders)) {
+        const cleanExpanded = Array.from(
+          new Set(wb.expandedFolders.filter((f): f is string => typeof f === 'string' && f.trim().length > 0))
+        ).slice(0, 200);
+        persistExpandedFolders(cleanExpanded);
+        patchState.expandedFolders = cleanExpanded;
+      }
+      if (wb.docViewports && typeof wb.docViewports === 'object') {
+        const mergedViewports = mergeDocViewportsMap(get().docViewports, wb.docViewports);
+        persistDocViewports(mergedViewports);
+        patchState.docViewports = mergedViewports;
+        if (applySessionWorkbench) {
+          patchState.viewportHydratedSeq = get().viewportHydratedSeq + 1;
+        }
+      }
+      if (applySessionWorkbench) {
+        if (
+          wb.leftRailMode === 'outline' ||
+          wb.leftRailMode === 'unknowns' ||
+          wb.leftRailMode === 'concepts'
+        ) {
+          persistLeftRailMode(wb.leftRailMode);
+          patchState.leftRailMode = wb.leftRailMode;
+        }
+        if (typeof wb.livePptOpen === 'boolean') {
+          persistLivePptOpen(wb.livePptOpen);
+          patchState.livePptOpen = wb.livePptOpen;
+        }
+      }
+    }
     set(patchState);
   };
 
-  const schedulePreferencesSync = (patch: PreferencesPatch) => {
+  const mergeWorkbenchPatch = (
+    prev?: WorkbenchStateSnapshot,
+    next?: WorkbenchStateSnapshot
+  ): WorkbenchStateSnapshot | undefined => {
+    if (!prev && !next) return undefined;
+    const merged: WorkbenchStateSnapshot = {
+      ...(prev ?? {}),
+      ...(next ?? {}),
+    };
+    if (prev?.docViewports || next?.docViewports) {
+      merged.docViewports = {
+        ...(prev?.docViewports ?? {}),
+        ...(next?.docViewports ?? {}),
+      };
+    }
+    return merged;
+  };
+
+  const schedulePreferencesSync = (patch: PreferencesPatch, debounceMs = PREFS_SYNC_DEBOUNCE_MS) => {
+    const mergedWb = mergeWorkbenchPatch(pendingPrefsPatch?.workbench, patch.workbench);
     pendingPrefsPatch = {
       ...(pendingPrefsPatch ?? {}),
       ...patch,
@@ -836,6 +1026,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             },
           }
         : {}),
+      ...(mergedWb ? { workbench: mergedWb } : {}),
     };
 
     if (prefsSyncTimer !== null) {
@@ -849,7 +1040,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       void cloudSync.savePreferences(toSend).catch(() => {
         // Offline graceful degradation: localStorage still holds the preference
       });
-    }, PREFS_SYNC_DEBOUNCE_MS);
+    }, debounceMs);
   };
 
   return {
@@ -865,6 +1056,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     favoriteDocIds: loadPersistedIdList(FAVORITE_DOCS_STORAGE_KEY),
     openTabIds: loadPersistedIdList(OPEN_TABS_STORAGE_KEY),
     pinnedTabIds: loadPersistedIdList(PINNED_TABS_STORAGE_KEY),
+    expandedFolders: loadPersistedExpandedFolders(),
+    leftRailMode: loadPersistedLeftRailMode(),
+    livePptOpen: loadPersistedLivePptOpen(),
+    docViewports: loadPersistedDocViewports(),
+    viewportHydratedSeq: 0,
     navHistory: createEmptyNavHistory(),
     isDirty: false,
     lastSavedAt: null,
@@ -895,6 +1091,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             window.localStorage.removeItem(FAVORITE_DOCS_STORAGE_KEY);
             window.localStorage.removeItem(OPEN_TABS_STORAGE_KEY);
             window.localStorage.removeItem(PINNED_TABS_STORAGE_KEY);
+            window.localStorage.removeItem(EXPANDED_FOLDERS_STORAGE_KEY);
+            window.localStorage.removeItem(LEFT_RAIL_MODE_STORAGE_KEY);
+            window.localStorage.removeItem(LIVE_PPT_OPEN_STORAGE_KEY);
+            window.localStorage.removeItem(CURSOR_POSITIONS_STORAGE_KEY);
+            window.localStorage.removeItem(ACTIVE_DOC_STORAGE_KEY);
             applyThemeToDocument(DEFAULT_EDITOR_SETTINGS.theme);
             applyTypographyToDocument(DEFAULT_EDITOR_SETTINGS);
             set({
@@ -905,6 +1106,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
               favoriteDocIds: [],
               openTabIds: [],
               pinnedTabIds: [],
+              expandedFolders: null,
+              leftRailMode: 'outline',
+              livePptOpen: false,
+              docViewports: {},
               navHistory: createEmptyNavHistory(),
             });
           }
@@ -1014,9 +1219,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
           ]);
 
         if (remotePrefs) {
-          applyRemotePreferences(remotePrefs);
+          applyRemotePreferences(remotePrefs, true);
         } else if (!switchedUser) {
-          // First time this account syncs preferences: upload current local profile to OSS
+          // First time this account syncs preferences: upload current local profile & workbench to OSS
           const currentState = get();
           void cloudSync
             .savePreferences({
@@ -1026,6 +1231,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
               livePptWidth: currentState.livePptWidth,
               pinnedDocIds: currentState.pinnedDocIds,
               favoriteDocIds: currentState.favoriteDocIds,
+              workbench: {
+                activeDocId: currentState.activeDocId,
+                openTabIds: currentState.openTabIds,
+                pinnedTabIds: currentState.pinnedTabIds,
+                ...(currentState.expandedFolders
+                  ? { expandedFolders: currentState.expandedFolders }
+                  : {}),
+                leftRailMode: currentState.leftRailMode,
+                livePptOpen: currentState.livePptOpen,
+                docViewports: currentState.docViewports,
+              },
             })
             .catch(() => {});
         }
@@ -1119,23 +1335,44 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
 
           if (remoteDocs.length > 0) {
             remoteDocs.sort((a, b) => b.updatedAt - a.updatedAt);
+            const remoteWb = remotePrefs?.workbench;
+            const hasRemoteWorkbenchTabs = Boolean(
+              remoteWb &&
+                (remoteWb.activeDocId !== undefined ||
+                  Array.isArray(remoteWb.openTabIds) ||
+                  Array.isArray(remoteWb.pinnedTabIds))
+            );
             const currentActive = get().activeDocId;
-            const stayedHome =
-              currentActive === '' &&
-              loadPersistedActiveDocId() === HOME_ACTIVE_SENTINEL;
+            const stayedHome = hasRemoteWorkbenchTabs
+              ? remoteWb?.activeDocId === ''
+              : currentActive === '' &&
+                loadPersistedActiveDocId() === HOME_ACTIVE_SENTINEL;
+            const preferredActive =
+              hasRemoteWorkbenchTabs && remoteWb?.activeDocId
+                ? remoteWb.activeDocId
+                : currentActive;
             const firstRegularRemote = remoteDocs.find((d) => !isSubpageDocument(d));
             const resolvedActive = stayedHome
               ? ''
-              : (remoteDocs.some((d) => d.id === currentActive) && currentActive) ||
+              : (remoteDocs.some((d) => d.id === preferredActive) && preferredActive) ||
+                (remoteDocs.some((d) => d.id === currentActive) && currentActive) ||
                 (remoteDocs.some((d) => d.id === STARTER_WELCOME_ID)
                   ? STARTER_WELCOME_ID
                   : firstRegularRemote?.id ?? remoteDocs[0].id);
 
             persistActiveDocId(resolvedActive || HOME_ACTIVE_SENTINEL);
             const remoteDocIds = new Set(remoteDocs.map((d) => d.id));
+            const seedOpenTabs =
+              hasRemoteWorkbenchTabs && Array.isArray(remoteWb?.openTabIds)
+                ? remoteWb.openTabIds
+                : get().openTabIds;
+            const seedPinnedTabs =
+              hasRemoteWorkbenchTabs && Array.isArray(remoteWb?.pinnedTabIds)
+                ? remoteWb.pinnedTabIds
+                : get().pinnedTabIds;
             const remoteTabs = reconcileTabsWithDocuments(
-              get().openTabIds,
-              get().pinnedTabIds,
+              seedOpenTabs,
+              seedPinnedTabs,
               remoteDocIds,
               resolvedActive
             );
@@ -1150,6 +1387,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
               docVersions: versions,
               trashedDocs: trashMetas,
               remoteUpdateSeq: s.remoteUpdateSeq + 1,
+              viewportHydratedSeq: s.viewportHydratedSeq + 1,
               syncStatus: {
                 ...s.syncStatus,
                 state: 'synced',
@@ -1157,6 +1395,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
                 storageBackend: health.storage,
               },
             }));
+
+            // If cloud preferences existed from an older version without `workbench`, seed it now
+            if (remotePrefs && !hasRemoteWorkbenchTabs && !switchedUser) {
+              schedulePreferencesSync({
+                workbench: {
+                  activeDocId: resolvedActive,
+                  openTabIds: remoteTabs.openTabIds,
+                  pinnedTabIds: remoteTabs.pinnedTabIds,
+                  ...(get().expandedFolders
+                    ? { expandedFolders: get().expandedFolders! }
+                    : {}),
+                  leftRailMode: get().leftRailMode,
+                  livePptOpen: get().livePptOpen,
+                  docViewports: get().docViewports,
+                },
+              });
+            }
           }
         }
 
@@ -1213,6 +1468,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         navHistory: nextHistory,
         isDirty: false,
       });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: id,
+          openTabIds: nextTabs.openTabIds,
+          pinnedTabIds: nextTabs.pinnedTabIds,
+        },
+      });
     },
 
     goHome: () => {
@@ -1236,6 +1498,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       }
       persistActiveDocId(HOME_ACTIVE_SENTINEL);
       set({ activeDocId: '', isDirty: false });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: '',
+        },
+      });
     },
 
     closeTab: (id: string) => {
@@ -1274,6 +1541,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             : navHistory,
         isDirty: false,
       });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: result.nextActiveDocId,
+          openTabIds: result.openTabIds,
+          pinnedTabIds: result.pinnedTabIds,
+        },
+      });
     },
 
     closeAllTabs: () => {
@@ -1306,6 +1580,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         activeDocId: '',
         isDirty: false,
       });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: '',
+          openTabIds: result.openTabIds,
+          pinnedTabIds: result.pinnedTabIds,
+        },
+      });
     },
 
     closeOtherTabs: (keepId: string) => {
@@ -1323,6 +1604,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             ? pushNavHistory(navHistory, result.nextActiveDocId)
             : navHistory,
         isDirty: false,
+      });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: result.nextActiveDocId,
+          openTabIds: result.openTabIds,
+          pinnedTabIds: result.pinnedTabIds,
+        },
       });
     },
 
@@ -1343,6 +1631,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
             ? pushNavHistory(navHistory, result.nextActiveDocId)
             : navHistory,
       });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: result.nextActiveDocId,
+          openTabIds: result.openTabIds,
+          pinnedTabIds: result.pinnedTabIds,
+        },
+      });
     },
 
     togglePinTab: (id: string) => {
@@ -1353,6 +1648,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       set({
         openTabIds: result.openTabIds,
         pinnedTabIds: result.pinnedTabIds,
+      });
+      schedulePreferencesSync({
+        workbench: {
+          openTabIds: result.openTabIds,
+          pinnedTabIds: result.pinnedTabIds,
+        },
       });
       return result.pinned;
     },
@@ -1365,6 +1666,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       set({
         openTabIds: result.openTabIds,
         pinnedTabIds: result.pinnedTabIds,
+      });
+      schedulePreferencesSync({
+        workbench: {
+          openTabIds: result.openTabIds,
+          pinnedTabIds: result.pinnedTabIds,
+        },
       });
     },
 
@@ -1385,6 +1692,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         navHistory: history,
         isDirty: false,
       });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: targetDocId,
+          openTabIds: nextTabs.openTabIds,
+          pinnedTabIds: nextTabs.pinnedTabIds,
+        },
+      });
       return true;
     },
 
@@ -1404,6 +1718,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         pinnedTabIds: nextTabs.pinnedTabIds,
         navHistory: history,
         isDirty: false,
+      });
+      schedulePreferencesSync({
+        workbench: {
+          activeDocId: targetDocId,
+          openTabIds: nextTabs.openTabIds,
+          pinnedTabIds: nextTabs.pinnedTabIds,
+        },
       });
       return true;
     },
@@ -2221,6 +2542,52 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       persistLivePptWidth(clamped);
       set({ livePptWidth: clamped });
       schedulePreferencesSync({ livePptWidth: clamped });
+    },
+
+    setExpandedFolders: (folders: string[]) => {
+      const clean = Array.from(
+        new Set(folders.filter((f): f is string => typeof f === 'string' && f.trim().length > 0))
+      ).slice(0, 200);
+      persistExpandedFolders(clean);
+      set({ expandedFolders: clean });
+      schedulePreferencesSync({ workbench: { expandedFolders: clean } });
+    },
+
+    setLeftRailMode: (mode: 'outline' | 'unknowns' | 'concepts') => {
+      persistLeftRailMode(mode);
+      set({ leftRailMode: mode });
+      schedulePreferencesSync({ workbench: { leftRailMode: mode } });
+    },
+
+    setLivePptOpen: (open: boolean) => {
+      persistLivePptOpen(open);
+      set({ livePptOpen: open });
+      schedulePreferencesSync({ workbench: { livePptOpen: open } });
+    },
+
+    saveDocViewport: (docId: string, viewport: DocViewportState) => {
+      if (!docId) return;
+      const normalized: DocViewportState = {
+        anchor: Math.max(0, Math.round(viewport.anchor)),
+        head: Math.max(0, Math.round(viewport.head)),
+        scrollTop: Math.max(0, Math.round(viewport.scrollTop)),
+        updatedAt: typeof viewport.updatedAt === 'number' ? viewport.updatedAt : Date.now(),
+      };
+      const prev = get().docViewports[docId];
+      // Skip no-op updates (same cursor and scroll within 4px) to avoid noisy writes
+      if (
+        prev &&
+        prev.anchor === normalized.anchor &&
+        prev.head === normalized.head &&
+        Math.abs(prev.scrollTop - normalized.scrollTop) <= 4
+      ) {
+        return;
+      }
+      const nextMap = { ...get().docViewports, [docId]: normalized };
+      persistDocViewports(nextMap);
+      set({ docViewports: nextMap });
+      // Slightly longer debounce (900ms) for smooth scrolling; flushed immediately on unload/tab-switch
+      schedulePreferencesSync({ workbench: { docViewports: { [docId]: normalized } } }, 900);
     },
 
     toggleSourceMode: () => {

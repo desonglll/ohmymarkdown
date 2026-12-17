@@ -224,6 +224,14 @@ export function App() {
     updateSettings,
     setTheme,
     setLivePptWidth,
+    expandedFolders,
+    setExpandedFolders,
+    leftRailMode,
+    setLeftRailMode,
+    livePptOpen,
+    setLivePptOpen,
+    viewportHydratedSeq,
+    saveDocViewport,
     toggleSourceMode,
     toggleFocusMode,
     toggleTypewriterMode,
@@ -282,7 +290,6 @@ export function App() {
     slideIndex: number;
     splitMode: SlideSplitMode;
   }>({ slideIndex: 0, splitMode: 'auto' });
-  const [livePptOpen, setLivePptOpen] = useState(false);
   const [subpageStack, setSubpageStack] = useState<string[]>([]);
   const [subpageDrawerWidth, setSubpageDrawerWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return 480;
@@ -306,7 +313,6 @@ export function App() {
   const [dailyPushState, setDailyPushState] = useState<DailyConceptPushState>(() =>
     loadDailyPushState()
   );
-  const [leftRailMode, setLeftRailMode] = useState<LeftRailMode>('outline');
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [externalRenameDocId, setExternalRenameDocId] = useState<string | null>(null);
   const [externalRenameFolder, setExternalRenameFolder] = useState<string | null>(null);
@@ -386,9 +392,11 @@ export function App() {
       }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [currentUser, flushBeforeUnload]);
@@ -853,7 +861,7 @@ export function App() {
           return;
         case 'view.toggleLivePptSidebar':
           setPresentationMode(false);
-          setLivePptOpen((v) => !v);
+          setLivePptOpen(!useWorkspaceStore.getState().livePptOpen);
           return;
         case 'view.togglePresentationMode':
           setPresentationLaunch({ slideIndex: 0, splitMode: 'auto' });
@@ -1787,6 +1795,8 @@ export function App() {
           documents={documents}
           folders={allFolders}
           activeDocId={activeDoc?.id ?? ''}
+          expandedFolders={expandedFolders}
+          onExpandedFoldersChange={setExpandedFolders}
           pinnedDocIds={pinnedDocIds}
           favoriteDocIds={favoriteDocIds}
           onTogglePinDoc={(docId) => {
@@ -2030,6 +2040,8 @@ export function App() {
                 }}
                 content={activeDoc.content}
                 remoteUpdateSeq={remoteUpdateSeq}
+                viewportHydratedSeq={viewportHydratedSeq}
+                onViewportChange={saveDocViewport}
                 settings={settings}
                 activeNoteId={activeNoteId}
                 notes={docNotes}
