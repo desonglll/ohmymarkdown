@@ -55,7 +55,6 @@
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.0.0",
-    "shiki": "^4.6.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "unified": "^11.0.0",

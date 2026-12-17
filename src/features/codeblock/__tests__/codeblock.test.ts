@@ -1,34 +1,32 @@
 import { describe, expect, it } from 'bun:test';
 import { resolveCodeLanguage } from '../languages';
+import { CodeCellRegistry } from '../registry';
 import { serializeFencedCodeBlock } from '../VsCodeBlockWidget';
-import { highlightCodeWithVsCode } from '../shikiHighlighter';
+import { estimateCodeCellHeight } from '../monacoAdapter';
+import type { CodeCellContext } from '../types';
 
-describe('VS Code CodeBlock module (languages, serializer, Shiki TextMate)', () => {
-  it('maps common Markdown fence aliases to canonical VS Code Shiki & Monaco IDs', () => {
-    const sh = resolveCodeLanguage('sh');
+describe('VS Code Code Cell architecture (languages, serializer, auto-height, extensible registry)', () => {
+  it('maps Markdown fence aliases to canonical VS Code Monaco language specs & file extensions', () => {
+    const sh = resolveCodeLanguage('bash');
     expect(sh.id).toBe('shell');
-    expect(sh.shikiLang).toBe('shellscript');
     expect(sh.monacoLang).toBe('shell');
-
-    const bash = resolveCodeLanguage('bash');
-    expect(bash.id).toBe('shell');
-    expect(bash.shikiLang).toBe('shellscript');
+    expect(sh.extension).toBe('sh');
 
     const py = resolveCodeLanguage('py');
     expect(py.id).toBe('python');
     expect(py.monacoLang).toBe('python');
+    expect(py.extension).toBe('py');
 
-    const ts = resolveCodeLanguage('ts');
+    const ts = resolveCodeLanguage('tsx');
     expect(ts.id).toBe('typescript');
     expect(ts.monacoLang).toBe('typescript');
 
     const plain = resolveCodeLanguage('');
     expect(plain.id).toBe('plaintext');
-    expect(plain.shikiLang).toBe('text');
     expect(plain.monacoLang).toBe('plaintext');
   });
 
-  it('serializes fenced code blocks safely and widens fence if body contains backticks', () => {
+  it('serializes fenced code blocks safely and widens fences when content includes backticks', () => {
     const basic = serializeFencedCodeBlock(
       { fenceChar: '`', fenceLen: 3, indentSpaces: 0, language: 'shell' },
       'python3 -m venv .venv\nsource .venv/bin/activate'
@@ -50,15 +48,80 @@ describe('VS Code CodeBlock module (languages, serializer, Shiki TextMate)', () 
     expect(indented).toBe('  ```py\n  print("hi")\n  print("ok")\n  ```');
   });
 
-  it('highlights shell & python snippets via VS Code TextMate engine (Shiki)', async () => {
-    const html = await highlightCodeWithVsCode(
-      'python3 -m venv .venv\nsource .venv/bin/activate',
-      'shell',
-      'light'
-    );
-    expect(html).toContain('cm-vs-line');
-    expect(html).toContain('python3');
-    expect(html).toContain('source');
-    expect(html).toContain('color:');
+  it('computes natural full height (zero scroll trap) and honors optional collapse cap', () => {
+    const lines44 = Array.from({ length: 44 }, (_, i) => `line ${i + 1}`).join('\n');
+    const fullHeight = estimateCodeCellHeight(lines44, null);
+    expect(fullHeight).toBe(44 * 22 + 24);
+
+    const collapsedHeight = estimateCodeCellHeight(lines44, 280);
+    expect(collapsedHeight).toBe(280);
+  });
+
+  it('supports pluggable language runner registration, priority resolution & toolbar plugins', () => {
+    const registry = new CodeCellRegistry();
+    let notifications = 0;
+    const unsub = registry.subscribe(() => {
+      notifications += 1;
+    });
+
+    expect(registry.getRunnerForLanguage('python')).toBeNull();
+
+    const removeLow = registry.registerRunner({
+      id: 'py-local',
+      label: 'Pyodide',
+      languages: ['python'],
+      priority: 10,
+      execute: async () => ({ status: 'success', outputs: [], durationMs: 5 }),
+    });
+
+    const removeHigh = registry.registerRunner({
+      id: 'py-remote',
+      label: 'Remote Python Kernel',
+      languages: ['python'],
+      priority: 50,
+      execute: async () => ({ status: 'success', outputs: [], durationMs: 12 }),
+    });
+
+    // Resolves by alias (`py` -> `python`) and chooses highest priority
+    expect(registry.getRunnerForLanguage('py')?.id).toBe('py-remote');
+    expect(notifications).toBe(2);
+
+    removeHigh();
+    expect(registry.getRunnerForLanguage('python')?.id).toBe('py-local');
+
+    removeLow();
+    expect(registry.getRunnerForLanguage('python')).toBeNull();
+
+    // Plugin toolbar actions with language-scoped visibility
+    const removePlugin = registry.registerPlugin({
+      id: 'format-plugin',
+      name: 'Formatter',
+      toolbarActions: [
+        {
+          id: 'fmt-py',
+          label: 'Format',
+          isVisible: (ctx) => ctx.language === 'python',
+          onClick: () => {},
+        },
+      ],
+    });
+
+    const mockCtx: CodeCellContext = {
+      cellId: 'c1',
+      language: 'python',
+      getCode: () => 'x=1',
+      setCode: () => {},
+      setLanguage: () => {},
+      getExecutionStatus: () => 'idle',
+      run: async () => {},
+      cancelRun: () => {},
+      clearOutputs: () => {},
+    };
+
+    expect(registry.getToolbarActions(mockCtx).length).toBe(1);
+    expect(registry.getToolbarActions({ ...mockCtx, language: 'shell' }).length).toBe(0);
+
+    removePlugin();
+    unsub();
   });
 });

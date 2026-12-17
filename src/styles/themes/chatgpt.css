@@ -388,6 +388,6 @@
 }
 
 [data-theme="chatgpt"] .cm-vs-code-body,
-[data-theme="chatgpt"] .cm-vs-code-loading {
+[data-theme="chatgpt"] .cm-vs-code-placeholder {
   background-color: #f9f9f9;
 }

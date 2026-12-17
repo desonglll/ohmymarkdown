@@ -2260,11 +2260,11 @@
   border-color: var(--ui-border-strong, #d5d2c8);
 }
 
-.cm-vs-code-card.is-editing {
+.cm-vs-code-card.is-focused {
   border-color: var(--ui-ink, #111111);
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--ui-ink, #111111) 10%, transparent),
-    0 8px 24px -10px rgba(17, 17, 17, 0.16);
+    0 8px 24px -10px rgba(17, 17, 17, 0.14);
 }
 
 .cm-vs-code-header {
@@ -2391,21 +2391,32 @@
 
 .cm-vs-code-card:hover .cm-vs-code-btn-subtle,
 .cm-vs-code-card:hover .cm-vs-code-btn-icon,
-.cm-vs-code-card.is-editing .cm-vs-code-btn-subtle,
-.cm-vs-code-card.is-editing .cm-vs-code-btn-icon {
+.cm-vs-code-card.is-focused .cm-vs-code-btn-subtle,
+.cm-vs-code-card.is-focused .cm-vs-code-btn-icon {
   opacity: 1;
 }
 
-.cm-vs-code-btn-edit.is-active {
+.cm-vs-code-plugin-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-vs-code-btn-run {
   background-color: var(--ui-cta-bg, #111111);
   color: var(--ui-cta-fg, #ffffff);
   padding: 0 10px;
   border-radius: 999px;
 }
 
-.cm-vs-code-btn-edit.is-active:hover {
+.cm-vs-code-btn-run:hover {
   background-color: var(--ui-cta-bg-hover, #2b2b2b);
   color: var(--ui-cta-fg, #ffffff);
+}
+
+.cm-vs-code-btn-run.is-running {
+  background-color: var(--ui-danger, #dc2626);
+  color: #ffffff;
 }
 
 .cm-vs-code-btn-copy.is-copied {
@@ -2418,11 +2429,12 @@
   background-color: var(--code-bg, #f8f8f6);
 }
 
-.cm-vs-code-preview {
+.cm-vs-code-placeholder {
   margin: 0;
   padding: 12px 16px;
   overflow-x: auto;
   overflow-y: hidden;
+  white-space: pre;
   font-family: var(--font-mono, "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace);
   font-size: 13.5px;
   line-height: 22px;
@@ -2430,84 +2442,107 @@
   color: var(--code-fg, #1f2328);
   background: transparent;
   cursor: text;
-  user-select: text;
-  -webkit-user-select: text;
-  counter-reset: vs-line;
-}
-
-.cm-vs-code-preview.is-wrapped {
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow-x: hidden;
-}
-
-.cm-vs-code-preview:not(.is-wrapped) {
-  white-space: pre;
-}
-
-.cm-vs-code-preview ::selection {
-  background-color: rgba(182, 212, 254, 0.58);
-}
-
-[data-theme="night"] .cm-vs-code-preview ::selection {
-  background-color: rgba(56, 139, 253, 0.34);
-}
-
-.cm-vs-code-code {
-  display: block;
-  font-family: inherit;
-  font-size: inherit;
-  line-height: inherit;
-  background: transparent;
-  padding: 0;
-  border: none;
-}
-
-.cm-vs-line {
-  display: block;
-  min-height: 22px;
-}
-
-.cm-vs-code-preview.has-line-numbers {
-  padding-left: 12px;
-}
-
-.cm-vs-code-preview.has-line-numbers .cm-vs-line {
-  position: relative;
-  padding-left: 38px;
-}
-
-.cm-vs-code-preview.has-line-numbers .cm-vs-line::before {
-  counter-increment: vs-line;
-  content: counter(vs-line);
-  position: absolute;
-  left: 0;
-  width: 26px;
-  text-align: right;
-  font-size: 11.5px;
-  color: var(--ui-ink-muted, #8c959f);
-  opacity: 0.65;
-  user-select: none;
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.cm-vs-code-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 56px;
-  padding: 14px;
-  font-size: 12px;
-  color: var(--ui-ink-muted, #8a877f);
-  background-color: var(--code-bg, #f8f8f6);
 }
 
 .cm-vs-code-monaco-host {
   width: 100%;
-  min-height: 52px;
-  max-height: 560px;
+  min-height: 46px;
   overflow: hidden;
+}
+
+.cm-vs-code-card.is-collapsed .cm-vs-code-monaco-host {
+  position: relative;
+}
+
+.cm-vs-code-expand-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 30px;
+  border: none;
+  border-top: 1px solid var(--ui-border-subtle, rgba(17, 17, 17, 0.08));
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--ui-surface-subtle, #f2f1ed) 78%, transparent),
+    var(--ui-surface-subtle, #f2f1ed)
+  );
+  color: var(--ui-ink-body, #3c3a35);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.cm-vs-code-expand-bar:hover {
+  background-color: var(--ui-surface-hover, rgba(17, 17, 17, 0.06));
+  color: var(--ui-ink, #111111);
+}
+
+/* Structured VS Code Notebook Cell Output Panel (Ready for Language Runners) */
+.cm-vs-output-panel {
+  border-top: 1px solid var(--ui-border-subtle, rgba(17, 17, 17, 0.08));
+  background-color: var(--ui-surface-elevated, #ffffff);
+}
+
+.cm-vs-output-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px 4px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle, rgba(17, 17, 17, 0.06));
+  background-color: var(--ui-surface-subtle, #f6f5f1);
+  user-select: none;
+}
+
+.cm-vs-output-status {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ui-ink-muted, #6f6d66);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-vs-output-status.is-running {
+  color: var(--ui-ink, #111111);
+}
+
+.cm-vs-output-status.is-error {
+  color: var(--ui-danger, #dc2626);
+}
+
+.cm-vs-output-status.is-success {
+  color: var(--ui-success, #059669);
+}
+
+.cm-vs-output-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.cm-vs-output-pre {
+  margin: 0;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ui-ink-body, #24292f);
+}
+
+.cm-vs-output-item.is-stderr .cm-vs-output-pre,
+.cm-vs-output-pre.is-error {
+  color: var(--ui-danger, #dc2626);
+}
+
+.cm-vs-output-img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
 }
 
 /* Night theme VS Code dark surface parity */
@@ -2522,12 +2557,19 @@
 }
 
 [data-theme="night"] .cm-vs-code-body,
-[data-theme="night"] .cm-vs-code-loading {
+[data-theme="night"] .cm-vs-code-placeholder {
   background-color: #1b1d23;
+  color: #e6edf3;
 }
 
-[data-theme="night"] .cm-vs-code-preview {
-  color: #e6edf3;
+[data-theme="night"] .cm-vs-output-panel {
+  background-color: #16181e;
+  border-top-color: #282c36;
+}
+
+[data-theme="night"] .cm-vs-output-bar {
+  background-color: #121419;
+  border-bottom-color: #242832;
 }
 
 .cm-md-html-widget {

@@ -1,16 +1,15 @@
 /**
- * Atomic, IDE-grade VS Code Code Block Widget for CodeMirror 6 Live Preview.
+ * Unified Always-Live VS Code Code Cell Widget for CodeMirror 6 Live Preview.
  *
- * Architecture:
- * - Resting / Reading state: Rendered with Shiki (VS Code's official TextMate
- *   grammar + official GitHub Light / Dark themes) inside an isolated atomic block
- *   widget — 0ms scroll overhead, zero CM6 selection-layer bleed, native code copy/select.
- * - Editing state: Clicking anywhere in the code area (or the "编辑" button) mounts
- *   Microsoft's real open-source VS Code editor (`monaco-editor`) lazily in-place with
- *   auto-height, bracket pair colorization, multi-cursor, Cmd+/, Cmd+F, folding, and
- *   live sync back to the Markdown document.
- * - Uses CM6 `WidgetType.updateDOM` so live typing in Monaco NEVER tears down or
- *   recreates the editor instance.
+ * Design principles (VS Code Notebooks / JupyterLab / Observable / Quarto):
+ * 1. Single unified VS Code Monaco Editor — NO split "read mode" vs "edit mode".
+ * 2. Zero vertical scroll trap — full natural height with `handleMouseWheel: false`
+ *    so vertical mouse-wheel scrolling ALWAYS scrolls the Markdown document smoothly.
+ * 3. Viewport-aware lazy mount via `IntersectionObserver` (`rootMargin: '420px 0px'`)
+ *    so documents with dozens of code cells stay fast with exact reserved height.
+ * 4. Optional clean collapse/expand toggle for very long code blocks (> 28 lines).
+ * 5. Structured extension slots powered by `codeCellRegistry` (pluggable multi-language
+ *    `CodeRunnerAdapter` execution, streaming cell output panel, and toolbar plugins).
  */
 
 import { StateEffect, StateField } from '@codemirror/state';
@@ -18,20 +17,19 @@ import { EditorView, WidgetType } from '@codemirror/view';
 import type { TyporaTheme } from '@/types';
 import type { FencedCodeBlock } from '@/editor/livePreview/documentAnalysis';
 import { CODE_LANGUAGES, resolveCodeLanguage } from './languages';
+import { codeCellRegistry } from './registry';
+import { createCellOutputPanel, type CellOutputPanelController } from './OutputRenderer';
 import {
-  getCachedHighlightedCodeHtml,
-  highlightCodeWithVsCode,
-  renderPlainCodeLinesHtml,
-} from './shikiHighlighter';
-import {
+  estimateCodeCellHeight,
   mountMonacoCodeEditor,
   type MonacoCodeEditorHandle,
 } from './monacoAdapter';
+import type {
+  CodeCellContext,
+  CodeCellOutputItem,
+  CodeExecutionStatus,
+} from './types';
 
-/**
- * StateEffect + StateField to toggle raw Markdown fence editing (` ```lang ... ``` `)
- * for a specific code block when the user explicitly clicks the `源码` button.
- */
 export const editRawCodeBlockLineEffect = StateEffect.define<number | null>();
 
 export interface CodeBlockStructureLookup {
@@ -73,9 +71,8 @@ export function createRawCodeBlockEditLineField(
 }
 
 /**
- * Computes a safe Markdown fenced code block string preserving indentation,
- * fence character, and automatically widening fence length if `code` itself
- * contains a backtick/tilde run.
+ * Serializes a fenced Markdown code block cleanly, preserving leading indentation,
+ * fence char, and automatically widening fence length if `nextCode` contains backticks/tildes.
  */
 export function serializeFencedCodeBlock(
   block: Pick<FencedCodeBlock, 'fenceChar' | 'fenceLen' | 'indentSpaces' | 'language'>,
@@ -86,7 +83,6 @@ export function serializeFencedCodeBlock(
   const ch = block.fenceChar || '`';
   const lang = (overrideLang !== undefined ? overrideLang : block.language).trim();
 
-  // Ensure closing fence is strictly longer than any matching fence run in `nextCode`
   let fenceLen = Math.max(3, block.fenceLen || 3);
   const runRe = ch === '~' ? /~+/g : /`+/g;
   let m: RegExpExecArray | null;
@@ -97,7 +93,6 @@ export function serializeFencedCodeBlock(
   }
   const fence = ch.repeat(fenceLen);
 
-  // Strip a single trailing newline only if empty code, otherwise preserve exact lines
   const normalizedCode = nextCode.replace(/\r\n/g, '\n');
   if (normalizedCode.length === 0) {
     return `${indent}${fence}${lang}\n${indent}${fence}`;
@@ -112,40 +107,53 @@ export function serializeFencedCodeBlock(
   return `${indent}${fence}${lang}\n${indentedBody}\n${indent}${fence}`;
 }
 
-function isDarkTheme(theme: TyporaTheme): boolean {
-  return theme === 'night';
-}
+const COLLAPSIBLE_LINE_THRESHOLD = 28;
+const COLLAPSED_PREVIEW_HEIGHT = 280;
+
+let nextCellUid = 1;
 
 function countCodeLines(code: string): number {
   if (!code) return 1;
   return code.split('\n').length;
 }
 
-interface VsCodeBlockController {
+interface VsCodeCellController {
+  cellId: string;
   view: EditorView;
+  wrap: HTMLElement;
   card: HTMLElement;
+  runBtn: HTMLButtonElement;
   langSelect: HTMLSelectElement;
   langLabelEl: HTMLElement;
   lineCountEl: HTMLElement;
+  leftPluginSlot: HTMLElement;
+  rightPluginSlot: HTMLElement;
+  collapseBtn: HTMLButtonElement;
+  collapseFooterBtn: HTMLButtonElement;
   lineNumBtn: HTMLButtonElement;
   wrapBtn: HTMLButtonElement;
-  editBtn: HTMLButtonElement;
   copyBtn: HTMLButtonElement;
-  previewWrap: HTMLElement;
-  codeEl: HTMLElement;
   monacoHost: HTMLElement;
-  monacoLoadingEl: HTMLElement;
+  placeholderPre: HTMLElement;
+  outputPanel: CellOutputPanelController;
   currentBlock: FencedCodeBlock;
   theme: TyporaTheme;
   showLineNumbers: boolean;
   wordWrap: boolean;
-  editing: boolean;
-  mountingMonaco: boolean;
+  collapsed: boolean;
+  focused: boolean;
   monacoHandle: MonacoCodeEditorHandle | null;
+  mountingMonaco: boolean;
+  disposed: boolean;
   lastEmittedCode: string | null;
   commitTimer: ReturnType<typeof setTimeout> | null;
-  highlightSeq: number;
-  outsidePointerHandler: ((e: PointerEvent) => void) | null;
+  observer: IntersectionObserver | null;
+  execStatus: CodeExecutionStatus;
+  execAbort: AbortController | null;
+  outputs: CodeCellOutputItem[];
+  lastDurationMs: number | null;
+  registryUnsub: (() => void) | null;
+  pluginCleanups: Array<() => void>;
   syncFromMarkdown: (
     nextBlock: FencedCodeBlock,
     nextTheme: TyporaTheme,
@@ -154,10 +162,7 @@ interface VsCodeBlockController {
   destroy: () => void;
 }
 
-const widgetControllers = new WeakMap<HTMLElement, VsCodeBlockController>();
-
-// Keep user-toggled preferences per-session in memory for crisp UX
-const globalWordWrapDefault = false;
+const widgetControllers = new WeakMap<HTMLElement, VsCodeCellController>();
 
 export class VsCodeBlockWidget extends WidgetType {
   constructor(
@@ -191,8 +196,11 @@ export class VsCodeBlockWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
+    const cellId = `vs-cell-${nextCellUid++}`;
     const wrap = document.createElement('div');
     wrap.className = 'cm-vs-code-widget';
+    wrap.contentEditable = 'false';
+    wrap.setAttribute('data-cell-id', cellId);
     wrap.setAttribute('data-code-lang', this.codeBlock.language || 'plaintext');
 
     const card = document.createElement('div');
@@ -203,7 +211,7 @@ export class VsCodeBlockWidget extends WidgetType {
     wrap.appendChild(card);
 
     // -----------------------------------------------------------------------
-    // IDE Header Bar
+    // VS Code Cell Header (Runner Slot + Language Picker + Extensible Plugins + Tools)
     // -----------------------------------------------------------------------
     const header = document.createElement('div');
     header.className = 'cm-vs-code-header';
@@ -211,10 +219,16 @@ export class VsCodeBlockWidget extends WidgetType {
     const leftGroup = document.createElement('div');
     leftGroup.className = 'cm-vs-code-header-left';
 
+    // Extensible Run / Stop button (lights up automatically when a runner is registered)
+    const runBtn = document.createElement('button');
+    runBtn.type = 'button';
+    runBtn.className = 'cm-vs-code-btn cm-vs-code-btn-run';
+    runBtn.style.display = 'none';
+
     // Interactive Language Picker Pill
     const langWrap = document.createElement('label');
     langWrap.className = 'cm-vs-code-lang-wrap';
-    langWrap.title = '切换代码语言（VS Code 语法高亮）';
+    langWrap.title = '切换代码语言';
 
     const langLabelEl = document.createElement('span');
     langLabelEl.className = 'cm-vs-code-lang-label';
@@ -241,12 +255,25 @@ export class VsCodeBlockWidget extends WidgetType {
     const lineCountEl = document.createElement('span');
     lineCountEl.className = 'cm-vs-code-meta';
 
+    const leftPluginSlot = document.createElement('div');
+    leftPluginSlot.className = 'cm-vs-code-plugin-slot';
+
+    leftGroup.appendChild(runBtn);
     leftGroup.appendChild(langWrap);
     leftGroup.appendChild(lineCountEl);
+    leftGroup.appendChild(leftPluginSlot);
 
     // Right Action Cluster
     const rightGroup = document.createElement('div');
     rightGroup.className = 'cm-vs-code-header-right';
+
+    const rightPluginSlot = document.createElement('div');
+    rightPluginSlot.className = 'cm-vs-code-plugin-slot';
+
+    const collapseBtn = document.createElement('button');
+    collapseBtn.type = 'button';
+    collapseBtn.className = 'cm-vs-code-btn cm-vs-code-btn-subtle';
+    collapseBtn.style.display = 'none';
 
     const lineNumBtn = document.createElement('button');
     lineNumBtn.type = 'button';
@@ -270,11 +297,6 @@ export class VsCodeBlockWidget extends WidgetType {
     rawBtn.textContent = '源码';
     rawBtn.title = '编辑原始 Markdown 围栏源码';
 
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.className = 'cm-vs-code-btn cm-vs-code-btn-edit';
-    editBtn.title = '使用 VS Code 编辑器编辑代码（⌘Enter 或 Esc 完成）';
-
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'cm-vs-code-btn cm-vs-code-btn-copy';
@@ -282,10 +304,11 @@ export class VsCodeBlockWidget extends WidgetType {
     copyBtn.innerHTML =
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy</span>';
 
+    rightGroup.appendChild(rightPluginSlot);
+    rightGroup.appendChild(collapseBtn);
     rightGroup.appendChild(lineNumBtn);
     rightGroup.appendChild(wrapBtn);
     rightGroup.appendChild(rawBtn);
-    rightGroup.appendChild(editBtn);
     rightGroup.appendChild(copyBtn);
 
     header.appendChild(leftGroup);
@@ -293,122 +316,92 @@ export class VsCodeBlockWidget extends WidgetType {
     card.appendChild(header);
 
     // -----------------------------------------------------------------------
-    // Body: Shiki VS Code Preview + On-Demand Real Monaco Editor Host
+    // Unified Always-Live VS Code Editor Body + Optional Long-Block Expand Bar
     // -----------------------------------------------------------------------
     const body = document.createElement('div');
     body.className = 'cm-vs-code-body';
 
-    const previewWrap = document.createElement('pre');
-    previewWrap.className = 'cm-vs-code-preview';
-    const codeEl = document.createElement('code');
-    codeEl.className = 'cm-vs-code-code';
-    previewWrap.appendChild(codeEl);
+    const initialHeight = estimateCodeCellHeight(this.codeBlock.code, null);
+    const placeholderPre = document.createElement('pre');
+    placeholderPre.className = 'cm-vs-code-placeholder';
+    placeholderPre.style.minHeight = `${initialHeight}px`;
+    placeholderPre.textContent = this.codeBlock.code || ' ';
 
     const monacoHost = document.createElement('div');
     monacoHost.className = 'cm-vs-code-monaco-host';
     monacoHost.style.display = 'none';
+    monacoHost.style.height = `${initialHeight}px`;
 
-    const monacoLoadingEl = document.createElement('div');
-    monacoLoadingEl.className = 'cm-vs-code-loading';
-    monacoLoadingEl.style.display = 'none';
-    monacoLoadingEl.textContent = '正在加载 VS Code 编辑器…';
+    const collapseFooterBtn = document.createElement('button');
+    collapseFooterBtn.type = 'button';
+    collapseFooterBtn.className = 'cm-vs-code-expand-bar';
+    collapseFooterBtn.style.display = 'none';
 
-    body.appendChild(previewWrap);
-    body.appendChild(monacoLoadingEl);
+    body.appendChild(placeholderPre);
     body.appendChild(monacoHost);
+    body.appendChild(collapseFooterBtn);
     card.appendChild(body);
 
     const getStructureFn = this.getStructure;
 
-    const ctrl: VsCodeBlockController = {
+    const ctrl: VsCodeCellController = {
+      cellId,
       view,
+      wrap,
       card,
+      runBtn,
       langSelect,
       langLabelEl,
       lineCountEl,
+      leftPluginSlot,
+      rightPluginSlot,
+      collapseBtn,
+      collapseFooterBtn,
       lineNumBtn,
       wrapBtn,
-      editBtn,
       copyBtn,
-      previewWrap,
-      codeEl,
       monacoHost,
-      monacoLoadingEl,
+      placeholderPre,
+      outputPanel: null as unknown as CellOutputPanelController,
       currentBlock: this.codeBlock,
       theme: this.theme,
       showLineNumbers: this.showLineNumbers,
-      wordWrap: globalWordWrapDefault,
-      editing: false,
-      mountingMonaco: false,
+      wordWrap: false,
+      collapsed: false,
+      focused: false,
       monacoHandle: null,
+      mountingMonaco: false,
+      disposed: false,
       lastEmittedCode: null,
       commitTimer: null,
-      highlightSeq: 0,
-      outsidePointerHandler: null,
+      observer: null,
+      execStatus: 'idle',
+      execAbort: null,
+      outputs: [],
+      lastDurationMs: null,
+      registryUnsub: null,
+      pluginCleanups: [],
       syncFromMarkdown: () => {},
       destroy: () => {},
     };
 
-    const syncLanguageUi = (rawLang: string) => {
-      const spec = resolveCodeLanguage(rawLang);
-      const normalizedVal = spec.id === 'plaintext' ? '' : spec.id;
-      langLabelEl.textContent = rawLang.trim() ? spec.label : 'plain';
-      wrap.setAttribute('data-code-lang', normalizedVal || 'plaintext');
-
-      // Add custom option dynamically if the user wrote an uncommon fence tag
-      const hasOption = Array.from(langSelect.options).some((o) => o.value === normalizedVal);
-      if (!hasOption && normalizedVal) {
-        const customOpt = document.createElement('option');
-        customOpt.value = normalizedVal;
-        customOpt.textContent = spec.label;
-        langSelect.appendChild(customOpt);
+    const outputPanel = createCellOutputPanel(() => {
+      ctrl.outputs = [];
+      ctrl.lastDurationMs = null;
+      if (ctrl.execStatus !== 'running') {
+        ctrl.execStatus = 'idle';
       }
-      langSelect.value = normalizedVal;
-    };
+      outputPanel.render(ctrl.execStatus, ctrl.outputs, ctrl.lastDurationMs);
+    });
+    ctrl.outputPanel = outputPanel;
+    card.appendChild(outputPanel.root);
 
-    const syncToggleUi = () => {
-      lineNumBtn.classList.toggle('is-active', ctrl.showLineNumbers);
-      wrapBtn.classList.toggle('is-active', ctrl.wordWrap);
-      previewWrap.classList.toggle('has-line-numbers', ctrl.showLineNumbers);
-      previewWrap.classList.toggle('is-wrapped', ctrl.wordWrap);
-      card.classList.toggle('is-editing', ctrl.editing);
-
-      if (ctrl.editing) {
-        editBtn.innerHTML =
-          '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>完成</span>';
-        editBtn.classList.add('is-active');
-      } else {
-        editBtn.innerHTML =
-          '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span>编辑</span>';
-        editBtn.classList.remove('is-active');
-      }
-    };
-
-    const updateLineCount = (code: string) => {
-      const n = countCodeLines(code);
-      lineCountEl.textContent = `${n} 行`;
-    };
-
-    const renderShikiPreview = (code: string, lang: string, theme: TyporaTheme) => {
-      const themeKind = isDarkTheme(theme) ? 'dark' : 'light';
-      const cached = getCachedHighlightedCodeHtml(code, lang, themeKind);
-      if (cached !== null) {
-        codeEl.innerHTML = cached;
-        return;
-      }
-      // Instant zero-flicker plain render while Shiki loads the grammar (~15ms)
-      codeEl.innerHTML = renderPlainCodeLinesHtml(code);
-      const seq = ++ctrl.highlightSeq;
-      void highlightCodeWithVsCode(code, lang, themeKind).then((html) => {
-        if (seq !== ctrl.highlightSeq || !wrap.isConnected) return;
-        codeEl.innerHTML = html;
-      });
-    };
-
+    // -----------------------------------------------------------------------
+    // Helpers
+    // -----------------------------------------------------------------------
     const resolveFreshBlock = (): FencedCodeBlock => {
       const structure = getStructureFn(ctrl.view.state);
       if (structure) {
-        // Match by startLine first, fallback to nearest block at `from`
         const byStart = structure.codeBlocks.find(
           (b) => b.startLine === ctrl.currentBlock.startLine
         );
@@ -458,113 +451,300 @@ export class VsCodeBlockWidget extends WidgetType {
       }
     };
 
-    const exitMonacoEditing = (focusParentAfter = false) => {
-      if (!ctrl.editing && !ctrl.mountingMonaco) return;
-      flushCommitNow();
+    const getCurrentCode = () =>
+      ctrl.monacoHandle ? ctrl.monacoHandle.getValue() : resolveFreshBlock().code;
 
-      const latestCode = ctrl.monacoHandle
-        ? ctrl.monacoHandle.getValue()
-        : ctrl.currentBlock.code;
+    const syncLanguageUi = (rawLang: string) => {
+      const spec = resolveCodeLanguage(rawLang);
+      const normalizedVal = spec.id === 'plaintext' ? '' : spec.id;
+      langLabelEl.textContent = rawLang.trim() ? spec.label : 'Plain Text';
+      wrap.setAttribute('data-code-lang', normalizedVal || 'plaintext');
 
-      if (ctrl.outsidePointerHandler) {
-        document.removeEventListener('pointerdown', ctrl.outsidePointerHandler, true);
-        ctrl.outsidePointerHandler = null;
+      const hasOption = Array.from(langSelect.options).some((o) => o.value === normalizedVal);
+      if (!hasOption && normalizedVal) {
+        const customOpt = document.createElement('option');
+        customOpt.value = normalizedVal;
+        customOpt.textContent = spec.label;
+        langSelect.appendChild(customOpt);
+      }
+      langSelect.value = normalizedVal;
+    };
+
+    const syncCollapseUi = (code: string) => {
+      const lineCount = countCodeLines(code);
+      lineCountEl.textContent = `${lineCount} 行`;
+      const isLong = lineCount > COLLAPSIBLE_LINE_THRESHOLD;
+
+      if (!isLong && ctrl.collapsed) {
+        ctrl.collapsed = false;
+        ctrl.monacoHandle?.setCollapsedMaxHeight(null);
       }
 
-      ctrl.editing = false;
-      ctrl.mountingMonaco = false;
-      if (ctrl.monacoHandle) {
-        ctrl.monacoHandle.dispose();
-        ctrl.monacoHandle = null;
-      }
-      ctrl.lastEmittedCode = null;
-      monacoHost.style.display = 'none';
-      monacoLoadingEl.style.display = 'none';
-      monacoHost.innerHTML = '';
-      previewWrap.style.display = 'block';
-      renderShikiPreview(latestCode, ctrl.currentBlock.language, ctrl.theme);
-      updateLineCount(latestCode);
-      syncToggleUi();
+      collapseBtn.style.display = isLong ? 'inline-flex' : 'none';
+      collapseBtn.textContent = ctrl.collapsed ? `展开 (${lineCount} 行)` : '收起';
+      card.classList.toggle('is-collapsed', ctrl.collapsed);
 
-      if (focusParentAfter) {
-        const fresh = resolveFreshBlock();
-        const afterPos = Math.min(fresh.to + 1, ctrl.view.state.doc.length);
-        ctrl.view.dispatch({ selection: { anchor: afterPos } });
-        ctrl.view.focus();
+      collapseFooterBtn.style.display = isLong && ctrl.collapsed ? 'flex' : 'none';
+      collapseFooterBtn.textContent = `展开全部 ${lineCount} 行`;
+    };
+
+    const syncToggleUi = () => {
+      lineNumBtn.classList.toggle('is-active', ctrl.showLineNumbers);
+      wrapBtn.classList.toggle('is-active', ctrl.wordWrap);
+      card.classList.toggle('is-focused', ctrl.focused);
+    };
+
+    const cancelRun = () => {
+      if (ctrl.execAbort) {
+        ctrl.execAbort.abort();
+        ctrl.execAbort = null;
       }
     };
 
-    const enterMonacoEditing = (initialLineNumber?: number) => {
-      if (ctrl.editing || ctrl.mountingMonaco) {
-        ctrl.monacoHandle?.focus();
+    const executeCell = async () => {
+      const runner = codeCellRegistry.getRunnerForLanguage(ctrl.currentBlock.language);
+      if (!runner) return;
+
+      if (ctrl.execStatus === 'running') {
+        cancelRun();
         return;
       }
+
+      flushCommitNow();
+      const abort = new AbortController();
+      ctrl.execAbort = abort;
+      ctrl.execStatus = 'running';
+      ctrl.outputs = [];
+      ctrl.lastDurationMs = null;
+      syncRunnerAndPlugins();
+      outputPanel.render('running', [], null);
+
+      const startedAt = performance.now();
+      try {
+        const result = await runner.execute({
+          cellId: ctrl.cellId,
+          language: resolveCodeLanguage(ctrl.currentBlock.language).id,
+          code: getCurrentCode(),
+          signal: abort.signal,
+          onOutput: (item) => {
+            if (ctrl.disposed) return;
+            ctrl.outputs = [...ctrl.outputs, item];
+            outputPanel.render('running', ctrl.outputs, performance.now() - startedAt);
+          },
+        });
+        if (ctrl.disposed) return;
+        ctrl.execAbort = null;
+        ctrl.execStatus = result.status;
+        ctrl.outputs = result.outputs.length > 0 ? result.outputs : ctrl.outputs;
+        ctrl.lastDurationMs = result.durationMs ?? performance.now() - startedAt;
+      } catch (err) {
+        if (ctrl.disposed) return;
+        ctrl.execAbort = null;
+        const aborted = abort.signal.aborted;
+        ctrl.execStatus = aborted ? 'cancelled' : 'error';
+        if (!aborted) {
+          ctrl.outputs = [
+            ...ctrl.outputs,
+            {
+              id: `err-${Date.now()}`,
+              kind: 'error',
+              errorName: err instanceof Error ? err.name : 'ExecutionError',
+              text: err instanceof Error ? err.message : String(err),
+              stack: err instanceof Error ? err.stack : undefined,
+              timestamp: Date.now(),
+            },
+          ];
+        }
+        ctrl.lastDurationMs = performance.now() - startedAt;
+      }
+      syncRunnerAndPlugins();
+      outputPanel.render(ctrl.execStatus, ctrl.outputs, ctrl.lastDurationMs);
+    };
+
+    const cellContext: CodeCellContext = {
+      cellId,
+      get language() {
+        return resolveCodeLanguage(ctrl.currentBlock.language).id;
+      },
+      getCode: getCurrentCode,
+      setCode: (nextCode) => {
+        if (ctrl.monacoHandle) {
+          ctrl.monacoHandle.setValue(nextCode);
+        } else {
+          placeholderPre.textContent = nextCode || ' ';
+        }
+        commitToMarkdown(nextCode);
+        syncCollapseUi(nextCode);
+      },
+      setLanguage: (nextLang) => {
+        syncLanguageUi(nextLang);
+        ctrl.monacoHandle?.setLanguage(nextLang);
+        commitToMarkdown(getCurrentCode(), nextLang);
+        syncRunnerAndPlugins();
+      },
+      getExecutionStatus: () => ctrl.execStatus,
+      run: executeCell,
+      cancelRun,
+      clearOutputs: () => {
+        ctrl.outputs = [];
+        ctrl.lastDurationMs = null;
+        if (ctrl.execStatus !== 'running') ctrl.execStatus = 'idle';
+        outputPanel.render(ctrl.execStatus, ctrl.outputs, ctrl.lastDurationMs);
+      },
+    };
+
+    const syncRunnerAndPlugins = () => {
+      const runner = codeCellRegistry.getRunnerForLanguage(ctrl.currentBlock.language);
+      if (runner) {
+        runBtn.style.display = 'inline-flex';
+        const isRunning = ctrl.execStatus === 'running';
+        runBtn.classList.toggle('is-running', isRunning);
+        runBtn.title = isRunning
+          ? `停止运行 (${runner.label})`
+          : `运行代码 (${runner.label} · ⇧Enter)`;
+        runBtn.innerHTML = isRunning
+          ? '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg><span>停止</span>'
+          : '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.75a.75.75 0 0 1 1.14-.64l8.5 5.25a.75.75 0 0 1 0 1.28l-8.5 5.25A.75.75 0 0 1 4 13.25V2.75Z"/></svg><span>运行</span>';
+      } else {
+        runBtn.style.display = 'none';
+      }
+
+      // Render registered plugin toolbar actions
+      leftPluginSlot.innerHTML = '';
+      rightPluginSlot.innerHTML = '';
+      const actions = codeCellRegistry.getToolbarActions(cellContext);
+      for (const action of actions) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cm-vs-code-btn cm-vs-code-btn-subtle';
+        if (action.isActive?.(cellContext)) {
+          btn.classList.add('is-active');
+        }
+        btn.title = action.title || action.label;
+        if (action.iconSvg) {
+          btn.innerHTML = `${action.iconSvg}<span>${action.label}</span>`;
+        } else {
+          btn.textContent = action.label;
+        }
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          void action.onClick(cellContext);
+        });
+        if (action.placement === 'left') {
+          leftPluginSlot.appendChild(btn);
+        } else {
+          rightPluginSlot.appendChild(btn);
+        }
+      }
+    };
+
+    // -----------------------------------------------------------------------
+    // Always-Live Monaco Mount (Triggered automatically when near/in viewport)
+    // -----------------------------------------------------------------------
+    const ensureMonacoMounted = (focusOnReady = false) => {
+      if (ctrl.disposed) return;
+      if (ctrl.monacoHandle) {
+        if (focusOnReady) ctrl.monacoHandle.focus();
+        return;
+      }
+      if (ctrl.mountingMonaco) return;
       ctrl.mountingMonaco = true;
-      ctrl.editing = true;
-      syncToggleUi();
 
       const fresh = resolveFreshBlock();
-      const previewHeight = Math.max(64, Math.min(560, previewWrap.getBoundingClientRect().height));
-      previewWrap.style.display = 'none';
-      monacoLoadingEl.style.display = 'flex';
-      monacoHost.style.display = 'block';
-      monacoHost.style.height = `${previewHeight}px`;
-
-      const onOutsidePointerDown = (ev: PointerEvent) => {
-        const target = ev.target as HTMLElement | null;
-        if (!target) return;
-        if (card.contains(target)) return;
-        // Never close Monaco when interacting with Monaco's own fixed overflow popups
-        if (target.closest('.monaco-editor, .context-view, .monaco-menu-container')) {
-          return;
-        }
-        exitMonacoEditing(false);
-      };
-      ctrl.outsidePointerHandler = onOutsidePointerDown;
-      document.addEventListener('pointerdown', onOutsidePointerDown, true);
+      const cap = ctrl.collapsed ? COLLAPSED_PREVIEW_HEIGHT : null;
+      monacoHost.style.height = `${estimateCodeCellHeight(fresh.code, cap)}px`;
 
       void mountMonacoCodeEditor(monacoHost, {
         value: fresh.code,
         language: fresh.language,
-        isDark: isDarkTheme(ctrl.theme),
+        theme: ctrl.theme,
         showLineNumbers: ctrl.showLineNumbers,
         wordWrap: ctrl.wordWrap,
-        initialLineNumber,
+        collapsedMaxHeight: cap,
         onChange: (nextVal) => {
-          updateLineCount(nextVal);
+          syncCollapseUi(nextVal);
           if (ctrl.commitTimer !== null) {
             clearTimeout(ctrl.commitTimer);
           }
           ctrl.commitTimer = setTimeout(() => {
             ctrl.commitTimer = null;
             commitToMarkdown(nextVal);
-          }, 140);
+          }, 120);
         },
-        onExit: () => {
-          exitMonacoEditing(true);
+        onFocusChange: (isFocused) => {
+          ctrl.focused = isFocused;
+          syncToggleUi();
+          if (!isFocused) {
+            flushCommitNow();
+          }
+        },
+        onRunRequested: () => {
+          void executeCell();
+        },
+        onEscapeBlur: () => {
+          flushCommitNow();
+          ctrl.monacoHandle?.blur();
+          const cur = resolveFreshBlock();
+          const afterPos = Math.min(cur.to + 1, ctrl.view.state.doc.length);
+          ctrl.view.dispatch({ selection: { anchor: afterPos } });
+          ctrl.view.focus();
         },
       })
         .then((handle) => {
-          if (!ctrl.editing || !wrap.isConnected) {
+          if (ctrl.disposed || !wrap.isConnected) {
             handle.dispose();
             return;
           }
           ctrl.mountingMonaco = false;
           ctrl.monacoHandle = handle;
-          monacoLoadingEl.style.display = 'none';
+          placeholderPre.style.display = 'none';
+          monacoHost.style.display = 'block';
+          handle.layout();
+          if (focusOnReady) {
+            handle.focus();
+          }
         })
         .catch(() => {
-          exitMonacoEditing(false);
+          ctrl.mountingMonaco = false;
         });
     };
 
-    // -----------------------------------------------------------------------
-    // Event Wiring
-    // -----------------------------------------------------------------------
+    // Mount immediately if visible/near viewport; pre-warm 420px ahead of scroll
+    if (typeof IntersectionObserver !== 'undefined') {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            obs.disconnect();
+            ctrl.observer = null;
+            ensureMonacoMounted(false);
+          }
+        },
+        { rootMargin: '420px 0px' }
+      );
+      obs.observe(wrap);
+      ctrl.observer = obs;
+    } else {
+      ensureMonacoMounted(false);
+    }
 
-    // Isolate mousedown on header buttons from CM6 cursor placement
-    header.addEventListener('mousedown', (e) => {
+    // Clicking the pre-mount placeholder mounts & focuses Monaco immediately
+    placeholderPre.addEventListener('mousedown', (e) => {
       e.stopPropagation();
+      ensureMonacoMounted(true);
+    });
+
+    // -----------------------------------------------------------------------
+    // Header Control Wiring
+    // -----------------------------------------------------------------------
+    wrap.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+
+    runBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void executeCell();
     });
 
     langSelect.addEventListener('change', () => {
@@ -575,9 +755,32 @@ export class VsCodeBlockWidget extends WidgetType {
       syncLanguageUi(nextLang);
       ctrl.monacoHandle?.setLanguage(nextLang);
       commitToMarkdown(codeNow, nextLang);
-      if (!ctrl.editing) {
-        renderShikiPreview(codeNow, nextLang, ctrl.theme);
+      syncRunnerAndPlugins();
+    });
+
+    const toggleCollapsed = () => {
+      ctrl.collapsed = !ctrl.collapsed;
+      const cap = ctrl.collapsed ? COLLAPSED_PREVIEW_HEIGHT : null;
+      if (ctrl.monacoHandle) {
+        ctrl.monacoHandle.setCollapsedMaxHeight(cap);
+      } else {
+        const h = estimateCodeCellHeight(ctrl.currentBlock.code, cap);
+        placeholderPre.style.minHeight = `${h}px`;
+        monacoHost.style.height = `${h}px`;
       }
+      syncCollapseUi(getCurrentCode());
+    };
+
+    collapseBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleCollapsed();
+    });
+
+    collapseFooterBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (ctrl.collapsed) toggleCollapsed();
     });
 
     lineNumBtn.addEventListener('click', (e) => {
@@ -599,7 +802,7 @@ export class VsCodeBlockWidget extends WidgetType {
     rawBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      exitMonacoEditing(false);
+      flushCommitNow();
       const fresh = resolveFreshBlock();
       ctrl.view.dispatch({
         effects: editRawCodeBlockLineEffect.of(fresh.startLine),
@@ -609,22 +812,10 @@ export class VsCodeBlockWidget extends WidgetType {
       ctrl.view.focus();
     });
 
-    editBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (ctrl.editing) {
-        exitMonacoEditing(true);
-      } else {
-        enterMonacoEditing(1);
-      }
-    });
-
     copyBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const text = ctrl.monacoHandle
-        ? ctrl.monacoHandle.getValue()
-        : resolveFreshBlock().code;
+      const text = getCurrentCode();
       void navigator.clipboard?.writeText(text).then(() => {
         copyBtn.classList.add('is-copied');
         copyBtn.innerHTML =
@@ -637,37 +828,20 @@ export class VsCodeBlockWidget extends WidgetType {
       });
     });
 
-    // Preview click vs drag-select:
-    // - Dragging selects code cleanly inside the block (Cmd+C ready, zero CM6 bleed!)
-    // - Clicking without dragging immediately mounts real VS Code Monaco at that line!
-    let pointerDownPos: { x: number; y: number } | null = null;
-    previewWrap.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      if (e.button === 0) {
-        pointerDownPos = { x: e.clientX, y: e.clientY };
-      }
+    // Subscribe to dynamic runner/plugin registrations
+    ctrl.registryUnsub = codeCellRegistry.subscribe(() => {
+      if (!ctrl.disposed) syncRunnerAndPlugins();
     });
 
-    previewWrap.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if (pointerDownPos) {
-        const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-        pointerDownPos = null;
-        if (dist > 4) return;
+    for (const plugin of codeCellRegistry.listPlugins()) {
+      const cleanup = plugin.onCellMount?.(cellContext);
+      if (typeof cleanup === 'function') {
+        ctrl.pluginCleanups.push(cleanup);
       }
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed && previewWrap.contains(sel.anchorNode)) {
-        return;
-      }
-      const rect = previewWrap.getBoundingClientRect();
-      const relY = Math.max(0, e.clientY - rect.top - 12);
-      const clickedLine = Math.max(1, Math.floor(relY / 22) + 1);
-      enterMonacoEditing(clickedLine);
-    });
+    }
 
     // -----------------------------------------------------------------------
-    // Live Sync from Markdown Updates (`updateDOM`)
+    // Live Markdown Sync (`updateDOM`) — Zero Monaco Teardown While Typing!
     // -----------------------------------------------------------------------
     ctrl.syncFromMarkdown = (nextBlock, nextTheme, defaultLineNumbers) => {
       const prevTheme = ctrl.theme;
@@ -679,60 +853,73 @@ export class VsCodeBlockWidget extends WidgetType {
       if (nextBlock.language !== prevLang) {
         syncLanguageUi(nextBlock.language);
         ctrl.monacoHandle?.setLanguage(nextBlock.language);
+        syncRunnerAndPlugins();
       }
 
-      if (isDarkTheme(nextTheme) !== isDarkTheme(prevTheme)) {
-        ctrl.monacoHandle?.setTheme(isDarkTheme(nextTheme));
+      if (nextTheme !== prevTheme) {
+        ctrl.monacoHandle?.setTheme(nextTheme);
       }
 
-      if (!ctrl.editing) {
-        // Keep default line number setting synced when not overridden mid-edit
-        if (ctrl.showLineNumbers !== defaultLineNumbers) {
-          ctrl.showLineNumbers = defaultLineNumbers;
-          syncToggleUi();
-        }
-        if (
-          nextBlock.code !== prevCode ||
-          nextBlock.language !== prevLang ||
-          isDarkTheme(nextTheme) !== isDarkTheme(prevTheme)
-        ) {
-          renderShikiPreview(nextBlock.code, nextBlock.language, nextTheme);
-          updateLineCount(nextBlock.code);
-        }
-      } else if (ctrl.monacoHandle) {
-        // Only push external updates (undo / remote sync) into Monaco — never fight active typing
+      if (!ctrl.focused && ctrl.showLineNumbers !== defaultLineNumbers) {
+        ctrl.showLineNumbers = defaultLineNumbers;
+        ctrl.monacoHandle?.setLineNumbers(defaultLineNumbers);
+        syncToggleUi();
+      }
+
+      if (ctrl.monacoHandle) {
         if (
           nextBlock.code !== ctrl.lastEmittedCode &&
           nextBlock.code !== ctrl.monacoHandle.getValue()
         ) {
           ctrl.monacoHandle.setValue(nextBlock.code);
-          updateLineCount(nextBlock.code);
+          syncCollapseUi(nextBlock.code);
         }
+      } else if (nextBlock.code !== prevCode) {
+        placeholderPre.textContent = nextBlock.code || ' ';
+        const h = estimateCodeCellHeight(
+          nextBlock.code,
+          ctrl.collapsed ? COLLAPSED_PREVIEW_HEIGHT : null
+        );
+        placeholderPre.style.minHeight = `${h}px`;
+        monacoHost.style.height = `${h}px`;
+        syncCollapseUi(nextBlock.code);
       }
     };
 
     ctrl.destroy = () => {
+      ctrl.disposed = true;
+      cancelRun();
       if (ctrl.commitTimer !== null) {
         clearTimeout(ctrl.commitTimer);
         ctrl.commitTimer = null;
       }
-      if (ctrl.outsidePointerHandler) {
-        document.removeEventListener('pointerdown', ctrl.outsidePointerHandler, true);
-        ctrl.outsidePointerHandler = null;
+      if (ctrl.observer) {
+        ctrl.observer.disconnect();
+        ctrl.observer = null;
       }
+      if (ctrl.registryUnsub) {
+        ctrl.registryUnsub();
+        ctrl.registryUnsub = null;
+      }
+      for (const cleanup of ctrl.pluginCleanups) {
+        try {
+          cleanup();
+        } catch {
+          // Ignore plugin cleanup errors
+        }
+      }
+      ctrl.pluginCleanups = [];
       if (ctrl.monacoHandle) {
         ctrl.monacoHandle.dispose();
         ctrl.monacoHandle = null;
       }
-      ctrl.editing = false;
-      ctrl.mountingMonaco = false;
     };
 
-    // Initial render
+    // Initial UI sync
     syncLanguageUi(this.codeBlock.language);
-    updateLineCount(this.codeBlock.code);
+    syncCollapseUi(this.codeBlock.code);
     syncToggleUi();
-    renderShikiPreview(this.codeBlock.code, this.codeBlock.language, this.theme);
+    syncRunnerAndPlugins();
 
     widgetControllers.set(wrap, ctrl);
     return wrap;

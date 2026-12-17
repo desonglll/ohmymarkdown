@@ -1,17 +1,18 @@
 /**
- * Canonical language registry bridging Markdown fence tags, VS Code Shiki
- * TextMate grammars, and VS Code Monaco Editor language IDs.
+ * Canonical language registry for OhMyMarkdown's VS Code Code Cell.
+ * Bridges Markdown fence identifiers, VS Code Monaco language IDs,
+ * and future language runner capabilities.
  */
 
 export interface CodeLanguageSpec {
-  /** Preferred Markdown fence identifier (e.g. `typescript`, `shell`, `python`) */
+  /** Preferred Markdown fence identifier (e.g. `python`, `shell`, `typescript`) */
   id: string;
-  /** Human-readable display name shown in the code block header */
+  /** Human-readable display name shown in the cell header */
   label: string;
-  /** Exact Shiki TextMate grammar ID */
-  shikiLang: string;
   /** Exact Monaco Editor language ID */
   monacoLang: string;
+  /** Standard file extension (used by future runners & download/export extensions) */
+  extension: string;
   /** Common fence aliases mapped to this language */
   aliases: readonly string[];
 }
@@ -20,240 +21,205 @@ export const CODE_LANGUAGES: readonly CodeLanguageSpec[] = [
   {
     id: 'plaintext',
     label: 'Plain Text',
-    shikiLang: 'text',
     monacoLang: 'plaintext',
+    extension: 'txt',
     aliases: ['text', 'txt', 'plain', ''],
   },
   {
     id: 'shell',
     label: 'Shell',
-    shikiLang: 'shellscript',
     monacoLang: 'shell',
+    extension: 'sh',
     aliases: ['sh', 'bash', 'zsh', 'shellscript', 'console', 'terminal'],
   },
   {
     id: 'python',
     label: 'Python',
-    shikiLang: 'python',
     monacoLang: 'python',
+    extension: 'py',
     aliases: ['py', 'python3', 'py3'],
   },
   {
     id: 'typescript',
     label: 'TypeScript',
-    shikiLang: 'typescript',
     monacoLang: 'typescript',
-    aliases: ['ts', 'mts', 'cts'],
-  },
-  {
-    id: 'tsx',
-    label: 'TSX',
-    shikiLang: 'tsx',
-    monacoLang: 'typescript',
-    aliases: ['typescriptreact'],
+    extension: 'ts',
+    aliases: ['ts', 'mts', 'cts', 'tsx', 'typescriptreact'],
   },
   {
     id: 'javascript',
     label: 'JavaScript',
-    shikiLang: 'javascript',
     monacoLang: 'javascript',
-    aliases: ['js', 'mjs', 'cjs'],
-  },
-  {
-    id: 'jsx',
-    label: 'JSX',
-    shikiLang: 'jsx',
-    monacoLang: 'javascript',
-    aliases: ['javascriptreact'],
+    extension: 'js',
+    aliases: ['js', 'mjs', 'cjs', 'jsx', 'javascriptreact'],
   },
   {
     id: 'json',
     label: 'JSON',
-    shikiLang: 'json',
     monacoLang: 'json',
+    extension: 'json',
     aliases: ['jsonc', 'json5'],
   },
   {
     id: 'yaml',
     label: 'YAML',
-    shikiLang: 'yaml',
     monacoLang: 'yaml',
+    extension: 'yaml',
     aliases: ['yml'],
   },
   {
     id: 'toml',
-    label: 'TOML',
-    shikiLang: 'toml',
+    label: 'TOML / INI',
     monacoLang: 'ini',
+    extension: 'toml',
     aliases: ['ini', 'conf', 'cfg', 'env'],
   },
   {
     id: 'sql',
     label: 'SQL',
-    shikiLang: 'sql',
     monacoLang: 'sql',
+    extension: 'sql',
     aliases: ['mysql', 'postgres', 'postgresql', 'sqlite', 'plsql'],
   },
   {
     id: 'html',
     label: 'HTML',
-    shikiLang: 'html',
     monacoLang: 'html',
+    extension: 'html',
     aliases: ['htm', 'svg'],
   },
   {
     id: 'xml',
     label: 'XML',
-    shikiLang: 'xml',
     monacoLang: 'xml',
+    extension: 'xml',
     aliases: [],
   },
   {
     id: 'css',
     label: 'CSS',
-    shikiLang: 'css',
     monacoLang: 'css',
+    extension: 'css',
     aliases: [],
   },
   {
     id: 'scss',
     label: 'SCSS',
-    shikiLang: 'scss',
     monacoLang: 'scss',
+    extension: 'scss',
     aliases: ['sass', 'less'],
   },
   {
     id: 'go',
     label: 'Go',
-    shikiLang: 'go',
     monacoLang: 'go',
+    extension: 'go',
     aliases: ['golang'],
   },
   {
     id: 'rust',
     label: 'Rust',
-    shikiLang: 'rust',
     monacoLang: 'rust',
+    extension: 'rs',
     aliases: ['rs'],
   },
   {
     id: 'c',
     label: 'C',
-    shikiLang: 'c',
     monacoLang: 'c',
+    extension: 'c',
     aliases: ['h'],
   },
   {
     id: 'cpp',
     label: 'C++',
-    shikiLang: 'cpp',
     monacoLang: 'cpp',
+    extension: 'cpp',
     aliases: ['c++', 'cc', 'cxx', 'hpp', 'cuda', 'cu'],
   },
   {
     id: 'java',
     label: 'Java',
-    shikiLang: 'java',
     monacoLang: 'java',
+    extension: 'java',
     aliases: [],
   },
   {
     id: 'kotlin',
     label: 'Kotlin',
-    shikiLang: 'kotlin',
     monacoLang: 'kotlin',
+    extension: 'kt',
     aliases: ['kt', 'kts'],
   },
   {
     id: 'swift',
     label: 'Swift',
-    shikiLang: 'swift',
     monacoLang: 'swift',
+    extension: 'swift',
     aliases: [],
   },
   {
     id: 'csharp',
     label: 'C#',
-    shikiLang: 'csharp',
     monacoLang: 'csharp',
+    extension: 'cs',
     aliases: ['cs', 'c#', 'dotnet'],
   },
   {
     id: 'php',
     label: 'PHP',
-    shikiLang: 'php',
     monacoLang: 'php',
+    extension: 'php',
     aliases: [],
   },
   {
     id: 'ruby',
     label: 'Ruby',
-    shikiLang: 'ruby',
     monacoLang: 'ruby',
+    extension: 'rb',
     aliases: ['rb'],
   },
   {
     id: 'lua',
     label: 'Lua',
-    shikiLang: 'lua',
     monacoLang: 'lua',
+    extension: 'lua',
     aliases: [],
   },
   {
     id: 'dockerfile',
     label: 'Dockerfile',
-    shikiLang: 'dockerfile',
     monacoLang: 'dockerfile',
+    extension: 'Dockerfile',
     aliases: ['docker'],
-  },
-  {
-    id: 'nginx',
-    label: 'Nginx',
-    shikiLang: 'nginx',
-    monacoLang: 'plaintext',
-    aliases: [],
   },
   {
     id: 'markdown',
     label: 'Markdown',
-    shikiLang: 'markdown',
     monacoLang: 'markdown',
+    extension: 'md',
     aliases: ['md', 'mdx'],
-  },
-  {
-    id: 'diff',
-    label: 'Diff',
-    shikiLang: 'diff',
-    monacoLang: 'plaintext',
-    aliases: ['patch'],
   },
   {
     id: 'graphql',
     label: 'GraphQL',
-    shikiLang: 'graphql',
     monacoLang: 'graphql',
+    extension: 'graphql',
     aliases: ['gql'],
   },
   {
     id: 'powershell',
     label: 'PowerShell',
-    shikiLang: 'powershell',
     monacoLang: 'powershell',
+    extension: 'ps1',
     aliases: ['ps1', 'pwsh'],
-  },
-  {
-    id: 'latex',
-    label: 'LaTeX',
-    shikiLang: 'latex',
-    monacoLang: 'plaintext',
-    aliases: ['tex'],
   },
 ];
 
 const ALIAS_INDEX = new Map<string, CodeLanguageSpec>();
 for (const spec of CODE_LANGUAGES) {
   ALIAS_INDEX.set(spec.id.toLowerCase(), spec);
-  ALIAS_INDEX.set(spec.shikiLang.toLowerCase(), spec);
+  ALIAS_INDEX.set(spec.monacoLang.toLowerCase(), spec);
   for (const alias of spec.aliases) {
     if (alias) {
       ALIAS_INDEX.set(alias.toLowerCase(), spec);
@@ -271,8 +237,8 @@ export function resolveCodeLanguage(rawLang: string | undefined | null): CodeLan
   return {
     id: cleaned,
     label: cleaned,
-    shikiLang: 'text',
     monacoLang: 'plaintext',
+    extension: cleaned,
     aliases: [],
   };
 }

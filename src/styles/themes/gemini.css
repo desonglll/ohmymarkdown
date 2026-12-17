@@ -372,7 +372,7 @@
 }
 
 [data-theme="gemini"] .cm-vs-code-body,
-[data-theme="gemini"] .cm-vs-code-loading {
+[data-theme="gemini"] .cm-vs-code-placeholder {
   background-color: #f8fafd;
 }
 
