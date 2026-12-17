@@ -372,3 +372,22 @@
   border-bottom: 1px solid rgba(13, 13, 13, 0.06);
   padding: 9px 16px;
 }
+
+/* ChatGPT VS Code Block Card Alignment */
+[data-theme="chatgpt"] .cm-vs-code-card {
+  border-radius: 12px;
+  border: 1px solid rgba(13, 13, 13, 0.09);
+  background-color: #f9f9f9;
+  box-shadow: none;
+}
+
+[data-theme="chatgpt"] .cm-vs-code-header {
+  background-color: #f3f3f3;
+  border-bottom: 1px solid rgba(13, 13, 13, 0.06);
+  padding: 6px 12px 6px 14px;
+}
+
+[data-theme="chatgpt"] .cm-vs-code-body,
+[data-theme="chatgpt"] .cm-vs-code-loading {
+  background-color: #f9f9f9;
+}

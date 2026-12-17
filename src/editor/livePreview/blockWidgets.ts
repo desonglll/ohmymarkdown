@@ -44,6 +44,11 @@ import {
   type ParsedTable,
   type TableAlignment,
 } from './tableParser';
+import {
+  createRawCodeBlockEditLineField,
+  editRawCodeBlockLineEffect,
+  VsCodeBlockWidget,
+} from '@/features/codeblock/VsCodeBlockWidget';
 
 // ---------------------------------------------------------------------------
 // Cached Document Structure & Editable Body Bounds (Metadata Protection)
@@ -302,6 +307,11 @@ export const rawTableEditLineField = StateField.define<number | null>({
     return value;
   },
 });
+
+export const rawCodeBlockEditLineField = createRawCodeBlockEditLineField(
+  (state) => state.field(documentStructureField, false)?.structure ?? null,
+  selectionIntersectsLines
+);
 
 function placeCursorAndFocus(view: EditorView, pos: number): void {
   const safePos = Math.max(0, Math.min(pos, view.state.doc.length));
@@ -1613,35 +1623,63 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     }
   }
 
-  // 4. Mermaid Diagrams (```mermaid ... ```)
+  // 4. Mermaid Diagrams (```mermaid ... ```) & VS Code IDE Fenced Code Blocks
+  const rawCodeLine = state.field(rawCodeBlockEditLineField, false) ?? null;
+  const lookupStructure = (st: EditorState) =>
+    st.field(documentStructureField, false)?.structure ?? null;
+
   for (const codeBlock of structure.codeBlocks) {
-    if (codeBlock.language !== 'mermaid') continue;
-    const active = caretOrInnerSelectionIntersectsBlock(
-      state,
-      codeBlock.startLine,
-      codeBlock.endLine,
-      codeBlock.from,
-      codeBlock.to
-    );
-    if (!active && codeBlock.closed) {
+    if (codeBlock.language === 'mermaid') {
+      const active = caretOrInnerSelectionIntersectsBlock(
+        state,
+        codeBlock.startLine,
+        codeBlock.endLine,
+        codeBlock.from,
+        codeBlock.to
+      );
+      if (!active && codeBlock.closed) {
+        pushReplace(
+          codeBlock.from,
+          codeBlock.to,
+          new MermaidDiagramWidget(codeBlock.code, codeBlock.from, options.theme, false)
+        );
+      } else {
+        const safeTo = Math.max(0, Math.min(codeBlock.to, docLen));
+        decos.push(
+          Decoration.widget({
+            widget: new MermaidDiagramWidget(
+              codeBlock.code,
+              codeBlock.from,
+              options.theme,
+              true
+            ),
+            block: true,
+            side: 1,
+          }).range(safeTo)
+        );
+      }
+      continue;
+    }
+
+    // Closed non-mermaid fenced code blocks render as atomic VS Code IDE cards
+    // (Shiki VS Code TextMate preview + click-to-edit real Monaco VS Code Editor)
+    if (!codeBlock.closed) continue;
+    const editingRawCode =
+      rawCodeLine !== null &&
+      rawCodeLine >= codeBlock.startLine &&
+      rawCodeLine <= codeBlock.endLine &&
+      selectionIntersectsLines(state, codeBlock.startLine, codeBlock.endLine);
+
+    if (!editingRawCode) {
       pushReplace(
         codeBlock.from,
         codeBlock.to,
-        new MermaidDiagramWidget(codeBlock.code, codeBlock.from, options.theme, false)
-      );
-    } else {
-      const safeTo = Math.max(0, Math.min(codeBlock.to, docLen));
-      decos.push(
-        Decoration.widget({
-          widget: new MermaidDiagramWidget(
-            codeBlock.code,
-            codeBlock.from,
-            options.theme,
-            true
-          ),
-          block: true,
-          side: 1,
-        }).range(safeTo)
+        new VsCodeBlockWidget(
+          codeBlock,
+          options.theme,
+          options.showLineNumbersInCode,
+          lookupStructure
+        )
       );
     }
   }
@@ -1715,7 +1753,9 @@ export const blockWidgetsField = StateField.define<DecorationSet>({
       tr.docChanged ||
       tr.selection ||
       tr.reconfigured ||
-      tr.effects.some((e) => e.is(editRawTableLineEffect))
+      tr.effects.some(
+        (e) => e.is(editRawTableLineEffect) || e.is(editRawCodeBlockLineEffect)
+      )
     ) {
       return buildBlockDecorations(tr.state);
     }

@@ -5,6 +5,7 @@ import {
   documentStructureField,
   frontmatterAtomicRanges,
   livePreviewMetadataGuard,
+  rawCodeBlockEditLineField,
   rawTableEditLineField,
 } from './blockWidgets';
 import {
@@ -150,6 +151,7 @@ export function createLivePreviewExtension(
     livePreviewMetadataGuard,
     frontmatterAtomicRanges,
     rawTableEditLineField,
+    rawCodeBlockEditLineField,
     blockWidgetsField,
     createListFoldingExtension(),
     livePreviewLinePrefixGuard,
@@ -168,6 +170,7 @@ export {
   getEditableBodyBounds,
   livePreviewMetadataGuard,
   preprocessDetailsHtml,
+  rawCodeBlockEditLineField,
   rawTableEditLineField,
   type CachedDocumentStructure,
 } from './blockWidgets';

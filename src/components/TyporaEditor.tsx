@@ -1126,6 +1126,15 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         setSelectionBubble(null);
         return;
       }
+      // Never pop up Markdown Bold/Italic/Highlight bubble inside a fenced code block
+      const cachedStruct = view.state.field(documentStructureField, false)?.structure;
+      if (
+        cachedStruct &&
+        cachedStruct.codeBlocks.some((cb) => sel.from >= cb.from && sel.to <= cb.to)
+      ) {
+        setSelectionBubble(null);
+        return;
+      }
 
       let rect: SelectionRectBox | null = null;
       const domSel = typeof window !== 'undefined' ? window.getSelection() : null;
@@ -1636,7 +1645,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             if (
               target &&
               target.closest(
-                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-doc-title, button, input, a'
+                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-doc-title, button, input, a'
               )
             ) {
               return false;

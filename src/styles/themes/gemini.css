@@ -357,6 +357,25 @@
   background-color: #f8f9fa;
 }
 
+/* Gemini VS Code Block Card Alignment */
+[data-theme="gemini"] .cm-vs-code-card {
+  border-radius: 16px;
+  border: 1px solid #dde3ea;
+  background-color: #f8fafd;
+  box-shadow: none;
+}
+
+[data-theme="gemini"] .cm-vs-code-header {
+  background-color: #f0f4f9;
+  border-bottom: 1px solid #e3e8ef;
+  padding: 6px 12px 6px 14px;
+}
+
+[data-theme="gemini"] .cm-vs-code-body,
+[data-theme="gemini"] .cm-vs-code-loading {
+  background-color: #f8fafd;
+}
+
 [data-theme="gemini"] .typomark-share-prose .share-code-header {
   background-color: #f0f4f9;
   border-bottom: 1px solid #e3e7ee;

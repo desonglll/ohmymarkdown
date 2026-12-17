@@ -113,6 +113,16 @@ export default defineConfig({
               test: /node_modules\/(@excalidraw|roughjs|perfect-freehand|points-on-curve|jotai|jotai-scope|pica|pako|open-color|png-chunk|fractional-indexing|fuzzy|browser-fs-access|tunnel-rat)\//,
             },
             {
+              name: 'monaco-vendor',
+              priority: 24.5,
+              test: /node_modules\/monaco-editor\//,
+            },
+            {
+              name: 'shiki-vendor',
+              priority: 24.2,
+              test: /node_modules\/(shiki|@shikijs\/core|@shikijs\/engine-javascript|@shikijs\/vscode-textmate|@shikijs\/types|@shikijs\/primitive|oniguruma-to-es|regex)\//,
+            },
+            {
               name: 'mermaid-vendor',
               priority: 24,
               test: /node_modules\/(mermaid|cytoscape|d3|dagre|elkjs|khroma|stylis|dayjs|chevrotain|langium|lodash-es)/,
