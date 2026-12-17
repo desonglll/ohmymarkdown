@@ -115,3 +115,56 @@ export function rewriteMarkdownImageWidth(
 
   return `![${nextAlt}](${leadWs}${openAngle}${nextSrc}${closeAngle}${titlePart}${trailWs})`;
 }
+
+export interface ImageMetaUpdate {
+  alt: string;
+  title: string;
+}
+
+/**
+ * Sanitizes alt text so it never breaks CommonMark `![alt](...)` bracket matching
+ * or introduces raw newlines.
+ */
+function sanitizeMarkdownImageAlt(raw: string): string {
+  return raw
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\[/g, '［')
+    .replace(/\]/g, '］')
+    .trim();
+}
+
+/**
+ * Sanitizes caption/title text for Markdown `"title"` attribute so double quotes
+ * or newlines never break `![alt](url "title")` parsing.
+ */
+function sanitizeMarkdownImageTitle(raw: string): string {
+  return raw
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/"/g, '”')
+    .trim();
+}
+
+/**
+ * Rewrites the `alt` (图片标题) and optional `"title"` (图注 / caption) of a
+ * Markdown image token while preserving its URL, `#w=...` width hash, and brackets.
+ */
+export function rewriteMarkdownImageMeta(
+  markdownToken: string,
+  update: ImageMetaUpdate
+): string | null {
+  const match = /^!\[([^\]]*)\]\((\s*)(<?)([^>\s)]+)(>?)(\s+(?:"[^"]*"|'[^']*'))?(\s*)\)$/.exec(
+    markdownToken
+  );
+  if (!match) return null;
+
+  const [, rawAlt, leadWs, openAngle, rawSrc, closeAngle, , trailWs] = match;
+  const parsed = parseImageSpec(rawAlt, rawSrc);
+
+  // Preserve width cleanly in `#w=...` hash even if it originally came from Obsidian `alt|480`
+  const nextSrc = `${parsed.cleanSrc}${formatImageWidthHash(parsed.width)}`;
+  const nextAlt = sanitizeMarkdownImageAlt(update.alt);
+  const nextTitle = sanitizeMarkdownImageTitle(update.title);
+  const titleSegment = nextTitle ? ` "${nextTitle}"` : '';
+
+  return `![${nextAlt}](${leadWs}${openAngle}${nextSrc}${closeAngle}${titleSegment}${trailWs})`;
+}

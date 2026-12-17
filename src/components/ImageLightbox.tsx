@@ -182,12 +182,19 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           />
         </div>
 
-        {caption ? (
+        {image.alt || image.title ? (
           <div
-            className="mt-3 px-3 py-1 rounded-full text-xs text-white/90 max-w-[80vw] truncate"
-            style={{ backgroundColor: 'rgba(15, 23, 42, 0.72)' }}
+            className="mt-3 px-3.5 py-1.5 rounded-2xl text-xs text-white/90 max-w-[80vw] text-center"
+            style={{ backgroundColor: 'rgba(15, 23, 42, 0.78)', backdropFilter: 'blur(10px)' }}
           >
-            {caption}
+            {image.alt && image.title && image.alt.trim() !== image.title.trim() ? (
+              <div className="flex flex-col gap-0.5">
+                <span className="font-medium text-white truncate">{image.alt}</span>
+                <span className="text-[11px] text-white/75 truncate">{image.title}</span>
+              </div>
+            ) : (
+              <span className="truncate block">{caption}</span>
+            )}
           </div>
         ) : null}
       </DialogContent>

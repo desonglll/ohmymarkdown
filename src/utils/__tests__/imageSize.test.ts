@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   formatImageWidthCss,
   parseImageSpec,
+  rewriteMarkdownImageMeta,
   rewriteMarkdownImageWidth,
   stripImageWidthHash,
 } from '../imageSize';
@@ -51,11 +52,39 @@ describe('Inline image resizing helpers & export fidelity', () => {
     expect(reset).toBe(base);
   });
 
-  test('renderMarkdownToHtml applies width style and strips #w= hash from img src', async () => {
-    const md = `![架构图](https://example.com/pic.png#w=420)\n\n![半宽图](https://example.com/half.png#w=50%)`;
+  test('rewrites image title (alt) and caption ("title") cleanly while preserving #w= size', () => {
+    const sized = `![image](${ossUrl}#w=480)`;
+    const withBoth = rewriteMarkdownImageMeta(sized, {
+      alt: 'DFA-SAGE 架构',
+      title: '图 1：单层双步聚合流程',
+    });
+    expect(withBoth).toBe(`![DFA-SAGE 架构](${ossUrl}#w=480 "图 1：单层双步聚合流程")`);
+
+    // Sanitizes quotes and brackets so CommonMark syntax never breaks
+    const sanitized = rewriteMarkdownImageMeta(withBoth!, {
+      alt: '模型[v2]',
+      title: '包含"双引号"的说明',
+    });
+    expect(sanitized).toBe(`![模型［v2］](${ossUrl}#w=480 "包含”双引号”的说明")`);
+
+    // Clearing both removes title & caption cleanly while keeping width
+    const cleared = rewriteMarkdownImageMeta(withBoth!, { alt: '', title: '' });
+    expect(cleared).toBe(`![](${ossUrl}#w=480)`);
+  });
+
+  test('renderMarkdownToHtml applies width style, strips #w= hash, and renders semantic <figure>/<figcaption>', async () => {
+    const md = [
+      `![架构图](https://example.com/pic.png#w=420 "图 1：系统总览")`,
+      '',
+      `![半宽图](https://example.com/half.png#w=50%)`,
+    ].join('\n');
     const html = await renderMarkdownToHtml(md);
     expect(html).toContain('src="https://example.com/pic.png"');
     expect(html).toContain('width:420px;max-width:100%;height:auto;');
+    expect(html).toContain('<figure class="md-figure"');
+    expect(html).toContain('<figcaption');
+    expect(html).toContain('架构图');
+    expect(html).toContain('图 1：系统总览');
     expect(html).toContain('src="https://example.com/half.png"');
     expect(html).toContain('width:50%;max-width:100%;height:auto;');
     expect(html.includes('#w=420')).toBe(false);

@@ -35,6 +35,7 @@ import {
   formatImageWidthCss,
   MIN_IMAGE_WIDTH_PX,
   parseImageSpec,
+  rewriteMarkdownImageMeta,
   rewriteMarkdownImageWidth,
   type ImageWidthSpec,
 } from '../../utils/imageSize';
@@ -478,6 +479,21 @@ class InlineImageWidget extends WidgetType {
     });
   }
 
+  private commitMeta(view: EditorView, nextAlt: string, nextTitle: string): void {
+    const docLen = view.state.doc.length;
+    if (this.from < 0 || this.to > docLen || this.from >= this.to) return;
+    const currentToken = view.state.sliceDoc(this.from, this.to);
+    const rewritten = rewriteMarkdownImageMeta(currentToken, {
+      alt: nextAlt,
+      title: nextTitle,
+    });
+    if (!rewritten || rewritten === currentToken) return;
+    view.dispatch({
+      changes: { from: this.from, to: this.to, insert: rewritten },
+      userEvent: 'input.image.meta',
+    });
+  }
+
   toDOM(view: EditorView): HTMLElement {
     const parsed = parseImageSpec(this.alt, this.src);
     const displayAlt = parsed.displayAlt;
@@ -758,6 +774,18 @@ class InlineImageWidget extends WidgetType {
       sep.className = 'cm-md-image-tb-sep';
       toolbar.appendChild(sep);
 
+      const captionBtn = document.createElement('button');
+      captionBtn.type = 'button';
+      captionBtn.className = 'cm-md-image-tb-btn';
+      captionBtn.textContent = '图注';
+      captionBtn.title = '编辑图片标题与说明 (Caption)';
+      captionBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openMetaEditor('title');
+      });
+      toolbar.appendChild(captionBtn);
+
       const zoomBtn = document.createElement('button');
       zoomBtn.type = 'button';
       zoomBtn.className = 'cm-md-image-tb-btn';
@@ -801,11 +829,227 @@ class InlineImageWidget extends WidgetType {
 
     wrap.appendChild(frame);
 
-    if (this.isStandalone && (this.title || displayAlt)) {
-      const caption = document.createElement('span');
-      caption.className = 'cm-md-image-caption';
-      caption.textContent = this.title || displayAlt;
-      wrap.appendChild(caption);
+    // Notion / Feishu-grade interactive figure title + caption block below standalone images
+    const metaHost = document.createElement('div');
+    metaHost.className = 'cm-md-image-meta-host';
+
+    const trimmedAlt = displayAlt.trim();
+    const trimmedTitle = (this.title ?? '').trim();
+    const hasDistinctBoth =
+      Boolean(trimmedAlt) && Boolean(trimmedTitle) && trimmedAlt !== trimmedTitle;
+    const hasAnyMeta = Boolean(trimmedAlt || trimmedTitle);
+
+    const renderMetaDisplay = () => {
+      metaHost.innerHTML = '';
+      if (!this.isStandalone) return;
+
+      const trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = hasAnyMeta
+        ? 'cm-md-image-meta'
+        : 'cm-md-image-meta cm-md-image-meta-empty';
+      trigger.title = '点击编辑图片标题与说明 (Caption)';
+
+      if (hasDistinctBoth) {
+        const titleEl = document.createElement('span');
+        titleEl.className = 'cm-md-image-title-line';
+        titleEl.textContent = trimmedAlt;
+        const captionEl = document.createElement('span');
+        captionEl.className = 'cm-md-image-caption-line';
+        captionEl.textContent = trimmedTitle;
+        trigger.appendChild(titleEl);
+        trigger.appendChild(captionEl);
+      } else if (hasAnyMeta) {
+        const singleEl = document.createElement('span');
+        singleEl.className = 'cm-md-image-caption-line';
+        singleEl.textContent = trimmedTitle || trimmedAlt;
+        trigger.appendChild(singleEl);
+      } else {
+        const ghostEl = document.createElement('span');
+        ghostEl.className = 'cm-md-image-meta-ghost';
+        ghostEl.textContent = '+ 添加图片标题 / 说明';
+        trigger.appendChild(ghostEl);
+      }
+
+      trigger.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      trigger.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openMetaEditor(hasDistinctBoth ? 'title' : trimmedTitle && !trimmedAlt ? 'caption' : 'title');
+      });
+
+      metaHost.appendChild(trigger);
+    };
+
+    const openMetaEditor = (focusField: 'title' | 'caption') => {
+      if (!this.isStandalone) return;
+      metaHost.innerHTML = '';
+
+      const editor = document.createElement('div');
+      editor.className = 'cm-md-image-meta-editor';
+
+      let settled = false;
+
+      const stopBubble = (e: Event) => {
+        e.stopPropagation();
+      };
+      for (const evtName of ['mousedown', 'click', 'keydown', 'keyup', 'keypress', 'input']) {
+        editor.addEventListener(evtName, stopBubble);
+      }
+
+      const makeRow = (
+        labelText: string,
+        initialValue: string,
+        placeholder: string
+      ): HTMLInputElement => {
+        const row = document.createElement('label');
+        row.className = 'cm-md-image-meta-row';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'cm-md-image-meta-label';
+        lbl.textContent = labelText;
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'cm-md-image-meta-input';
+        input.value = initialValue;
+        input.placeholder = placeholder;
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+
+        row.appendChild(lbl);
+        row.appendChild(input);
+        editor.appendChild(row);
+        return input;
+      };
+
+      const titleInput = makeRow(
+        '标题',
+        trimmedAlt,
+        '输入图片标题（如 图 1：系统架构）…'
+      );
+      const captionInput = makeRow(
+        '图注',
+        trimmedTitle,
+        '添加图片说明 / Caption（可选）…'
+      );
+
+      const saveAndClose = () => {
+        if (settled) return;
+        settled = true;
+        const nextAlt = titleInput.value.trim();
+        const nextTitle = captionInput.value.trim();
+        if (nextAlt !== trimmedAlt || nextTitle !== trimmedTitle) {
+          this.commitMeta(view, nextAlt, nextTitle);
+        } else {
+          renderMetaDisplay();
+          view.requestMeasure();
+        }
+      };
+
+      const cancelAndClose = () => {
+        if (settled) return;
+        settled = true;
+        renderMetaDisplay();
+        view.requestMeasure();
+        view.focus();
+      };
+
+      const clearAndClose = () => {
+        if (settled) return;
+        settled = true;
+        if (trimmedAlt || trimmedTitle) {
+          this.commitMeta(view, '', '');
+        } else {
+          renderMetaDisplay();
+          view.requestMeasure();
+        }
+      };
+
+      const onInputKeyDown = (e: KeyboardEvent) => {
+        e.stopPropagation();
+        // Never interrupt Chinese/Japanese/Korean IME composition
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveAndClose();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelAndClose();
+        }
+      };
+
+      titleInput.addEventListener('keydown', onInputKeyDown);
+      captionInput.addEventListener('keydown', onInputKeyDown);
+
+      editor.addEventListener('focusout', (e) => {
+        const nextFocus = (e as FocusEvent).relatedTarget as Node | null;
+        if (nextFocus && editor.contains(nextFocus)) return;
+        window.setTimeout(() => {
+          if (!settled && !editor.contains(document.activeElement)) {
+            saveAndClose();
+          }
+        }, 0);
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'cm-md-image-meta-actions';
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'cm-md-image-meta-btn is-subtle';
+      clearBtn.textContent = '清空';
+      clearBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearAndClose();
+      });
+
+      const rightGroup = document.createElement('div');
+      rightGroup.className = 'cm-md-image-meta-actions-right';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'cm-md-image-meta-btn';
+      cancelBtn.textContent = '取消';
+      cancelBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelAndClose();
+      });
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'cm-md-image-meta-btn is-primary';
+      saveBtn.textContent = '保存';
+      saveBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        saveAndClose();
+      });
+
+      rightGroup.appendChild(cancelBtn);
+      rightGroup.appendChild(saveBtn);
+      actions.appendChild(clearBtn);
+      actions.appendChild(rightGroup);
+      editor.appendChild(actions);
+
+      metaHost.appendChild(editor);
+      view.requestMeasure();
+
+      const targetInput = focusField === 'caption' ? captionInput : titleInput;
+      requestAnimationFrame(() => {
+        targetInput.focus();
+        targetInput.select();
+      });
+    };
+
+    if (this.isStandalone) {
+      renderMetaDisplay();
+      wrap.appendChild(metaHost);
     }
 
     img.style.cursor = 'zoom-in';
@@ -830,7 +1074,12 @@ class InlineImageWidget extends WidgetType {
 
     wrap.addEventListener('mousedown', (e) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest('.cm-md-image-handle, .cm-md-image-toolbar')) {
+      if (target?.closest('.cm-md-image-meta-editor')) {
+        // Allow native text input focus, cursor placement, and drag-selection inside caption editor
+        e.stopPropagation();
+        return;
+      }
+      if (target?.closest('.cm-md-image-handle, .cm-md-image-toolbar, .cm-md-image-meta')) {
         e.preventDefault();
         e.stopPropagation();
         return;

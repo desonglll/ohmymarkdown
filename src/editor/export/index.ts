@@ -449,6 +449,90 @@ function rehypeTyporaEnhancements() {
           }
         }
 
+        // 5. Promote standalone `<p><img alt="..." title="..."></p>` with title/caption into semantic `<figure><figcaption>`
+        if (
+          child.type === 'element' &&
+          child.tagName === 'p' &&
+          child.children &&
+          child.children.length === 1 &&
+          child.children[0].type === 'element' &&
+          child.children[0].tagName === 'img' &&
+          typeof child.children[0].properties?.src === 'string' &&
+          !parseWhiteboardUri(child.children[0].properties.src)
+        ) {
+          const imgNode = child.children[0];
+          const rawAlt = typeof imgNode.properties?.alt === 'string' ? imgNode.properties.alt : '';
+          const rawTitle =
+            typeof imgNode.properties?.title === 'string' ? imgNode.properties.title.trim() : '';
+          const parsedImg = parseImageSpec(rawAlt, imgNode.properties!.src as string);
+          const displayAlt = parsedImg.displayAlt.trim();
+          const hasCustomCaption = Boolean(rawTitle) || (Boolean(displayAlt) && displayAlt !== 'image');
+
+          if (hasCustomCaption) {
+            // Ensure image width style & clean src are applied before wrapping
+            const widthCss = formatImageWidthCss(parsedImg.width);
+            if (widthCss) {
+              const existingStyle =
+                typeof imgNode.properties?.style === 'string' ? imgNode.properties.style.trim() : '';
+              const nextStyle = existingStyle.includes('width:')
+                ? existingStyle
+                : `${existingStyle ? `${existingStyle};` : ''}width:${widthCss};max-width:100%;height:auto;`;
+              imgNode.properties = {
+                ...imgNode.properties,
+                src: parsedImg.cleanSrc,
+                alt: displayAlt,
+                style: nextStyle,
+              };
+            }
+
+            const captionChildren: HastNode[] = [];
+            if (displayAlt && rawTitle && displayAlt !== rawTitle) {
+              captionChildren.push(
+                {
+                  type: 'element',
+                  tagName: 'span',
+                  properties: {
+                    style: 'display:block;font-weight:560;color:inherit;margin-bottom:2px;',
+                  },
+                  children: [{ type: 'text', value: displayAlt }],
+                },
+                {
+                  type: 'element',
+                  tagName: 'span',
+                  properties: { style: 'display:block;opacity:0.78;' },
+                  children: [{ type: 'text', value: rawTitle }],
+                }
+              );
+            } else {
+              captionChildren.push({
+                type: 'text',
+                value: rawTitle || displayAlt,
+              });
+            }
+
+            node.children[i] = {
+              type: 'element',
+              tagName: 'figure',
+              properties: {
+                className: ['md-figure'],
+                style: 'margin:16px 0;text-align:center;',
+              },
+              children: [
+                imgNode,
+                {
+                  type: 'element',
+                  tagName: 'figcaption',
+                  properties: {
+                    style: 'margin-top:6px;font-size:0.86em;opacity:0.78;line-height:1.45;',
+                  },
+                  children: captionChildren,
+                },
+              ],
+            };
+            continue;
+          }
+        }
+
         visit(child);
       }
     };
