@@ -443,7 +443,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                 }
                 aria-label={labels.toggleOutline}
                 aria-pressed={outlineOpen}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium transition-all duration-150 cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] shrink-0"
+                className="om-secondary-pill h-[26px] px-2.5 text-[12px] shrink-0"
                 style={{
                   backgroundColor: outlineOpen ? 'var(--ui-surface-active)' : 'var(--ui-pill-bg)',
                   color: outlineOpen ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
@@ -491,7 +491,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                       : 'To Learn'
                 }
                 aria-pressed={unknownsOpen}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium transition-all duration-150 cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] shrink-0"
+                className="om-secondary-pill h-[26px] px-2.5 text-[12px] shrink-0"
                 style={{
                   backgroundColor: unknownsOpen
                     ? 'var(--ui-violet-soft)'
@@ -558,7 +558,7 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
                       : 'Concepts'
                 }
                 aria-pressed={conceptsOpen}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-medium transition-all duration-150 cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] shrink-0"
+                className="om-secondary-pill h-[26px] px-2.5 text-[12px] shrink-0"
                 style={{
                   backgroundColor: conceptsOpen
                     ? 'var(--ui-surface-active)'
@@ -712,15 +712,11 @@ export const FrontmatterPanel: React.FC<FrontmatterPanelProps> = ({
               aria-hidden="true"
             />
 
-            {/* Calm Warm-Stone Tag Chips */}
+            {/* Calm Warm-Stone Tag Chips with Tactile Hover */}
             {frontmatter.tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 rounded-full text-[11.5px] font-medium transition-colors"
-                style={{
-                  backgroundColor: 'var(--ui-chip-bg)',
-                  color: 'var(--ui-chip-fg)',
-                }}
+                className="om-chip-pill pl-2.5 pr-1.5 py-0.5 text-[11.5px] font-medium"
               >
                 <Tag size={10.5} weight="regular" className="opacity-65 shrink-0" />
                 <span>{tag}</span>

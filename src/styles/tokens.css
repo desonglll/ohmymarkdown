@@ -124,10 +124,11 @@
   --dur-slow: 240ms;
 
   /* Elevation / Shadow Scale (Warm Monochrome Light) */
-  --elev-xs: 0 1px 2px rgba(17, 17, 15, 0.05), 0 0 0 1px rgba(17, 17, 15, 0.04);
-  --elev-sm: 0 2px 6px rgba(17, 17, 15, 0.06), 0 1px 2px rgba(17, 17, 15, 0.04);
-  --elev-md: 0 8px 24px -4px rgba(17, 17, 15, 0.09), 0 2px 6px rgba(17, 17, 15, 0.04);
-  --elev-lg: 0 20px 48px -12px rgba(17, 17, 15, 0.16), 0 4px 12px rgba(17, 17, 15, 0.06);
+  --elev-xs: 0 1px 2px rgba(17, 17, 15, 0.05), 0 0 0 1px rgba(17, 17, 15, 0.045);
+  --elev-sm: 0 2px 8px -1px rgba(17, 17, 15, 0.07), 0 1px 2px rgba(17, 17, 15, 0.04);
+  --elev-md: 0 10px 26px -6px rgba(17, 17, 15, 0.1), 0 2px 8px -2px rgba(17, 17, 15, 0.05);
+  --elev-lg: 0 22px 52px -12px rgba(17, 17, 15, 0.18), 0 4px 14px rgba(17, 17, 15, 0.06);
+  --elev-cta-hover: 0 6px 16px -4px rgba(17, 17, 15, 0.28), 0 2px 4px rgba(17, 17, 15, 0.12);
 
   /* Chrome Layout Metrics */
   --chrome-header-h: 44px;
@@ -293,10 +294,12 @@
   --elev-sm: 0 2px 8px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.22);
   --elev-md: 0 10px 28px -4px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.26);
   --elev-lg: 0 24px 56px -12px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.34);
+  --elev-cta-hover: 0 6px 18px -4px rgba(244, 243, 239, 0.22), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 /* --------------------------------------------------------------------------
-   Shared Editorial Chrome Utility Classes (Reusable across the platform)
+   Shared Editorial Chrome & Micro-Interaction Utility Classes
+   (Single reusable grammar for hover lift, tactile press, focus ring & cards)
    -------------------------------------------------------------------------- */
 .om-brand-mark {
   display: inline-flex;
@@ -310,12 +313,15 @@
   letter-spacing: -0.04em;
   user-select: none;
   flex-shrink: 0;
-  transition: transform var(--dur-fast) var(--ease-out-expo),
+  box-shadow: 0 1px 2px rgba(17, 17, 15, 0.12);
+  transition: transform var(--dur-base) var(--ease-out-expo),
+    box-shadow var(--dur-base) var(--ease-out-expo),
     opacity var(--dur-fast) ease;
 }
 
 .om-brand-mark:hover {
-  transform: scale(1.03);
+  transform: translateY(-0.5px) scale(1.045);
+  box-shadow: var(--elev-cta-hover);
 }
 
 .om-cta-pill {
@@ -331,16 +337,24 @@
   cursor: pointer;
   user-select: none;
   transition: background-color var(--dur-fast) ease,
-    transform var(--dur-fast) var(--ease-out-expo),
-    box-shadow var(--dur-fast) ease;
+    transform var(--dur-base) var(--ease-out-expo),
+    box-shadow var(--dur-base) var(--ease-out-expo);
 }
 
 .om-cta-pill:hover:not(:disabled) {
   background-color: var(--ui-cta-bg-hover);
+  transform: translateY(-0.5px);
+  box-shadow: var(--elev-cta-hover);
 }
 
 .om-cta-pill:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: translateY(0.5px) scale(0.97);
+  box-shadow: none;
+}
+
+.om-cta-pill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ui-ring);
 }
 
 .om-cta-pill:disabled {
@@ -361,15 +375,101 @@
   cursor: pointer;
   user-select: none;
   transition: background-color var(--dur-fast) ease,
-    transform var(--dur-fast) var(--ease-out-expo);
+    color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    transform var(--dur-base) var(--ease-out-expo),
+    box-shadow var(--dur-base) var(--ease-out-expo);
 }
 
 .om-secondary-pill:hover:not(:disabled) {
   background-color: var(--ui-pill-bg-hover);
+  color: var(--ui-ink);
+  border-color: var(--ui-border);
+  transform: translateY(-0.5px);
+  box-shadow: var(--elev-xs);
 }
 
 .om-secondary-pill:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: translateY(0.5px) scale(0.975);
+  box-shadow: none;
+}
+
+.om-secondary-pill:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ui-ring);
+}
+
+.om-secondary-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.om-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--ui-ink-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) ease;
+}
+
+.om-icon-btn:hover:not(:disabled) {
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
+}
+
+.om-icon-btn:active:not(:disabled) {
+  transform: scale(0.93);
+  background-color: var(--ui-surface-active);
+}
+
+.om-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2.5px var(--ui-ring);
+}
+
+.om-icon-btn.is-active {
+  background-color: var(--ui-surface-active);
+  color: var(--ui-ink);
+}
+
+.om-nav-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-ink-body);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.om-nav-trigger:hover {
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
+}
+
+.om-nav-trigger:active {
+  transform: scale(0.97);
+}
+
+.om-nav-trigger.is-open,
+.om-nav-trigger[aria-expanded="true"] {
+  background-color: var(--ui-surface-active);
+  color: var(--ui-ink);
 }
 
 .om-segmented {
@@ -379,6 +479,7 @@
   padding: 2.5px;
   border-radius: var(--radius-pill);
   background-color: var(--ui-surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--ui-border-subtle);
 }
 
 .om-segmented-item {
@@ -393,17 +494,115 @@
   font-weight: 500;
   cursor: pointer;
   user-select: none;
-  transition: background-color var(--dur-fast) var(--ease-out-expo),
+  transition: background-color var(--dur-base) var(--ease-out-expo),
     color var(--dur-fast) ease,
-    box-shadow var(--dur-fast) var(--ease-out-expo);
+    box-shadow var(--dur-base) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-out-expo);
 }
 
 .om-segmented-item:hover:not(.is-active) {
-  color: var(--ui-ink-body);
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
+}
+
+.om-segmented-item:active:not(.is-active) {
+  transform: scale(0.97);
 }
 
 .om-segmented-item.is-active {
   background-color: var(--ui-surface-elevated);
   color: var(--ui-ink);
   box-shadow: var(--elev-xs);
+}
+
+.om-card-interactive {
+  transition: transform var(--dur-base) var(--ease-out-expo),
+    border-color var(--dur-base) ease,
+    box-shadow var(--dur-base) var(--ease-out-expo),
+    background-color var(--dur-fast) ease;
+}
+
+.om-card-interactive:hover {
+  border-color: var(--ui-border-strong) !important;
+  box-shadow: var(--elev-md);
+  transform: translateY(-1.5px);
+}
+
+.om-card-interactive:active {
+  transform: translateY(0) scale(0.992);
+}
+
+.om-chip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background-color: var(--ui-chip-bg);
+  color: var(--ui-chip-fg);
+  transition: background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.om-chip-pill:hover {
+  background-color: var(--ui-pill-bg-hover);
+  border-color: var(--ui-border);
+  color: var(--ui-ink);
+}
+
+.om-doc-tab {
+  transition: background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-base) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.om-doc-tab:hover:not([aria-selected="true"]) {
+  background-color: var(--ui-surface-hover) !important;
+  color: var(--ui-ink) !important;
+}
+
+.om-doc-tab[aria-selected="true"]:hover {
+  box-shadow: var(--elev-sm) !important;
+}
+
+.om-tree-row {
+  transition: background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
+.om-tree-row:hover {
+  background-color: var(--ui-surface-hover) !important;
+  color: var(--ui-ink) !important;
+}
+
+.om-tree-row .om-tree-actions {
+  opacity: 0;
+  transform: translateX(3px);
+  transition: opacity var(--dur-fast) ease, transform var(--dur-base) var(--ease-out-expo);
+}
+
+.om-tree-row:hover .om-tree-actions,
+.om-tree-row:focus-within .om-tree-actions {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .om-brand-mark,
+  .om-cta-pill,
+  .om-secondary-pill,
+  .om-icon-btn,
+  .om-nav-trigger,
+  .om-segmented-item,
+  .om-card-interactive,
+  .om-chip-pill,
+  .om-doc-tab,
+  .om-tree-row {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
 }

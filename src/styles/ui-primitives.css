@@ -181,11 +181,23 @@
 }
 
 /* Radix menu & select focus/highlight states */
+.ui-menu-item,
+.ui-select-item {
+  transition: background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-fast) var(--ease-out-expo);
+}
+
 .ui-menu-item[data-highlighted],
 .ui-select-item[data-highlighted] {
-  background-color: var(--ui-surface-hover);
+  background-color: var(--ui-surface-active);
   color: var(--ui-ink);
   outline: none;
+}
+
+.ui-menu-item:active,
+.ui-select-item:active {
+  transform: scale(0.985);
 }
 
 .ui-menu-item[data-disabled],
@@ -214,7 +226,12 @@
   transform: translateX(18px);
 }
 
-/* Radix Tabs active trigger */
+/* Radix Tabs hover & active trigger */
+.ui-tabs-trigger:hover:not([data-state="active"]) {
+  background-color: var(--ui-surface-hover);
+  color: var(--ui-ink);
+}
+
 .ui-tabs-trigger[data-state="active"] {
   background-color: var(--ui-surface-elevated);
   color: var(--ui-ink);

@@ -147,7 +147,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
           title={pick('首页 · 每日概念记忆与工作台', 'Home · Daily Concept Recall', 'ホーム · 毎日の概念復習')}
           aria-label={pick('首页', 'Home', 'ホーム')}
           aria-pressed={isHomeActive}
-          className="h-[26px] px-2 rounded-full flex items-center gap-1 transition-all duration-150 cursor-pointer hover:bg-[var(--ui-surface-hover)] text-[11.5px]"
+          className="om-icon-btn h-[26px] px-2 text-[11.5px]"
           style={{
             backgroundColor: isHomeActive ? 'var(--ui-surface-elevated)' : 'transparent',
             color: isHomeActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
@@ -252,7 +252,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
                   ? `${title} · ${pick('概念卡', 'Concept Card', '概念カード')}`
                   : `${doc.folder ? `${doc.folder}/` : ''}${doc.title}`
               }
-              className="group relative h-[26px] max-w-[196px] min-w-[82px] px-2.5 rounded-full flex items-center gap-1.5 text-[12px] cursor-pointer shrink-0 transition-all duration-150 hover:bg-[var(--ui-surface-hover)]"
+              className="om-doc-tab group relative h-[26px] max-w-[196px] min-w-[82px] px-2.5 rounded-full flex items-center gap-1.5 text-[12px] cursor-pointer shrink-0"
               style={{
                 backgroundColor: isActive ? 'var(--ui-surface-elevated)' : 'transparent',
                 color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
@@ -349,8 +349,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
           onClick={onCreateNewDoc}
           title={pick('新建文档标签页', 'New document tab', '新規ドキュメント')}
           aria-label={pick('新建文档', 'New document', '新規ドキュメント')}
-          className="w-[24px] h-[24px] rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
-          style={{ color: 'var(--ui-ink-muted)' }}
+          className="om-icon-btn w-[24px] h-[24px] shrink-0"
         >
           <Plus size={13} weight="bold" />
         </button>
@@ -360,8 +359,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
             onClick={onCloseAllTabs}
             title={pick('关闭全部标签页并返回首页', 'Close all tabs & go Home', 'すべてのタブを閉じてホームへ')}
             aria-label={pick('关闭全部标签页', 'Close all tabs', 'すべてのタブを閉じる')}
-            className="h-[24px] px-2 rounded-full flex items-center gap-1 shrink-0 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] text-[11px]"
-            style={{ color: 'var(--ui-ink-muted)' }}
+            className="om-icon-btn h-[24px] px-2 shrink-0 text-[11px]"
           >
             <X size={11.5} weight="bold" />
             <span className="hidden lg:inline">{pick('全部关闭', 'Close All', '全閉じる')}</span>

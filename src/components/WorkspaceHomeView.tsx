@@ -758,10 +758,10 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                 ].map((stat) => (
                   <div
                     key={stat.label}
-                    className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2"
+                    className="rounded-2xl border px-4 py-3 flex items-center justify-between gap-2 transition-colors hover:border-[var(--ui-border-strong)]"
                     style={{
-                      backgroundColor: 'var(--bg-color)',
-                      borderColor: 'var(--subtle-border-color)',
+                      backgroundColor: 'var(--ui-surface-rail)',
+                      borderColor: 'var(--ui-border-subtle)',
                     }}
                   >
                     <span
@@ -813,9 +813,10 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                           }
                           onOpenDocumentInTab(item.docId);
                         }}
-                        className="group concept-card-surface rounded-xl border p-3.5 cursor-pointer flex flex-col justify-between gap-3"
+                        className="om-card-interactive group concept-card-surface rounded-2xl border p-4 cursor-pointer flex flex-col justify-between gap-3"
                         style={{
-                          borderColor: 'var(--subtle-border-color)',
+                          backgroundColor: 'var(--ui-surface-elevated)',
+                          borderColor: 'var(--ui-border)',
                         }}
                       >
                         <div className="flex items-start justify-between gap-2.5">
@@ -876,8 +877,7 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                                 e.stopPropagation();
                                 onStartConceptReview(item.docId);
                               }}
-                              className="p-1 rounded-md opacity-70 group-hover:opacity-100 hover:bg-[var(--hover-bg)] transition-opacity cursor-pointer"
-                              style={{ color: 'var(--accent-color)' }}
+                              className="om-icon-btn w-6 h-6 opacity-70 group-hover:opacity-100"
                               title={pick('立即回忆复习', 'Review now', '復習する')}
                             >
                               <Brain size={13} weight="duotone" />
@@ -895,10 +895,10 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
           {/* Bottom Quick Access: Pinned/Favorites & Recent Notes */}
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
             <div
-              className="rounded-xl border p-4 space-y-2.5"
+              className="rounded-2xl border p-4 space-y-2.5"
               style={{
-                backgroundColor: 'var(--bg-color)',
-                borderColor: 'var(--subtle-border-color)',
+                backgroundColor: 'var(--ui-surface-elevated)',
+                borderColor: 'var(--ui-border)',
               }}
             >
               <div
@@ -922,7 +922,7 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
                         key={doc.id}
                         type="button"
                         onClick={() => onOpenDocumentInTab(doc.id)}
-                        className="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left hover:bg-[var(--hover-bg)] transition-colors cursor-pointer"
+                        className="om-tree-row w-full px-2.5 py-2 rounded-[10px] flex items-center justify-between gap-2 text-left cursor-pointer"
                       >
                         <span className="flex items-center gap-2 min-w-0">
                           <FileText size={13} className="shrink-0 opacity-70" />
@@ -943,10 +943,10 @@ export const WorkspaceHomeView: React.FC<WorkspaceHomeViewProps> = ({
             </div>
 
             <div
-              className="rounded-xl border p-4 space-y-2.5"
+              className="rounded-2xl border p-4 space-y-2.5"
               style={{
-                backgroundColor: 'var(--bg-color)',
-                borderColor: 'var(--subtle-border-color)',
+                backgroundColor: 'var(--ui-surface-elevated)',
+                borderColor: 'var(--ui-border)',
               }}
             >
               <div

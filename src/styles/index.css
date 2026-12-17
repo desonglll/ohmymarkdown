@@ -1,10 +1,21 @@
 /* ==========================================================================
-   TypoMark — Main Stylesheet Entry Point
+   OhMyMarkdown — Main Stylesheet Entry Point
+   Cascade Order:
+     1. Framework & Math base
+     2. Design Token System (Tier 1 Primitives + Tier 2 Semantic --ui-* + Tier 3 Theme UI overrides)
+     3. Base Editor, Chrome, Share Reader, UI Primitives & Micro-Interactions
+     4. Document Themes (loaded AFTER base styles so 1:1 theme layouts ALWAYS win!)
+     5. Print stylesheet (highest priority in @media print)
    ========================================================================== */
 
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 @import "./tokens.css";
+@import "./editor-base.css";
+@import "./chrome.css";
+@import "./share-reader.css";
+@import "./ui-primitives.css";
+@import "./presentation.css";
 @import "./themes/github.css";
 @import "./themes/newsprint.css";
 @import "./themes/night.css";
@@ -12,9 +23,4 @@
 @import "./themes/gothic.css";
 @import "./themes/gemini.css";
 @import "./themes/chatgpt.css";
-@import "./editor-base.css";
-@import "./chrome.css";
-@import "./share-reader.css";
-@import "./ui-primitives.css";
-@import "./presentation.css";
 @import "./print.css";

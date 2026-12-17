@@ -1,18 +1,21 @@
 /* ==========================================================================
-   TypoMark Theme: Gemini (Google Gemini Markdown Aesthetic)
-   Luminous #ffffff canvas, #f0f4f9 Google Material sidebar, #1f1f1f crisp ink,
-   #1a73e8 Google Blue accents, borderless airy headings, 14px rounded #f8f9fa
-   code cards with subtle header strip, and clean nested list rhythm.
+   OhMyMarkdown Theme: Gemini (1:1 Google Gemini Web Markdown Replica)
+   - Pure #ffffff canvas, #1f1f1f crisp ink, airy 1.78 editorial reading rhythm
+   - Borderless compact Google Sans headings (H1 1.55em, H2 1.28em, H3 1.12em)
+   - Signature 16px rounded code card: #f0f4f9 header bar with left-aligned
+     plain language label & right-aligned subtle copy button, #f8f9fa body
+   - Sleek 5px dark bullets, full-opacity #1f1f1f ordered numbers
+   - Rounded 16px Material tables with #f0f4f9 header & horizontal-only dividers
    ========================================================================== */
 
 [data-theme="gemini"] {
   color-scheme: light;
 
-  /* Surface & Chrome (Google Material 3 Light) */
+  /* Surface & Chrome */
   --bg-color: #ffffff;
-  --side-bar-bg-color: #f0f4f9;
-  --menu-bg-color: #f8fafd;
-  --status-bg-color: #f8fafd;
+  --side-bar-bg-color: #f8fafd;
+  --menu-bg-color: #ffffff;
+  --status-bg-color: #ffffff;
   --panel-bg-color: #ffffff;
 
   /* Ink & Typography */
@@ -28,34 +31,34 @@
   --success-color: #188038;
   --highlight-icon-color: #e37400;
   --link-color: #1a73e8;
-  --border-color: #e3e3e3;
+  --border-color: #e3e5e8;
   --subtle-border-color: #eef1f5;
   --caret-color: #1a73e8;
 
   /* Code (Signature Gemini Soft Rounded Card) */
   --code-bg: #f8f9fa;
-  --code-border: #e3e3e3;
-  --inline-code-bg: #f1f3f4;
+  --code-border: #e3e5e8;
+  --inline-code-bg: #f0f4f9;
   --inline-code-color: #1f1f1f;
 
   /* Blockquote */
-  --blockquote-border: #1a73e8;
+  --blockquote-border: #a8c7fa;
   --blockquote-color: #444746;
   --blockquote-bg: #f8fafd;
 
   /* Tables */
-  --table-border: #e3e3e3;
+  --table-border: #e3e5e8;
   --table-header-bg: #f0f4f9;
-  --table-stripe-bg: #f8fafd;
+  --table-stripe-bg: transparent;
 
   /* Highlights & Interactive States */
   --highlight-bg: #fef7d0;
   --highlight-color: #1f1f1f;
-  --selection-bg: rgba(26, 115, 232, 0.22);
-  --selection-bg-solid: color-mix(in srgb, #1a73e8 24%, var(--bg-color));
-  --active-line-bg: rgba(26, 115, 232, 0.03);
-  --hover-bg: rgba(31, 31, 31, 0.05);
-  --active-item-bg: #d3e3fd;
+  --selection-bg: rgba(26, 115, 232, 0.2);
+  --selection-bg-solid: color-mix(in srgb, #1a73e8 22%, var(--bg-color));
+  --active-line-bg: rgba(26, 115, 232, 0.025);
+  --hover-bg: rgba(31, 31, 31, 0.048);
+  --active-item-bg: #e6ecf5;
 
   /* GFM Callouts (Google Material Tonal Surfaces) */
   --callout-note-bg: #e8f0fe;
@@ -69,7 +72,7 @@
   --callout-caution-bg: #fce8e6;
   --callout-caution-border: #d93025;
 
-  /* Syntax Highlighting (Google Docs / Gemini Crisp Light) */
+  /* Syntax Highlighting (Google Gemini Light Code Palette) */
   --code-keyword: #1967d2;
   --code-string: #188038;
   --code-comment: #70757a;
@@ -94,11 +97,11 @@
   --shadow-sm: 0 1px 3px rgba(60, 64, 67, 0.08);
   --shadow-md: 0 4px 16px rgba(60, 64, 67, 0.12), 0 1px 3px rgba(60, 64, 67, 0.06);
   --shadow-lg: 0 16px 40px rgba(60, 64, 67, 0.16), 0 2px 8px rgba(60, 64, 67, 0.08);
-  --kbd-bg: #f8f9fa;
+  --kbd-bg: #f0f4f9;
   --kbd-border: #dadce0;
   --kbd-shadow: #bdc1c6;
-  --scrollbar-thumb: rgba(60, 64, 67, 0.22);
-  --scrollbar-thumb-hover: rgba(60, 64, 67, 0.38);
+  --scrollbar-thumb: rgba(60, 64, 67, 0.2);
+  --scrollbar-thumb-hover: rgba(60, 64, 67, 0.36);
 
   /* Emacs Cues */
   --emacs-mark-bg: rgba(26, 115, 232, 0.16);
@@ -108,87 +111,254 @@
 }
 
 /* ==========================================================================
-   Gemini Signature Markdown Polish (Live Preview + Share Reader)
+   1:1 Google Gemini Markdown Layout & Structural Styling
    ========================================================================== */
-[data-theme="gemini"] .cm-md-h1,
+
+/* Prose rhythm & strong emphasis */
+[data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-content,
+[data-theme="gemini"] .typomark-share-prose {
+  color: #1f1f1f;
+  line-height: 1.78 !important;
+  letter-spacing: 0.005em;
+}
+
+[data-theme="gemini"] .cm-md-strong,
+[data-theme="gemini"] .typomark-share-prose strong {
+  color: #1f1f1f;
+  font-weight: 650;
+}
+
+/* Borderless compact Google Gemini headings (no GitHub underline rules) */
+[data-theme="gemini"] .cm-line.cm-md-h1,
 [data-theme="gemini"] .typomark-share-prose h1 {
-  font-size: 1.72em;
+  font-size: 1.56em;
   font-weight: 600;
-  letter-spacing: -0.015em;
-  padding-bottom: 0.12em;
+  letter-spacing: -0.016em;
+  line-height: 1.36;
+  padding-top: 0.92em;
+  padding-bottom: 0.2em;
   border-bottom: none;
 }
 
-[data-theme="gemini"] .cm-md-h2,
+[data-theme="gemini"] .cm-line.cm-md-h2,
 [data-theme="gemini"] .typomark-share-prose h2 {
-  font-size: 1.32em;
+  font-size: 1.28em;
   font-weight: 600;
-  letter-spacing: -0.01em;
-  padding-bottom: 0.08em;
+  letter-spacing: -0.012em;
+  line-height: 1.4;
+  padding-top: 0.96em;
+  padding-bottom: 0.16em;
   border-bottom: none;
 }
 
-[data-theme="gemini"] .cm-md-h3,
+[data-theme="gemini"] .cm-line.cm-md-h3,
 [data-theme="gemini"] .typomark-share-prose h3 {
-  font-size: 1.14em;
+  font-size: 1.12em;
   font-weight: 600;
+  letter-spacing: -0.008em;
+  line-height: 1.45;
+  padding-top: 0.78em;
+  padding-bottom: 0.1em;
 }
 
-/* Gemini Soft Rounded Code Card (14px radius, clean header band) */
-[data-theme="gemini"] .cm-md-codeblock-line {
+[data-theme="gemini"] .cm-line.cm-md-h4,
+[data-theme="gemini"] .typomark-share-prose h4 {
+  font-size: 1.02em;
+  font-weight: 600;
+  padding-top: 0.6em;
+}
+
+/* 1:1 Gemini Soft 16px Rounded Code Card (#f0f4f9 header + #f8f9fa body) */
+[data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-line {
   background-color: #f8f9fa;
-  border-left-color: #e3e3e3;
-  border-right-color: #e3e3e3;
-  padding-left: 18px !important;
-  padding-right: 18px !important;
+  border-left: 1px solid #e3e5e8;
+  border-right: 1px solid #e3e5e8;
+  padding-left: 20px !important;
+  padding-right: 20px !important;
+  font-size: 0.88em;
+  line-height: 1.66;
+  color: #1f1f1f;
 }
 
-[data-theme="gemini"] .cm-md-codeblock-start {
+[data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-start {
   background-color: #f0f4f9;
-  border-top-color: #e3e3e3;
-  border-bottom: 1px solid #e6eaf0;
-  border-top-left-radius: 14px;
-  border-top-right-radius: 14px;
-  padding-top: 8px !important;
-  padding-bottom: 8px !important;
-}
-
-[data-theme="gemini"] .cm-md-codeblock-end {
-  border-bottom-color: #e3e3e3;
-  border-bottom-left-radius: 14px;
-  border-bottom-right-radius: 14px;
+  border-top: 1px solid #e3e5e8;
+  border-bottom: 1px solid #e3e7ee;
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+  padding-top: 10px !important;
   padding-bottom: 10px !important;
 }
 
-[data-theme="gemini"] .cm-md-code {
-  background-color: #f1f3f4;
-  border: none;
-  border-radius: 6px;
-  padding: 0.1em 0.42em;
-  font-size: 0.89em;
+[data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-start + .cm-line.cm-md-codeblock-line:not(.cm-md-codeblock-end) {
+  padding-top: 12px !important;
 }
 
-[data-theme="gemini"] .cm-md-bullet-l0 {
+[data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-codeblock-end {
+  border-bottom: 1px solid #e3e5e8;
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+  padding-bottom: 12px !important;
+}
+
+/* Gemini Code Card Header: Language label flush LEFT, Copy icon flush RIGHT */
+[data-theme="gemini"] .cm-md-code-toolbar {
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0;
+}
+
+[data-theme="gemini"] .cm-md-code-lang,
+[data-theme="gemini"] .cm-md-code-lang-input {
+  background-color: transparent;
+  border-color: transparent;
+  padding: 2px 0;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: #5f6368;
+}
+
+[data-theme="gemini"] .cm-md-code-lang-input:hover {
+  color: #1f1f1f;
+}
+
+[data-theme="gemini"] .cm-md-code-lang-input:focus {
+  background-color: #ffffff;
+  border-color: #c4c7c5;
+  padding: 2px 8px;
+  border-radius: 8px;
+  color: #1f1f1f;
+}
+
+[data-theme="gemini"] .cm-md-code-copy,
+[data-theme="gemini"] .cm-md-code-copy-btn {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #444746;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+[data-theme="gemini"] .cm-md-code-copy:hover,
+[data-theme="gemini"] .cm-md-code-copy-btn:hover {
+  background-color: rgba(31, 31, 31, 0.08);
+  border-color: transparent;
+  color: #1f1f1f;
+}
+
+[data-theme="gemini"] .cm-md-code-copy:active,
+[data-theme="gemini"] .cm-md-code-copy-btn:active {
+  transform: scale(0.96);
+}
+
+/* Gemini Inline Code (soft blue-tinted Material pill, zero border) */
+[data-theme="gemini"] .cm-md-code,
+[data-theme="gemini"] .typomark-share-prose :not(pre) > code {
+  background-color: #f0f4f9;
+  color: #1f1f1f;
+  border: none;
+  border-radius: 6px;
+  padding: 0.14em 0.44em;
+  font-size: 0.88em;
+}
+
+/* Gemini Sleek List Bullets (5px crisp dark circles) & Full-Opacity Numbers */
+[data-theme="gemini"] .cm-editor:not(.cm-source-mode) .cm-line.cm-md-list-item {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+[data-theme="gemini"] .cm-md-bullet-d0::before {
+  width: 5px;
+  height: 5px;
   background-color: #1f1f1f;
 }
 
-[data-theme="gemini"] .cm-md-ol-marker {
+[data-theme="gemini"] .cm-md-bullet-d1::before {
+  width: 5px;
+  height: 5px;
+  border-width: 1.5px;
+  border-color: #444746;
+}
+
+[data-theme="gemini"] .cm-md-bullet-d2::before {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 1.25px;
+  background-color: #444746;
+}
+
+[data-theme="gemini"] .cm-editor .cm-md-ol-marker {
   color: #1f1f1f;
-  font-weight: 500;
+  opacity: 1;
+  font-weight: 450;
 }
 
-[data-theme="gemini"] .cm-md-table-widget table {
-  border-radius: 12px;
+/* Gemini Rounded Material Table (16px card, #f0f4f9 header, horizontal dividers only) */
+[data-theme="gemini"] .cm-md-table-widget table,
+[data-theme="gemini"] .typomark-share-prose table {
+  border-radius: 16px;
+  border: 1px solid #e3e5e8;
   overflow: hidden;
+  background-color: #ffffff;
 }
 
+[data-theme="gemini"] .cm-md-table-widget th,
+[data-theme="gemini"] .cm-md-table-widget td,
+[data-theme="gemini"] .typomark-share-prose th,
+[data-theme="gemini"] .typomark-share-prose td {
+  border-right: none;
+  border-left: none;
+  border-bottom: 1px solid #e8eaed;
+  padding: 11px 16px;
+}
+
+[data-theme="gemini"] .cm-md-table-widget thead th,
+[data-theme="gemini"] .typomark-share-prose thead th {
+  background-color: #f0f4f9;
+  color: #1f1f1f;
+  font-weight: 600;
+  border-bottom: 1px solid #dfe3ea;
+}
+
+[data-theme="gemini"] .cm-md-table-widget tbody tr:hover td,
+[data-theme="gemini"] .typomark-share-prose tbody tr:hover td {
+  background-color: #f8fafd;
+}
+
+/* Gemini Blockquote (Soft blue Material bar + airy tonal wash) */
+[data-theme="gemini"] .cm-md-blockquote,
+[data-theme="gemini"] .cm-md-blockquote-1,
+[data-theme="gemini"] .typomark-share-prose blockquote {
+  border-left: 3px solid #a8c7fa;
+  background-color: #f8fafd;
+  color: #444746;
+  border-radius: 0 12px 12px 0;
+}
+
+/* Gemini Links */
+[data-theme="gemini"] .cm-md-link,
+[data-theme="gemini"] .typomark-share-prose a {
+  color: #1a73e8;
+  text-decoration-color: rgba(26, 115, 232, 0.34);
+}
+
+/* Share Reader Code Card Alignment */
 [data-theme="gemini"] .typomark-share-prose .share-code-card {
-  border-radius: 14px;
-  border-color: #e3e3e3;
+  border-radius: 16px;
+  border: 1px solid #e3e5e8;
   background-color: #f8f9fa;
 }
 
 [data-theme="gemini"] .typomark-share-prose .share-code-header {
   background-color: #f0f4f9;
-  border-bottom-color: #e6eaf0;
+  border-bottom: 1px solid #e3e7ee;
+  padding: 10px 18px;
+}
+
+[data-theme="gemini"] .typomark-share-prose ul > li::marker {
+  color: #1f1f1f;
 }

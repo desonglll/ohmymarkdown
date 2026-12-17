@@ -176,12 +176,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onToggleSidebar}
           title="Toggle Sidebar (Cmd+Shift+L)"
-          className="p-1 rounded-full transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
-          style={{
-            color: settings.sidebarOpen
-              ? 'var(--ui-ink)'
-              : 'var(--ui-ink-muted)',
-          }}
+          className={`om-icon-btn p-1 ${settings.sidebarOpen ? 'is-active' : ''}`}
           aria-label="Toggle Sidebar"
         >
           <SidebarSimple className="w-3.5 h-3.5" weight={settings.sidebarOpen ? 'duotone' : 'regular'} />
@@ -191,13 +186,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onToggleSourceMode}
           title={`Toggle Source Code Mode (${getActionShortcutLabel('view.toggleSourceMode')})`}
-          className="px-1.5 py-0.5 rounded-full flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
-          style={{
-            backgroundColor: settings.sourceMode ? 'var(--ui-surface-active)' : undefined,
-            color: settings.sourceMode
-              ? 'var(--ui-ink)'
-              : 'var(--ui-ink-muted)',
-          }}
+          className={`om-icon-btn px-1.5 py-0.5 ${settings.sourceMode ? 'is-active' : ''}`}
           aria-label="Toggle Source Code Mode"
         >
           <Code className="w-3.5 h-3.5" weight="regular" />
@@ -207,13 +196,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onToggleFocusMode}
           title={`Toggle Focus Mode (F8 / ${formatShortcut('Alt-Shift-8')})`}
-          className="px-2 py-0.5 rounded-full text-[11px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] hidden sm:inline-flex"
-          style={{
-            backgroundColor: settings.focusMode ? 'var(--ui-surface-active)' : undefined,
-            color: settings.focusMode
-              ? 'var(--ui-ink)'
-              : 'var(--ui-ink-muted)',
-          }}
+          className={`om-icon-btn px-2 py-0.5 text-[11px] hidden sm:inline-flex ${
+            settings.focusMode ? 'is-active' : ''
+          }`}
         >
           <Eye className="w-3 h-3" weight={settings.focusMode ? 'duotone' : 'regular'} />
           <span>{t('status.focus')}</span>
@@ -224,15 +209,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           type="button"
           onClick={onToggleTypewriterMode}
           title={`Toggle Typewriter Mode (F9 / ${formatShortcut('Alt-Shift-9')})`}
-          className="px-2 py-0.5 rounded-full text-[11px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] hidden md:inline-flex"
-          style={{
-            backgroundColor: settings.typewriterMode
-              ? 'var(--ui-surface-active)'
-              : undefined,
-            color: settings.typewriterMode
-              ? 'var(--ui-ink)'
-              : 'var(--ui-ink-muted)',
-          }}
+          className={`om-icon-btn px-2 py-0.5 text-[11px] hidden md:inline-flex ${
+            settings.typewriterMode ? 'is-active' : ''
+          }`}
         >
           <TextAlignCenter className="w-3 h-3" weight="regular" />
           <span>{t('status.typewriter')}</span>

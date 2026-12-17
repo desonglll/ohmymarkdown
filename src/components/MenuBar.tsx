@@ -897,11 +897,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                           setOpenMenu(key);
                         }
                       }}
-                      className="h-[28px] px-2.5 rounded-full text-[13px] font-medium leading-none transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
-                      style={{
-                        backgroundColor: isOpen ? 'var(--ui-surface-active)' : undefined,
-                        color: isOpen ? 'var(--ui-ink)' : 'var(--ui-ink-body)',
-                      }}
+                      className={`om-nav-trigger h-[28px] px-2.5 text-[13px] leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)] ${
+                        isOpen ? 'is-open' : ''
+                      }`}
                     >
                       {group.label}
                     </button>
@@ -1052,7 +1050,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                         ? t('status.offline')
                         : `${t('status.ossSynced')} — ${t('menu.versionHistory')}`
                 }
-                className="h-[28px] px-2.5 mr-0.5 rounded-full text-[11.5px] flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--ui-pill-bg-hover)]"
+                className="om-secondary-pill h-[28px] px-2.5 mr-0.5 text-[11.5px]"
                 style={{
                   backgroundColor:
                     syncStatus.state === 'conflict'
@@ -1104,8 +1102,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onAction('format.document')}
               title={`${t('menu.formatDocument')} (${sc('format.document')})`}
-              className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
-              style={{ color: 'var(--ui-ink-muted)' }}
+              className="om-icon-btn w-[28px] h-[28px]"
               aria-label={t('menu.formatDocument')}
             >
               <MagicWand className="w-3.5 h-3.5" weight="duotone" />
@@ -1191,15 +1188,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <button
                   type="button"
                   title={`${t('menu.themes')}: ${settings.theme}`}
-                  className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
-                  style={{
-                    backgroundColor:
-                      openMenu === 'quick-theme' ? 'var(--ui-surface-active)' : undefined,
-                    color:
-                      openMenu === 'quick-theme'
-                        ? 'var(--ui-ink)'
-                        : 'var(--ui-ink-muted)',
-                  }}
+                  className={`om-icon-btn w-[28px] h-[28px] ${
+                    openMenu === 'quick-theme' ? 'is-active' : ''
+                  }`}
                   aria-label={pick('切换主题', 'Switch Theme', 'テーマを切り替え')}
                 >
                   <Palette className="w-3.5 h-3.5" weight="duotone" />
@@ -1251,15 +1242,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <button
                   type="button"
                   title={t('menu.language')}
-                  className="h-[28px] px-2 rounded-full text-[12px] flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
-                  style={{
-                    backgroundColor:
-                      openMenu === 'quick-lang' ? 'var(--ui-surface-active)' : undefined,
-                    color:
-                      openMenu === 'quick-lang'
-                        ? 'var(--ui-ink)'
-                        : 'var(--ui-ink-muted)',
-                  }}
+                  className={`om-icon-btn h-[28px] px-2 text-[12px] ${
+                    openMenu === 'quick-lang' ? 'is-active' : ''
+                  }`}
                   aria-label={t('menu.language')}
                 >
                   <GlobeHemisphereWest className="w-3.5 h-3.5" weight="regular" />
@@ -1295,8 +1280,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               type="button"
               onClick={onOpenCommandPalette}
               title={`${t('menu.commandPalette')} (M-x / ${sc('view.commandPalette')})`}
-              className="h-[28px] px-2 rounded-full text-[11.5px] font-mono flex items-center gap-1 transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
-              style={{ color: 'var(--ui-ink-muted)' }}
+              className="om-icon-btn h-[28px] px-2 text-[11.5px] font-mono"
               aria-label={t('menu.commandPalette')}
             >
               <Command className="w-3.5 h-3.5" weight="regular" />
@@ -1312,8 +1296,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   `Preferences & Fonts (${prefShortcut})`,
                   `環境設定・フォント (${prefShortcut})`
                 )}
-                className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
-                style={{ color: 'var(--ui-ink-muted)' }}
+                className="om-icon-btn w-[28px] h-[28px]"
                 aria-label={pick('偏好设置', 'Preferences', '環境設定')}
               >
                 <GearSix className="w-3.5 h-3.5" weight="regular" />
@@ -1324,8 +1307,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               type="button"
               onClick={onOpenShortcuts}
               title={`${t('menu.shortcuts')} (C-h b)`}
-              className="w-[28px] h-[28px] rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-ink)]"
-              style={{ color: 'var(--ui-ink-muted)' }}
+              className="om-icon-btn w-[28px] h-[28px]"
               aria-label={t('menu.shortcuts')}
             >
               <Question className="w-3.5 h-3.5" weight="regular" />
@@ -1348,7 +1330,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     title={`${currentUser.displayName} (@${currentUser.username}) · ${
                       currentUser.role === 'admin' ? t('auth.roleAdmin') : t('auth.roleUser')
                     }`}
-                    className="h-[28px] pl-1 pr-2.5 rounded-full flex items-center gap-1.5 text-[12px] transition-colors cursor-pointer hover:bg-[var(--ui-pill-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-ring)]"
+                    className="om-secondary-pill h-[28px] pl-1 pr-2.5 text-[12px]"
                     style={{
                       backgroundColor:
                         openMenu === 'quick-account'

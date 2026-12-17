@@ -2011,7 +2011,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }
                       }
                     }}
-                    className="group relative flex items-center gap-1 pr-2 mx-1.5 rounded-[8px] cursor-pointer transition-colors hover:bg-[var(--ui-surface-hover)] focus-visible:outline-none"
+                    className="om-tree-row group relative flex items-center gap-1 pr-2 mx-1.5 rounded-[8px] cursor-pointer focus-visible:outline-none"
                     style={{
                       height: isMobile ? '38px' : '28px',
                       paddingLeft: `${8 + level * INDENT_STEP_PX}px`,
@@ -2053,14 +2053,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {/* Leading Chevron (folders) or Spacer (files) */}
                     {isFolder ? (
                       <span
-                        className="w-3.5 h-3.5 flex items-center justify-center shrink-0 opacity-75"
-                        style={{ color: 'var(--muted-text-color)' }}
+                        className="w-3.5 h-3.5 flex items-center justify-center shrink-0 opacity-70 group-hover:opacity-100 transition-transform duration-150"
+                        style={{
+                          color: 'var(--ui-ink-muted)',
+                          transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
+                        }}
                       >
-                        {isExpanded ? (
-                          <CaretDown size={11} weight="bold" />
-                        ) : (
-                          <CaretRight size={11} weight="bold" />
-                        )}
+                        <CaretRight size={11} weight="bold" />
                       </span>
                     ) : (
                       <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
@@ -2175,8 +2174,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onCreateDoc(data.folderPath)}
-                                className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
-                                style={{ color: 'var(--muted-text-color)' }}
+                                className="om-icon-btn w-[20px] h-[20px]"
                                 title={pick(
                                   `在 "${data.name}" 中新建文档`,
                                   `New file in "${data.name}"`,
@@ -2190,8 +2188,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => startInlineSubfolder(data.folderPath)}
-                                  className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
-                                  style={{ color: 'var(--muted-text-color)' }}
+                                  className="om-icon-btn w-[20px] h-[20px]"
                                   title={pick(
                                     `在 "${data.name}" 中新建子文件夹`,
                                     `New subfolder in "${data.name}"`,
@@ -2206,8 +2203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => item.startRenaming()}
-                                  className="w-[20px] h-[20px] rounded flex items-center justify-center hover:bg-[var(--bg-color)] cursor-pointer"
-                                  style={{ color: 'var(--muted-text-color)' }}
+                                  className="om-icon-btn w-[20px] h-[20px]"
                                   title={pick('重命名文件夹 (F2)', 'Rename folder (F2)', '名前を変更 (F2)')}
                                   aria-label={pick('重命名文件夹', 'Rename folder', '名前を変更')}
                                 >
