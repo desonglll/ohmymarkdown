@@ -72,11 +72,26 @@ function getDb(): Promise<IDBPDatabase<TypoMarkDBSchema>> {
   return dbPromise;
 }
 
+function normalizeStoredDoc(raw: MarkdownDocument): MarkdownDocument {
+  return {
+    ...raw,
+    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : 'Untitled',
+    folder: typeof raw.folder === 'string' ? raw.folder : '',
+    tags: Array.isArray(raw.tags) ? raw.tags : [],
+    content: typeof raw.content === 'string' ? raw.content : '',
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
+    updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+  };
+}
+
 export async function loadAllDocuments(): Promise<MarkdownDocument[]> {
   try {
     const db = await getDb();
     const docs = await db.getAll('documents');
-    return docs.sort((a, b) => b.updatedAt - a.updatedAt);
+    return docs
+      .filter((d): d is MarkdownDocument => Boolean(d && typeof d.id === 'string' && d.id))
+      .map(normalizeStoredDoc)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
   } catch (err) {
     console.warn('[TypoMark DB] Failed to load documents from IndexedDB:', err);
     return [];
@@ -86,7 +101,7 @@ export async function loadAllDocuments(): Promise<MarkdownDocument[]> {
 export async function saveDocumentToDb(doc: MarkdownDocument): Promise<void> {
   try {
     const db = await getDb();
-    await db.put('documents', doc);
+    await db.put('documents', normalizeStoredDoc(doc));
   } catch (err) {
     console.warn('[TypoMark DB] Failed to save document to IndexedDB:', err);
   }

@@ -201,8 +201,8 @@ export function computeBacklinks(
 
   const backlinks: BacklinkItem[] = [];
   for (const doc of documents) {
-    if (doc.id === targetDoc.id) continue;
-    if (!doc.content.includes('[[')) continue;
+    if (!doc || doc.id === targetDoc.id) continue;
+    if (typeof doc.content !== 'string' || !doc.content.includes('[[')) continue;
 
     const links = extractWikiLinks(doc.content);
     if (links.length === 0) continue;

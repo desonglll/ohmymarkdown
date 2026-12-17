@@ -446,12 +446,12 @@ function normalizeTagsClient(raw?: string[]): string[] {
 function remoteToLocal(remote: RemoteDocPayload): MarkdownDocument {
   return {
     id: remote.id,
-    title: remote.title,
+    title: typeof remote.title === 'string' && remote.title.trim() ? remote.title : 'Untitled',
     folder: typeof remote.folder === 'string' ? remote.folder.trim() : '',
     tags: normalizeTagsClient(remote.tags),
-    content: remote.content,
-    createdAt: remote.createdAt,
-    updatedAt: remote.updatedAt,
+    content: typeof remote.content === 'string' ? remote.content : '',
+    createdAt: typeof remote.createdAt === 'number' ? remote.createdAt : Date.now(),
+    updatedAt: typeof remote.updatedAt === 'number' ? remote.updatedAt : Date.now(),
   };
 }
 
@@ -819,20 +819,49 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
         }));
       },
       onDocCreated: (remote) => {
-        const localDoc = remoteToLocal(remote);
-        void saveDocumentToDb(localDoc);
-        set((s) => {
-          const exists = s.documents.some((d) => d.id === localDoc.id);
-          const nextDocs = exists
-            ? s.documents.map((d) => (d.id === localDoc.id ? localDoc : d))
-            : [localDoc, ...s.documents];
-          return {
-            documents: nextDocs,
-            docVersions: { ...s.docVersions, [remote.id]: remote.version },
-          };
-        });
+        const applyCreated = (fullRemote: RemoteDocPayload) => {
+          const localDoc = remoteToLocal(fullRemote);
+          void saveDocumentToDb(localDoc);
+          set((s) => {
+            const exists = s.documents.some((d) => d.id === localDoc.id);
+            const nextDocs = exists
+              ? s.documents.map((d) => (d.id === localDoc.id ? localDoc : d))
+              : [localDoc, ...s.documents];
+            return {
+              documents: nextDocs,
+              docVersions: { ...s.docVersions, [fullRemote.id]: fullRemote.version },
+            };
+          });
+        };
+        if (typeof remote.content !== 'string') {
+          void cloudSync
+            .getDoc(remote.id)
+            .then((full) => {
+              if (full) applyCreated(full);
+            })
+            .catch(() => {});
+          return;
+        }
+        applyCreated(remote);
       },
       onDocUpdated: (remote) => {
+        if (typeof remote.content !== 'string') {
+          void cloudSync
+            .getDoc(remote.id)
+            .then((full) => {
+              if (!full) return;
+              const localDoc = remoteToLocal(full);
+              void saveDocumentToDb(localDoc);
+              set((s) => ({
+                documents: s.documents.some((d) => d.id === localDoc.id)
+                  ? s.documents.map((d) => (d.id === localDoc.id ? localDoc : d))
+                  : [localDoc, ...s.documents],
+                docVersions: { ...s.docVersions, [full.id]: full.version },
+              }));
+            })
+            .catch(() => {});
+          return;
+        }
         const { activeDocId, documents, docVersions } = get();
         const existing = documents.find((d) => d.id === remote.id);
         const localDoc = remoteToLocal(remote);

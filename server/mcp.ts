@@ -1155,18 +1155,7 @@ export class McpServerHandler {
             clientId: mcpClientId,
           });
           this.events.broadcast(ws, 'doc.created', {
-            doc: {
-              id: created.id,
-              title: created.title,
-              folder: created.folder,
-              tags: created.tags,
-              version: created.version,
-              sha256: created.sha256,
-              size: created.size,
-              createdAt: created.createdAt,
-              updatedAt: created.updatedAt,
-              ossKey: created.ossKey,
-            },
+            doc: created,
             clientId: mcpClientId,
           });
           return okText({ created });
