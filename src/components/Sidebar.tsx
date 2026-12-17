@@ -933,7 +933,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         style={{ borderColor: 'var(--ui-border-subtle)' }}
       >
         <div
-          className="om-segmented grid grid-cols-2 w-full"
+          className="om-segmented om-segmented-grid-2 w-full"
           role="tablist"
           aria-label={pick('切换工作空间视图', 'Switch sidebar space', 'サイドバー切替')}
         >
@@ -942,7 +942,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             role="tab"
             aria-selected={sidebarSpace === 'files'}
             onClick={() => setSidebarSpace('files')}
-            className={`om-segmented-item py-1 px-2 text-[11.5px] ${
+            className={`om-segmented-item w-full min-w-0 py-1 px-2 text-[11.5px] ${
               sidebarSpace === 'files' ? 'is-active' : ''
             }`}
           >
@@ -961,7 +961,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             role="tab"
             aria-selected={sidebarSpace === 'concepts'}
             onClick={() => setSidebarSpace('concepts')}
-            className={`om-segmented-item py-1 px-2 text-[11.5px] ${
+            className={`om-segmented-item w-full min-w-0 py-1 px-2 text-[11.5px] ${
               sidebarSpace === 'concepts' ? 'is-active' : ''
             }`}
           >

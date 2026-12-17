@@ -857,7 +857,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       {/* DESKTOP HEADER (>= 768px): Warm Monochrome Editorial Menu Bar       */}
       {/* =================================================================== */}
       <header
-        className="typomark-menubar hidden md:flex shrink-0 select-none items-center justify-between gap-2.5 px-3.5 text-[13px] border-b relative z-40"
+        className="typomark-menubar hidden md:flex w-full overflow-hidden shrink-0 select-none items-center justify-between gap-2.5 px-3.5 text-[13px] border-b relative z-40"
         style={{
           height: 'var(--chrome-header-h, 44px)',
           backgroundColor: 'var(--ui-surface-bar)',
@@ -1040,13 +1040,15 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                     ? `${activeDoc.title} · ${new Date(lastSavedAt).toLocaleTimeString()}`
                     : activeDoc.title
                 }
-                className="hidden xl:inline-block truncate max-w-[190px] text-[12px] font-medium px-2 py-0.5 rounded-md hover:bg-[var(--hover-bg)] transition-colors cursor-text shrink-0 opacity-80 hover:opacity-100"
+                className="hidden xl:inline-block truncate w-[148px] text-right text-[12px] font-medium px-2 py-0.5 rounded-md hover:bg-[var(--hover-bg)] transition-colors cursor-text shrink-0 opacity-80 hover:opacity-100"
                 style={{ color: 'var(--heading-color)' }}
               >
                 {activeDoc.title.replace(/\.md$/i, '')}
               </button>
             )
-          ) : null}
+          ) : (
+            <span className="hidden xl:inline-block w-[148px] shrink-0" aria-hidden="true" />
+          )}
         </div>
 
         {/* Right: Unified Sync+History Pill + Segmented Switcher + Obsidian Share CTA + Account */}
@@ -1067,7 +1069,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                         ? t('status.offline')
                         : `${t('status.ossSynced')} — ${t('menu.versionHistory')}`
                 }
-                className="om-secondary-pill h-[28px] px-2.5 mr-0.5 text-[11.5px]"
+                className="om-secondary-pill h-[28px] px-2.5 xl:w-[126px] mr-0.5 text-[11.5px] shrink-0 whitespace-nowrap"
                 style={{
                   backgroundColor:
                     syncStatus.state === 'conflict'
@@ -1080,13 +1082,13 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 }}
               >
                 {isDirty || syncStatus.state === 'syncing' ? (
-                  <CircleNotch className="w-3 h-3 animate-spin" weight="bold" style={{ color: 'var(--ui-ink)' }} />
+                  <CircleNotch className="w-3 h-3 shrink-0 animate-spin" weight="bold" style={{ color: 'var(--ui-ink)' }} />
                 ) : syncStatus.state === 'offline' || syncStatus.state === 'error' ? (
-                  <CloudSlash className="w-3 h-3" weight="duotone" />
+                  <CloudSlash className="w-3 h-3 shrink-0" weight="duotone" />
                 ) : (
-                  <CloudCheck className="w-3 h-3" weight="duotone" style={{ color: 'var(--ui-success)' }} />
+                  <CloudCheck className="w-3 h-3 shrink-0" weight="duotone" style={{ color: 'var(--ui-success)' }} />
                 )}
-                <span className="hidden xl:inline font-medium">
+                <span className="hidden xl:inline font-medium truncate">
                   {isDirty || syncStatus.state === 'syncing'
                     ? t('status.syncing')
                     : syncStatus.state === 'conflict'
@@ -1489,19 +1491,22 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               </DropdownMenu>
             ) : null}
 
-            {/* Signature Primary Obsidian Ink Pill CTA: Share Document */}
-            {onShareDoc && activeDoc ? (
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={onShareDoc}
-                title={pick('分享当前文档给他人阅读', 'Share this document', 'ドキュメントを共有')}
-                className="om-cta-pill h-[28px] px-3.5 ml-0.5 text-[12px]"
-              >
-                <ShareNetwork className="w-3.5 h-3.5" weight="bold" />
-                <span>{pick('分享', 'Share', '共有')}</span>
-              </button>
-            ) : null}
+            {/* Signature Primary Obsidian Ink Pill CTA: Share Document (always mounted to prevent header shift) */}
+            <button
+              type="button"
+              disabled={!onShareDoc || !activeDoc}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onShareDoc?.()}
+              title={
+                onShareDoc && activeDoc
+                  ? pick('分享当前文档给他人阅读', 'Share this document', 'ドキュメントを共有')
+                  : pick('打开文档后可分享', 'Open a document to share', 'ドキュメントを開くと共有できます')
+              }
+              className="om-cta-pill h-[28px] px-3.5 ml-0.5 text-[12px] shrink-0 whitespace-nowrap"
+            >
+              <ShareNetwork className="w-3.5 h-3.5 shrink-0" weight="bold" />
+              <span>{pick('分享', 'Share', '共有')}</span>
+            </button>
           </div>
         </div>
       </header>
