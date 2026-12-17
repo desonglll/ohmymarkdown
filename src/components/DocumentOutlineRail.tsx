@@ -91,6 +91,8 @@ export interface DocumentOutlineRailProps {
   inlineMode: boolean;
   isMobile?: boolean;
   railWidth?: number;
+  /** Bottom clearance (px) reserved for docked widgets like OhMyClock */
+  bottomReservePx?: number;
   allDocuments?: MarkdownDocument[];
   onOpenWikiLink?: (target: string) => void;
   onJumpToHeading: (item: OutlineItem) => void;
@@ -118,6 +120,7 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   inlineMode,
   isMobile = false,
   railWidth = 212,
+  bottomReservePx = 16,
   allDocuments = [],
   onOpenWikiLink,
   onJumpToHeading,
@@ -755,7 +758,7 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
         className="typomark-doc-outline-rail pointer-events-auto absolute top-4 left-3.5 z-16 flex flex-col select-none"
         style={{
           width: `${railWidth}px`,
-          maxHeight: 'calc(100% - 32px)',
+          maxHeight: `calc(100% - ${16 + bottomReservePx}px)`,
         }}
       >
         <div className="flex flex-col max-h-full">

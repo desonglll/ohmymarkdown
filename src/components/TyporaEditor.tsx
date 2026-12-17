@@ -60,6 +60,7 @@ import {
   buildWhiteboardMarkdown,
   spliceBlockAtCursor,
 } from '../features/whiteboard/whiteboardEmbed';
+import { StandByClockWidget } from '../features/clock/StandByClockWidget';
 
 const ImageLightbox = lazy(() =>
   import('./ImageLightbox').then((m) => ({ default: m.ImageLightbox }))
@@ -963,6 +964,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       ? hostWidth >= 1060
       : hostWidth >= 900;
     const hasInlineLeftOutline = outlineOpen && canDockInlineOutline;
+    const [clockReserveHeight, setClockReserveHeight] = useState(132);
+    const showBottomLeftClock =
+      !isMobile &&
+      !isSubpageEditor &&
+      (hasInlineLeftOutline || hostWidth >= settings.maxEditorWidth + 440);
 
     // Latest callback refs so CM6 compartments/listeners never go stale
     const callbacksRef = useRef({
@@ -1645,7 +1651,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             if (
               target &&
               target.closest(
-                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-doc-title, button, input, a'
+                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-doc-title, .typomark-standby-clock, button, input, a'
               )
             ) {
               return false;
@@ -2640,7 +2646,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
         if (
           target?.closest(
-            '.typomark-selection-bubble, .typomark-margin-note, .typomark-ol-popover, .typomark-outline-rail'
+            '.typomark-selection-bubble, .typomark-margin-note, .typomark-ol-popover, .typomark-outline-rail, .typomark-standby-clock'
           )
         ) {
           setHoverSlideBreak(null);
@@ -2787,7 +2793,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           const target = e.target as HTMLElement | null;
           if (
             target?.closest(
-              '.typomark-selection-bubble, .typomark-margin-note, .typomark-slide-flag-overlay, .typomark-doc-outline-rail, .typomark-doc-outline-popover'
+              '.typomark-selection-bubble, .typomark-margin-note, .typomark-slide-flag-overlay, .typomark-doc-outline-rail, .typomark-doc-outline-popover, .typomark-standby-clock'
             )
           ) {
             return;
@@ -2864,6 +2870,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             activeLine={activeLine}
             scrollSpyLine={scrollSpyLine}
             inlineMode={canDockInlineOutline}
+            bottomReservePx={showBottomLeftClock ? clockReserveHeight + 16 : 16}
             isMobile={isMobile}
             allDocuments={allDocuments}
             onOpenWikiLink={onOpenWikiLink}
@@ -2874,6 +2881,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             onToggleUnknownResolved={onToggleUnknownResolved}
             onDeleteUnknown={onDeleteUnknown}
             onClose={onToggleOutline}
+          />
+        ) : null}
+        {showBottomLeftClock ? (
+          <StandByClockWidget
+            onVisibilityHeightChange={setClockReserveHeight}
           />
         ) : null}
         {hasInlineMarginNotes && onSelectNote && onUpdateNote && onDeleteNote ? (
