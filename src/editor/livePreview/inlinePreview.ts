@@ -1750,14 +1750,31 @@ function buildInlineDecorations(
           }).range(line.from)
         );
 
-        // Keep ATX `# ` hidden cleanly in WYSIWYG Live Preview (Typora / Notion standard:
-        // prevents horizontal jump on click; Backspace at heading start strips `# ` cleanly)
-        decos.push(
-          Decoration.replace({}).range(
-            line.from + indentLen,
-            line.from + markerEnd
-          )
-        );
+        const showHeadingMarker =
+          isLineActive ||
+          caretOrHiddenPartSelectionIntersectsRange(
+            state,
+            line.from,
+            line.to,
+            line.from + markerEnd,
+            line.to
+          );
+
+        if (showHeadingMarker) {
+          decos.push(
+            Decoration.mark({ class: 'cm-md-marker' }).range(
+              line.from + indentLen,
+              line.from + markerEnd
+            )
+          );
+        } else {
+          decos.push(
+            Decoration.replace({}).range(
+              line.from + indentLen,
+              line.from + markerEnd
+            )
+          );
+        }
 
         decorateInlineMarkdown(
           view,
@@ -2326,9 +2343,6 @@ export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
 });
 
 export function getHiddenLinePrefixLength(lineText: string): number {
-  const atx = ATX_HEADING_RE.exec(lineText);
-  if (atx) return atx[1].length + atx[2].length + atx[3].length;
-
   const task = TASK_LIST_RE.exec(lineText);
   if (task) return task[1].length + task[2].length + task[4].length;
 
@@ -2346,10 +2360,12 @@ export function getHiddenLinePrefixLength(lineText: string): number {
 
 /**
  * Typora / Notion-grade WYSIWYG cursor guard for hidden line prefixes
- * (list bullets/numbers/checkboxes, ATX `# `, blockquotes `> `):
- * - Clicking to the left of a bullet/number/heading places the caret cleanly at
- *   the start of the text (`◦ |First`), never before the bullet.
- * - Pressing ArrowLeft from `◦ |First` steps smoothly to the end of the previous line.
+ * (list bullets/numbers/checkboxes, blockquotes `> `):
+ * - Clicking to the left of a bullet/number/blockquote places the caret cleanly at
+ *   the start of the text (`◦ |First`), never before the bullet or overlapping the fold toggle.
+ * - Pressing ArrowLeft / C-b from `◦ |First` steps smoothly to the end of the previous line.
+ * - Pressing Home / Cmd+Left / C-a from inside the item snaps cleanly to `◦ |First`.
+ * - ATX headings (`# ` .. `###### `) reveal their `#` markers on active cursor so they are NOT hidden.
  * - Only active in Live Preview (never active in Source Code Mode).
  */
 export const livePreviewLinePrefixGuard: Extension = EditorState.transactionFilter.of(
@@ -2375,13 +2391,18 @@ export const livePreviewLinePrefixGuard: Extension = EditorState.transactionFilt
     if (pos < line.from || pos >= prefixEnd) return tr;
 
     const oldHead = tr.startState.selection.main.head;
-    // Moving left from the start of the item's text -> step cleanly to end of previous line
-    if (oldHead >= prefixEnd && oldHead <= line.to && line.number > 1) {
+    // Moving left (ArrowLeft / C-b) from the exact start of the item's text -> step cleanly to end of previous line
+    if (
+      oldHead === prefixEnd &&
+      line.number > 1 &&
+      !tr.isUserEvent('select.pointer') &&
+      !tr.isUserEvent('move.linestart')
+    ) {
       const prevLine = doc.line(line.number - 1);
       return [tr, { selection: EditorSelection.cursor(prevLine.to), sequential: true }];
     }
 
-    // Clicking left of bullet / ArrowRight from previous line / Home -> snap cleanly to text start
+    // Clicking left of bullet / ArrowRight from previous line / Home / C-a -> snap cleanly to text start
     return [tr, { selection: EditorSelection.cursor(prefixEnd), sequential: true }];
   }
 );

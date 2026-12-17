@@ -1013,4 +1013,47 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     expect(caretOrInteriorSelectionIntersectsRange(dragInnerMath, mathStart, mathEnd)).toBe(true);
     expect(caretOrInteriorSelectionIntersectsRange(selectWholeMath, mathStart, mathEnd)).toBe(false);
   });
+
+  test('ATX heading allows cursor inside ## marker while list C-a snaps to text start and fold toggle never anchors at line.from', async () => {
+    const { getHiddenLinePrefixLength, livePreviewLinePrefixGuard } = await import(
+      '../inlinePreview'
+    );
+    const { createListFoldingExtension, listFoldDecorationsField } = await import(
+      '../listFolding'
+    );
+
+    // ATX headings reveal ## on cursor, so prefix guard must NOT skip ##
+    expect(getHiddenLinePrefixLength('## 二级标题')).toBe(0);
+    expect(getHiddenLinePrefixLength('- 列表项')).toBe(2);
+
+    const doc = '## 二级标题\n- 父列表项\n  - 子列表项';
+    let state = EditorState.create({
+      doc,
+      selection: { anchor: doc.indexOf('父列表项') + 2 },
+      extensions: [livePreviewLinePrefixGuard, createListFoldingExtension()],
+    });
+
+    // Fold toggle widget must anchor at line.to (not line.from) so caret at line start never overlaps it
+    const listLine = state.doc.line(2);
+    const foldDecos = state.field(listFoldDecorationsField);
+    const widgetPositions: number[] = [];
+    foldDecos.between(listLine.from, listLine.to, (from) => {
+      widgetPositions.push(from);
+    });
+    expect(widgetPositions).toEqual([listLine.to]);
+
+    // Pressing C-a (move.linestart) from middle of `- 父列表项` snaps to `父` (never line.from, never prev line!)
+    state = state.update({
+      selection: { anchor: listLine.from },
+      userEvent: 'move.linestart',
+    }).state;
+    expect(state.selection.main.head).toBe(listLine.from + 2);
+
+    // Moving cursor to start of `## 二级标题` stays at 0 (before `## `)
+    state = state.update({
+      selection: { anchor: 0 },
+      userEvent: 'move.linestart',
+    }).state;
+    expect(state.selection.main.head).toBe(0);
+  });
 });

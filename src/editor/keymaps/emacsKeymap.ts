@@ -294,6 +294,7 @@ function moveVertical(
   const cmd = direction === 1 ? 'next-line' : 'prev-line';
   view.dispatch({
     selection: buildMoveSelection(emacs, nextHead, doc.length),
+    userEvent: 'move',
     effects: [
       EditorView.scrollIntoView(nextHead),
       setEmacsStateEffect.of(clearArgPatch(cmd, { goalColumn: goalCol })),
@@ -1286,6 +1287,7 @@ export function handleEmacsKeyEvent(
       const nextHead = Math.max(0, Math.min(doc.length, head + delta));
       view.dispatch({
         selection: buildMoveSelection(emacs, nextHead, doc.length),
+        userEvent: 'move',
         effects: [
           EditorView.scrollIntoView(nextHead),
           setEmacsStateEffect.of(clearArgPatch('forward-char')),
@@ -1299,6 +1301,7 @@ export function handleEmacsKeyEvent(
       const nextHead = Math.max(0, Math.min(doc.length, head + delta));
       view.dispatch({
         selection: buildMoveSelection(emacs, nextHead, doc.length),
+        userEvent: 'move.backward',
         effects: [
           EditorView.scrollIntoView(nextHead),
           setEmacsStateEffect.of(clearArgPatch('backward-char')),
@@ -1322,6 +1325,7 @@ export function handleEmacsKeyEvent(
       const line = doc.lineAt(head);
       view.dispatch({
         selection: buildMoveSelection(emacs, line.from, doc.length),
+        userEvent: 'move.linestart',
         effects: [
           EditorView.scrollIntoView(line.from),
           setEmacsStateEffect.of(clearArgPatch('move-beginning-of-line')),
@@ -1334,6 +1338,7 @@ export function handleEmacsKeyEvent(
       const line = doc.lineAt(head);
       view.dispatch({
         selection: buildMoveSelection(emacs, line.to, doc.length),
+        userEvent: 'move',
         effects: [
           EditorView.scrollIntoView(line.to),
           setEmacsStateEffect.of(clearArgPatch('move-end-of-line')),
@@ -1349,6 +1354,7 @@ export function handleEmacsKeyEvent(
         : findWordForward(text, head, repeat);
       view.dispatch({
         selection: buildMoveSelection(emacs, nextHead, doc.length),
+        userEvent: 'move',
         effects: [
           EditorView.scrollIntoView(nextHead),
           setEmacsStateEffect.of(clearArgPatch('forward-word')),
@@ -1364,6 +1370,7 @@ export function handleEmacsKeyEvent(
         : findWordBackward(text, head, repeat);
       view.dispatch({
         selection: buildMoveSelection(emacs, nextHead, doc.length),
+        userEvent: 'move',
         effects: [
           EditorView.scrollIntoView(nextHead),
           setEmacsStateEffect.of(clearArgPatch('backward-word')),

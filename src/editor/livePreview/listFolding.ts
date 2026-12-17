@@ -259,6 +259,10 @@ class ListFoldToggleWidget extends WidgetType {
     return btn;
   }
 
+  coordsAt(): null {
+    return null;
+  }
+
   ignoreEvent(): boolean {
     return true;
   }
@@ -340,12 +344,15 @@ function buildListFoldDecorations(state: EditorState): DecorationSet {
 
     const isFolded = foldedSet.has(line.from);
 
-    // Subtle hover-only disclosure chevron (0px layout footprint)
+    // Subtle hover-only disclosure chevron (0px layout footprint, positioned via
+    // `position: absolute` relative to `.cm-line`). Anchored at `line.to` (side: 10)
+    // instead of `line.from` so CM6 caret measurement at the start of a list item
+    // can NEVER draw the vertical caret on top of the fold chevron.
     decos.push(
       Decoration.widget({
         widget: new ListFoldToggleWidget(line.from, isFolded),
-        side: -1,
-      }).range(line.from)
+        side: 10,
+      }).range(line.to)
     );
 
     if (isFolded && endLine > ln) {
