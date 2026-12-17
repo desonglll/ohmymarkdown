@@ -230,6 +230,7 @@ export function App() {
     setLeftRailMode,
     livePptOpen,
     setLivePptOpen,
+    docViewports,
     viewportHydratedSeq,
     saveDocViewport,
     toggleSourceMode,
@@ -393,10 +394,12 @@ export function App() {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('pagehide', handleBeforeUnload);
+    window.addEventListener('blur', handleBeforeUnload);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('pagehide', handleBeforeUnload);
+      window.removeEventListener('blur', handleBeforeUnload);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [currentUser, flushBeforeUnload]);
@@ -2040,6 +2043,7 @@ export function App() {
                 }}
                 content={activeDoc.content}
                 remoteUpdateSeq={remoteUpdateSeq}
+                docViewports={docViewports}
                 viewportHydratedSeq={viewportHydratedSeq}
                 onViewportChange={saveDocViewport}
                 settings={settings}

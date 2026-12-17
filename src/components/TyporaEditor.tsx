@@ -152,9 +152,11 @@ export interface TyporaEditorProps {
   onRenameTitle?: (nextTitle: string) => void;
   content: string;
   remoteUpdateSeq: number;
+  /** Cloud-synced per-document cursor & scroll viewports */
+  docViewports?: Record<string, SavedCursorViewport>;
   /** Incremented when cloud workbench viewports hydrate so editor restores exact scroll & cursor */
   viewportHydratedSeq?: number;
-  onViewportChange?: (docId: string, viewport: { anchor: number; head: number; scrollTop: number; updatedAt: number }) => void;
+  onViewportChange?: (docId: string, viewport: SavedCursorViewport) => void;
   settings: EditorSettings;
   onChange: (content: string) => void;
   onActiveLineChange: (line: number) => void;
@@ -216,6 +218,7 @@ interface SavedCursorViewport {
   anchor: number;
   head: number;
   scrollTop: number;
+  topLine?: number;
   updatedAt: number;
 }
 
@@ -308,6 +311,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onRenameTitle,
       content,
       remoteUpdateSeq,
+      docViewports,
       viewportHydratedSeq = 0,
       onViewportChange,
       settings,
@@ -805,6 +809,129 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const selectionBubbleVisibleRef = useRef(false);
     selectionBubbleVisibleRef.current = selectionBubble !== null;
 
+    // Cross-browser viewport restore guards (prevent initial boot / unmeasured height clamping
+    // from clobbering cloud scroll positions with 0, and re-converge after CDN fonts/widgets load)
+    const isRestoringViewportRef = useRef(false);
+    const userInteractedDocRef = useRef(false);
+    const restoreTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+    const pendingRestoreRef = useRef<{ docId: string; saved: SavedCursorViewport } | null>(null);
+
+    const resolveBestSavedViewport = useCallback((targetDocId: string): SavedCursorViewport | null => {
+      if (!targetDocId) return null;
+      const fromLocal = loadSavedCursor(targetDocId);
+      const fromCloud = callbacksRef.current.docViewports?.[targetDocId] ?? null;
+      if (fromCloud && fromLocal) {
+        return (fromCloud.updatedAt ?? 0) >= (fromLocal.updatedAt ?? 0) ? fromCloud : fromLocal;
+      }
+      return fromCloud ?? fromLocal;
+    }, []);
+
+    const cancelViewportRestore = useCallback(() => {
+      isRestoringViewportRef.current = false;
+      pendingRestoreRef.current = null;
+      for (const t of restoreTimersRef.current) clearTimeout(t);
+      restoreTimersRef.current = [];
+    }, []);
+
+    const computeViewportSnapshot = useCallback((targetView: EditorView): SavedCursorViewport => {
+      const sel = targetView.state.selection.main;
+      const scrollTop = Math.max(0, Math.round(targetView.scrollDOM.scrollTop));
+      let topLine = 1;
+      try {
+        const topBlock = targetView.lineBlockAtHeight(scrollTop + 24);
+        topLine = targetView.state.doc.lineAt(topBlock.from).number;
+      } catch {
+        topLine = 1;
+      }
+      return {
+        anchor: sel.anchor,
+        head: sel.head,
+        scrollTop,
+        topLine,
+        updatedAt: Date.now(),
+      };
+    }, []);
+
+    const applyViewportScrollOnce = useCallback(
+      (targetView: EditorView, saved: SavedCursorViewport) => {
+        if (viewRef.current !== targetView) return;
+        const lines = targetView.state.doc.lines;
+        if (typeof saved.topLine === 'number' && saved.topLine > 1 && saved.topLine <= lines) {
+          const lineFrom = targetView.state.doc.line(saved.topLine).from;
+          targetView.dispatch({
+            effects: EditorView.scrollIntoView(lineFrom, { y: 'start', yMargin: 24 }),
+          });
+          // Fine-tune pixel scrollTop only if scrollHeight can accommodate it and line is close
+          if (saved.scrollTop > 0) {
+            const maxScroll = Math.max(
+              0,
+              targetView.scrollDOM.scrollHeight - targetView.scrollDOM.clientHeight
+            );
+            if (maxScroll >= saved.scrollTop && Math.abs(targetView.scrollDOM.scrollTop - saved.scrollTop) < 160) {
+              targetView.scrollDOM.scrollTop = saved.scrollTop;
+            }
+          }
+        } else if (saved.scrollTop > 0) {
+          targetView.scrollDOM.scrollTop = saved.scrollTop;
+          targetView.requestMeasure();
+        } else if (saved.head > 0) {
+          const clampedHead = Math.max(0, Math.min(saved.head, targetView.state.doc.length));
+          if (clampedHead > 0) {
+            targetView.dispatch({
+              effects: EditorView.scrollIntoView(clampedHead, { y: 'center' }),
+            });
+          }
+        }
+      },
+      []
+    );
+
+    const startViewportRestore = useCallback(
+      (
+        targetView: EditorView,
+        targetDocId: string,
+        saved: SavedCursorViewport,
+        autoFocus = false
+      ) => {
+        cancelViewportRestore();
+        isRestoringViewportRef.current = true;
+        pendingRestoreRef.current = { docId: targetDocId, saved };
+
+        const runIfActive = () => {
+          if (
+            !isRestoringViewportRef.current ||
+            viewRef.current !== targetView ||
+            currentDocIdRef.current !== targetDocId
+          ) {
+            return;
+          }
+          applyViewportScrollOnce(targetView, saved);
+        };
+
+        requestAnimationFrame(() => {
+          runIfActive();
+          requestAnimationFrame(() => {
+            runIfActive();
+            if (autoFocus && viewRef.current === targetView && shouldAutoFocusEditor()) {
+              targetView.contentDOM.focus({ preventScroll: true });
+            }
+          });
+        });
+
+        // Re-converge after CDN fonts, KaTeX blocks, Mermaid diagrams, and images settle
+        for (const delayMs of [140, 380]) {
+          restoreTimersRef.current.push(setTimeout(runIfActive, delayMs));
+        }
+        restoreTimersRef.current.push(
+          setTimeout(() => {
+            isRestoringViewportRef.current = false;
+            pendingRestoreRef.current = null;
+          }, 680)
+        );
+      },
+      [applyViewportScrollOnce, cancelViewportRestore]
+    );
+
     // Feishu-style inline right-margin notes geometry state
     const [hostWidth, setHostWidth] = useState<number>(() =>
       typeof window !== 'undefined' ? window.innerWidth : 1280
@@ -843,6 +970,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onClickNote,
       onClearActiveNote,
       onMarginModeChange,
+      docViewports,
       onViewportChange,
       notes,
       activeNoteId,
@@ -868,6 +996,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onClickNote,
       onClearActiveNote,
       onMarginModeChange,
+      docViewports,
       onViewportChange,
       notes,
       activeNoteId,
@@ -1585,19 +1714,19 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       });
 
       let saveCursorTimer: ReturnType<typeof setTimeout> | null = null;
-      const persistCurrentCursorNow = (targetView: EditorView, targetDocId: string) => {
+      const persistCurrentCursorNow = (
+        targetView: EditorView,
+        targetDocId: string,
+        force = false
+      ) => {
         if (!targetDocId) return;
-        const sel = targetView.state.selection.main;
-        const vp = {
-          anchor: sel.anchor,
-          head: sel.head,
-          scrollTop: Math.max(0, Math.round(targetView.scrollDOM.scrollTop)),
-          updatedAt: Date.now(),
-        };
+        if (!force && (!userInteractedDocRef.current || isRestoringViewportRef.current)) return;
+        const vp = computeViewportSnapshot(targetView);
         saveCursorToStorage(targetDocId, vp);
         callbacksRef.current.onViewportChange?.(targetDocId, vp);
       };
       const schedulePersistCursor = (targetView: EditorView) => {
+        if (isRestoringViewportRef.current || !userInteractedDocRef.current) return;
         if (saveCursorTimer !== null) clearTimeout(saveCursorTimer);
         saveCursorTimer = setTimeout(() => {
           saveCursorTimer = null;
@@ -1619,7 +1748,19 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           const lineNum = update.state.doc.lineAt(sel.head).number;
           callbacksRef.current.onActiveLineChange(lineNum);
           setScrollSpyLine(null);
-          schedulePersistCursor(update.view);
+          const isUserTxn = update.transactions.some(
+            (tr) =>
+              tr.isUserEvent('select') ||
+              tr.isUserEvent('input') ||
+              tr.isUserEvent('delete') ||
+              tr.isUserEvent('undo') ||
+              tr.isUserEvent('redo')
+          );
+          if (isUserTxn) {
+            userInteractedDocRef.current = true;
+            cancelViewportRestore();
+            schedulePersistCursor(update.view);
+          }
 
           // Slash command menu detection (`/`) on collapsed caret
           if (sel.from === sel.to && !callbacksRef.current.sourceMode) {
@@ -1753,7 +1894,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
       });
 
-      const savedInitial = loadSavedCursor(docId);
+      const savedInitial = resolveBestSavedViewport(docId);
       const fallbackStart = computeBodyStartOffset(content);
       const initialAnchor = savedInitial
         ? Math.max(0, Math.min(savedInitial.anchor, content.length))
@@ -1870,7 +2011,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             }
           });
         }
-        schedulePersistCursor(view);
+        if (!isRestoringViewportRef.current) {
+          userInteractedDocRef.current = true;
+          schedulePersistCursor(view);
+        }
+      };
+      const onUserInteract = () => {
+        userInteractedDocRef.current = true;
+        if (isRestoringViewportRef.current) {
+          cancelViewportRestore();
+        }
       };
       const onImageLightbox = (event: Event) => {
         const custom = event as CustomEvent<LightboxImagePayload>;
@@ -1898,6 +2048,10 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       const onFontsLoaded = () => {
         if (viewRef.current === view) {
           view.requestMeasure();
+          const pending = pendingRestoreRef.current;
+          if (pending && isRestoringViewportRef.current && pending.docId === currentDocIdRef.current) {
+            requestAnimationFrame(() => applyViewportScrollOnce(view, pending.saved));
+          }
         }
       };
 
@@ -1954,12 +2108,17 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       };
 
       view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+      view.scrollDOM.addEventListener('wheel', onUserInteract, { passive: true });
+      view.scrollDOM.addEventListener('touchstart', onUserInteract, { passive: true });
+      view.dom.addEventListener('pointerdown', onUserInteract, { passive: true });
+      view.dom.addEventListener('keydown', onUserInteract, { passive: true });
       view.dom.addEventListener('mouseover', onWikiMouseOver);
       view.dom.addEventListener('mouseout', onWikiMouseOut);
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
       view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
       window.addEventListener('beforeunload', onBeforeUnload, { capture: true });
       window.addEventListener('pagehide', onBeforeUnload, { capture: true });
+      window.addEventListener('blur', onBeforeUnload, { capture: true });
       document.addEventListener('visibilitychange', onVisibilityHide, { capture: true });
       if (typeof document !== 'undefined' && document.fonts) {
         void document.fonts.ready.then(onFontsLoaded);
@@ -1967,22 +2126,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       }
 
       // Restore exact scroll viewport + active line + auto-focus immediately after layout settles
+      userInteractedDocRef.current = false;
       const restoreRaf1 = requestAnimationFrame(() => {
         const lineNum = view.state.doc.lineAt(view.state.selection.main.head).number;
         callbacksRef.current.onActiveLineChange(lineNum);
         if (savedInitial) {
-          view.scrollDOM.scrollTop = savedInitial.scrollTop;
-          // Re-apply once more on next frame in case widgets/fonts expanded height
-          requestAnimationFrame(() => {
-            if (viewRef.current === view) {
-              if (Math.abs(view.scrollDOM.scrollTop - savedInitial.scrollTop) > 4) {
-                view.scrollDOM.scrollTop = savedInitial.scrollTop;
-              }
-              if (shouldAutoFocusEditor()) {
-                view.contentDOM.focus({ preventScroll: true });
-              }
-            }
-          });
+          startViewportRestore(view, docId, savedInitial, true);
         } else if (shouldAutoFocusEditor()) {
           view.contentDOM.focus({ preventScroll: true });
         }
@@ -1990,17 +2139,23 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
       return () => {
         cancelAnimationFrame(restoreRaf1);
+        cancelViewportRestore();
         clearWikiTimers();
         if (scrollSpyRaf !== null) cancelAnimationFrame(scrollSpyRaf);
         if (saveCursorTimer !== null) clearTimeout(saveCursorTimer);
         persistCurrentCursorNow(view, currentDocIdRef.current);
         view.scrollDOM.removeEventListener('scroll', onScroll);
+        view.scrollDOM.removeEventListener('wheel', onUserInteract);
+        view.scrollDOM.removeEventListener('touchstart', onUserInteract);
+        view.dom.removeEventListener('pointerdown', onUserInteract);
+        view.dom.removeEventListener('keydown', onUserInteract);
         view.dom.removeEventListener('mouseover', onWikiMouseOver);
         view.dom.removeEventListener('mouseout', onWikiMouseOut);
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
         view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
         window.removeEventListener('beforeunload', onBeforeUnload, { capture: true });
         window.removeEventListener('pagehide', onBeforeUnload, { capture: true });
+        window.removeEventListener('blur', onBeforeUnload, { capture: true });
         document.removeEventListener('visibilitychange', onVisibilityHide, { capture: true });
         if (typeof document !== 'undefined' && document.fonts) {
           document.fonts.removeEventListener('loadingdone', onFontsLoaded);
@@ -2016,25 +2171,21 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       const view = viewRef.current;
       if (!view) return;
       if (currentDocIdRef.current !== docId) {
-        // Save outgoing doc's cursor & scrollTop before switching
+        // Save outgoing doc's cursor & scrollTop ONLY if the user actually interacted with it
         const prevDocId = currentDocIdRef.current;
-        if (prevDocId) {
-          const prevSel = view.state.selection.main;
-          const prevVp = {
-            anchor: prevSel.anchor,
-            head: prevSel.head,
-            scrollTop: Math.max(0, Math.round(view.scrollDOM.scrollTop)),
-            updatedAt: Date.now(),
-          };
+        if (prevDocId && userInteractedDocRef.current && !isRestoringViewportRef.current) {
+          const prevVp = computeViewportSnapshot(view);
           saveCursorToStorage(prevDocId, prevVp);
           callbacksRef.current.onViewportChange?.(prevDocId, prevVp);
         }
 
+        cancelViewportRestore();
+        userInteractedDocRef.current = false;
         currentDocIdRef.current = docId;
         lastEmittedContentRef.current = content;
         const currentText = view.state.doc.toString();
 
-        const saved = loadSavedCursor(docId);
+        const saved = resolveBestSavedViewport(docId);
         const fallbackStart = computeBodyStartOffset(content);
         const nextAnchor = saved
           ? Math.max(0, Math.min(saved.anchor, content.length))
@@ -2043,6 +2194,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           ? Math.max(0, Math.min(saved.head, content.length))
           : fallbackStart;
 
+        isRestoringViewportRef.current = true;
         if (currentText !== content) {
           view.dispatch({
             changes: { from: 0, to: currentText.length, insert: content },
@@ -2054,52 +2206,42 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           });
         }
 
-        const targetScrollTop = saved ? saved.scrollTop : 0;
         const lineNum = view.state.doc.lineAt(nextHead).number;
         callbacksRef.current.onActiveLineChange(lineNum);
 
-        requestAnimationFrame(() => {
-          if (viewRef.current !== view) return;
-          view.scrollDOM.scrollTop = targetScrollTop;
-          // Re-apply once more on next frame in case KaTeX/Mermaid/fonts expanded document height
+        if (saved && (saved.scrollTop > 0 || (saved.topLine ?? 1) > 1 || saved.head > fallbackStart)) {
+          startViewportRestore(view, docId, saved, true);
+        } else {
+          view.scrollDOM.scrollTop = 0;
+          isRestoringViewportRef.current = false;
           requestAnimationFrame(() => {
-            if (viewRef.current === view && Math.abs(view.scrollDOM.scrollTop - targetScrollTop) > 4) {
-              view.scrollDOM.scrollTop = targetScrollTop;
+            if (viewRef.current === view && shouldAutoFocusEditor()) {
+              view.contentDOM.focus({ preventScroll: true });
             }
           });
-          if (shouldAutoFocusEditor()) {
-            view.contentDOM.focus({ preventScroll: true });
-          }
-        });
+        }
       }
-    }, [docId, content]);
+    }, [docId, content, cancelViewportRestore, computeViewportSnapshot, resolveBestSavedViewport, startViewportRestore]);
 
     // When cloud workbench viewports hydrate in a new browser after mount, snap to saved scroll & cursor
     useEffect(() => {
       if (viewportHydratedSeq === 0) return;
       const view = viewRef.current;
-      if (!view || !docId) return;
-      const saved = loadSavedCursor(docId);
+      if (!view || !docId || userInteractedDocRef.current) return;
+      const saved = resolveBestSavedViewport(docId);
       if (!saved) return;
       const maxLen = view.state.doc.length;
       const nextAnchor = Math.max(0, Math.min(saved.anchor, maxLen));
       const nextHead = Math.max(0, Math.min(saved.head, maxLen));
       const curSel = view.state.selection.main;
+      isRestoringViewportRef.current = true;
       if (curSel.anchor !== nextAnchor || curSel.head !== nextHead) {
         view.dispatch({ selection: { anchor: nextAnchor, head: nextHead } });
       }
       const lineNum = view.state.doc.lineAt(nextHead).number;
       callbacksRef.current.onActiveLineChange(lineNum);
-      requestAnimationFrame(() => {
-        if (viewRef.current !== view) return;
-        view.scrollDOM.scrollTop = saved.scrollTop;
-        requestAnimationFrame(() => {
-          if (viewRef.current === view && Math.abs(view.scrollDOM.scrollTop - saved.scrollTop) > 4) {
-            view.scrollDOM.scrollTop = saved.scrollTop;
-          }
-        });
-      });
-    }, [viewportHydratedSeq, docId]);
+      startViewportRestore(view, docId, saved, false);
+    }, [viewportHydratedSeq, docId, resolveBestSavedViewport, startViewportRestore]);
 
     // Sync active Note highlight inside CodeMirror cleanly
     useEffect(() => {

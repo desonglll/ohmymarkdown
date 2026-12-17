@@ -1609,10 +1609,20 @@ export class DurableStorageEngine {
         const anchor = typeof e.anchor === 'number' && Number.isFinite(e.anchor) ? Math.max(0, Math.round(e.anchor)) : 0;
         const head = typeof e.head === 'number' && Number.isFinite(e.head) ? Math.max(0, Math.round(e.head)) : anchor;
         const scrollTop = typeof e.scrollTop === 'number' && Number.isFinite(e.scrollTop) ? Math.max(0, Math.round(e.scrollTop)) : 0;
+        const topLine =
+          typeof e.topLine === 'number' && Number.isFinite(e.topLine) && e.topLine >= 1
+            ? Math.round(e.topLine)
+            : undefined;
         const updatedAt = typeof e.updatedAt === 'number' && Number.isFinite(e.updatedAt) ? e.updatedAt : Date.now();
         const prev = merged[docId];
         if (!prev || updatedAt >= prev.updatedAt) {
-          merged[docId] = { anchor, head, scrollTop, updatedAt };
+          merged[docId] = {
+            anchor,
+            head,
+            scrollTop,
+            ...(topLine !== undefined ? { topLine } : {}),
+            updatedAt,
+          };
         }
       }
       // Trim to 60 most recently updated viewports to keep preferences compact

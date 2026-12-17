@@ -409,6 +409,9 @@ function mergeDocViewportsMap(
         anchor: Math.max(0, Math.round(vp.anchor)),
         head: Math.max(0, Math.round(vp.head)),
         scrollTop: Math.max(0, Math.round(vp.scrollTop)),
+        ...(typeof vp.topLine === 'number' && Number.isFinite(vp.topLine) && vp.topLine >= 1
+          ? { topLine: Math.round(vp.topLine) }
+          : {}),
         updatedAt: typeof vp.updatedAt === 'number' ? vp.updatedAt : Date.now(),
       };
     }
@@ -2567,18 +2570,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
 
     saveDocViewport: (docId: string, viewport: DocViewportState) => {
       if (!docId) return;
+      const topLine =
+        typeof viewport.topLine === 'number' && Number.isFinite(viewport.topLine) && viewport.topLine >= 1
+          ? Math.round(viewport.topLine)
+          : undefined;
       const normalized: DocViewportState = {
         anchor: Math.max(0, Math.round(viewport.anchor)),
         head: Math.max(0, Math.round(viewport.head)),
         scrollTop: Math.max(0, Math.round(viewport.scrollTop)),
+        ...(topLine !== undefined ? { topLine } : {}),
         updatedAt: typeof viewport.updatedAt === 'number' ? viewport.updatedAt : Date.now(),
       };
       const prev = get().docViewports[docId];
-      // Skip no-op updates (same cursor and scroll within 4px) to avoid noisy writes
+      // Skip no-op updates (same cursor, topLine, and scroll within 4px) to avoid noisy writes
       if (
         prev &&
         prev.anchor === normalized.anchor &&
         prev.head === normalized.head &&
+        prev.topLine === normalized.topLine &&
         Math.abs(prev.scrollTop - normalized.scrollTop) <= 4
       ) {
         return;
@@ -2586,8 +2595,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       const nextMap = { ...get().docViewports, [docId]: normalized };
       persistDocViewports(nextMap);
       set({ docViewports: nextMap });
-      // Slightly longer debounce (900ms) for smooth scrolling; flushed immediately on unload/tab-switch
-      schedulePreferencesSync({ workbench: { docViewports: { [docId]: normalized } } }, 900);
+      // Fast 450ms debounce for responsive cross-browser sync; flushed immediately on blur/hide/unload
+      schedulePreferencesSync({ workbench: { docViewports: { [docId]: normalized } } }, 450);
     },
 
     toggleSourceMode: () => {

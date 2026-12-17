@@ -106,6 +106,7 @@ export interface DocViewportState {
   anchor: number;
   head: number;
   scrollTop: number;
+  topLine?: number;
   updatedAt: number;
 }
 

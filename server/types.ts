@@ -100,6 +100,8 @@ export interface DocViewportState {
   anchor: number;
   head: number;
   scrollTop: number;
+  /** Exact 1-based Markdown line number at the top of the viewport (cross-browser & responsive safe) */
+  topLine?: number;
   updatedAt: number;
 }
 
