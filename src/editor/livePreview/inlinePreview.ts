@@ -32,6 +32,13 @@ import {
 } from './tableParser';
 import { parseWhiteboardUri } from '../../features/whiteboard/whiteboardEmbed';
 import {
+  formatImageWidthCss,
+  MIN_IMAGE_WIDTH_PX,
+  parseImageSpec,
+  rewriteMarkdownImageWidth,
+  type ImageWidthSpec,
+} from '../../utils/imageSize';
+import {
   getCachedDirectOssUrl,
   invalidateDirectOssUrl,
   isOssMediaUrl,
@@ -441,6 +448,7 @@ class InlineImageWidget extends WidgetType {
     private readonly src: string,
     private readonly title: string | undefined,
     private readonly from: number,
+    private readonly to: number,
     private readonly isStandalone: boolean,
     private readonly getImageUrl?: ResolvedLivePreviewOptions['getImageUrl']
   ) {
@@ -453,31 +461,57 @@ class InlineImageWidget extends WidgetType {
       other.src === this.src &&
       other.title === this.title &&
       other.from === this.from &&
+      other.to === this.to &&
       other.isStandalone === this.isStandalone
     );
   }
 
+  private commitWidth(view: EditorView, nextWidth: ImageWidthSpec | null): void {
+    const docLen = view.state.doc.length;
+    if (this.from < 0 || this.to > docLen || this.from >= this.to) return;
+    const currentToken = view.state.sliceDoc(this.from, this.to);
+    const rewritten = rewriteMarkdownImageWidth(currentToken, nextWidth);
+    if (!rewritten || rewritten === currentToken) return;
+    view.dispatch({
+      changes: { from: this.from, to: this.to, insert: rewritten },
+      userEvent: 'input.image.resize',
+    });
+  }
+
   toDOM(view: EditorView): HTMLElement {
+    const parsed = parseImageSpec(this.alt, this.src);
+    const displayAlt = parsed.displayAlt;
+    const canonicalSrc = parsed.cleanSrc;
+    const widthCss = formatImageWidthCss(parsed.width);
+
     const wrap = document.createElement('span');
     wrap.className = this.isStandalone
       ? 'cm-md-image-widget cm-md-image-block'
       : 'cm-md-image-widget cm-md-image-inline';
 
+    const frame = document.createElement('span');
+    frame.className = widthCss ? 'cm-md-image-frame is-sized' : 'cm-md-image-frame';
+    if (widthCss) {
+      frame.style.width = widthCss;
+    }
+
     const img = document.createElement('img');
     img.className = 'cm-md-image-el';
-    img.alt = this.alt;
+    img.alt = displayAlt;
     if (this.title) img.title = this.title;
     img.loading = 'lazy';
+    img.draggable = false;
 
-    const isPrivateOss = isOssMediaUrl(this.src);
+    const isPrivateOss = isOssMediaUrl(canonicalSrc);
     let retriedOss = false;
+    let suppressNextClick = false;
 
     const showBroken = (): void => {
       wrap.innerHTML = '';
       const placeholder = document.createElement('span');
       placeholder.className = 'cm-md-image-broken';
-      placeholder.textContent = `🖼 ${this.alt || this.src || 'Image unavailable'}`;
-      placeholder.title = `Failed to load image: ${this.src}`;
+      placeholder.textContent = `🖼 ${displayAlt || canonicalSrc || 'Image unavailable'}`;
+      placeholder.title = `Failed to load image: ${canonicalSrc}`;
       wrap.appendChild(placeholder);
       view.requestMeasure();
     };
@@ -497,8 +531,8 @@ class InlineImageWidget extends WidgetType {
       // If a cached/presigned OSS URL expired (e.g. after laptop sleep), refresh once cleanly
       if (isPrivateOss && !retriedOss && this.getImageUrl) {
         retriedOss = true;
-        invalidateDirectOssUrl(this.src);
-        const retryResult = this.getImageUrl(this.src);
+        invalidateDirectOssUrl(canonicalSrc);
+        const retryResult = this.getImageUrl(canonicalSrc);
         if (retryResult && typeof (retryResult as Promise<string | null>).then === 'function') {
           void (retryResult as Promise<string | null>).then((freshUrl) => {
             if (freshUrl && freshUrl !== img.src) {
@@ -518,11 +552,11 @@ class InlineImageWidget extends WidgetType {
     });
 
     if (isPrivateOss) {
-      const cachedOss = getCachedDirectOssUrl(this.src);
+      const cachedOss = getCachedDirectOssUrl(canonicalSrc);
       if (cachedOss) {
         img.src = cachedOss;
       } else if (this.getImageUrl) {
-        const result = this.getImageUrl(this.src);
+        const result = this.getImageUrl(canonicalSrc);
         if (result && typeof (result as Promise<string | null>).then === 'function') {
           void (result as Promise<string | null>).then((url) => {
             applySrc(url);
@@ -531,46 +565,252 @@ class InlineImageWidget extends WidgetType {
           applySrc(result as string | null);
         }
       } else {
-        img.src = this.src;
+        img.src = canonicalSrc;
       }
     } else {
-      const cached = resolvedImageUrlCache.get(this.src);
+      const cached = resolvedImageUrlCache.get(canonicalSrc);
       if (cached) {
         img.src = cached;
-      } else if (this.getImageUrl && (this.src.startsWith('idb://') || !/^(https?:|data:|blob:)/i.test(this.src))) {
-        const result = this.getImageUrl(this.src);
+      } else if (
+        this.getImageUrl &&
+        (canonicalSrc.startsWith('idb://') || !/^(https?:|data:|blob:)/i.test(canonicalSrc))
+      ) {
+        const result = this.getImageUrl(canonicalSrc);
         if (result && typeof (result as Promise<string | null>).then === 'function') {
           void (result as Promise<string | null>).then((url) => {
-            if (url) resolvedImageUrlCache.set(this.src, url);
+            if (url) resolvedImageUrlCache.set(canonicalSrc, url);
             applySrc(url);
           });
         } else {
           const syncUrl = result as string | null;
           if (syncUrl) {
-            resolvedImageUrlCache.set(this.src, syncUrl);
+            resolvedImageUrlCache.set(canonicalSrc, syncUrl);
             img.src = syncUrl;
-          } else if (/^(https?:|data:|blob:|\/|\.)/i.test(this.src)) {
-            img.src = this.src;
+          } else if (/^(https?:|data:|blob:|\/|\.)/i.test(canonicalSrc)) {
+            img.src = canonicalSrc;
           } else {
             showBroken();
           }
         }
       } else {
-        img.src = this.src;
+        img.src = canonicalSrc;
       }
     }
 
-    wrap.appendChild(img);
+    frame.appendChild(img);
 
-    if (this.isStandalone && (this.title || this.alt)) {
+    // Live floating size readout badge (visible only while actively dragging)
+    const sizeBadge = document.createElement('span');
+    sizeBadge.className = 'cm-md-image-size-badge';
+    frame.appendChild(sizeBadge);
+
+    // Notion-grade left & right pill resize handles (zero clutter at rest, appear on hover)
+    const createResizeHandle = (side: 'left' | 'right'): HTMLButtonElement => {
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = `cm-md-image-handle cm-md-image-handle-${side}`;
+      handle.title = '左右拖动调整图片大小 · 双击还原原始尺寸';
+      handle.setAttribute('aria-label', side === 'left' ? '拖动左侧调整图片大小' : '拖动右侧调整图片大小');
+
+      handle.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      handle.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.commitWidth(view, null);
+      });
+
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const startX = e.clientX;
+        const startWidth = Math.max(
+          MIN_IMAGE_WIDTH_PX,
+          Math.round(frame.getBoundingClientRect().width || img.getBoundingClientRect().width || 320)
+        );
+        const containerEl =
+          (wrap.closest('.cm-line') as HTMLElement | null) ??
+          (wrap.parentElement as HTMLElement | null) ??
+          view.contentDOM;
+        const maxWidth = Math.max(
+          MIN_IMAGE_WIDTH_PX,
+          Math.floor(containerEl.getBoundingClientRect().width || 760)
+        );
+        // Standalone images are center-aligned, so multiplying delta by 2 keeps the handle
+        // glued 1:1 under the user's pointer!
+        const factor = this.isStandalone ? 2 : 1;
+        const direction = side === 'right' ? 1 : -1;
+
+        let latestWidthPx = startWidth;
+        let snappedFull = false;
+        let moved = false;
+
+        frame.classList.add('is-resizing', 'is-sized');
+        try {
+          handle.setPointerCapture(e.pointerId);
+        } catch {
+          // Pointer capture may fail in synthetic test environments
+        }
+
+        const updateReadout = (px: number, full: boolean) => {
+          const pct = Math.min(100, Math.max(1, Math.round((px / maxWidth) * 100)));
+          sizeBadge.textContent = full ? `100% · ${px} px` : `${px} px · ${pct}%`;
+        };
+        updateReadout(startWidth, false);
+
+        const onPointerMove = (moveEvt: PointerEvent) => {
+          const dx = (moveEvt.clientX - startX) * direction * factor;
+          if (Math.abs(moveEvt.clientX - startX) > 2) moved = true;
+          const rawNext = Math.round(startWidth + dx);
+          if (rawNext >= maxWidth - 10) {
+            latestWidthPx = maxWidth;
+            snappedFull = true;
+            frame.style.width = '100%';
+            updateReadout(maxWidth, true);
+          } else {
+            latestWidthPx = Math.max(MIN_IMAGE_WIDTH_PX, Math.min(maxWidth, rawNext));
+            snappedFull = false;
+            frame.style.width = `${latestWidthPx}px`;
+            updateReadout(latestWidthPx, false);
+          }
+        };
+
+        const finishDrag = (endEvt: PointerEvent) => {
+          handle.removeEventListener('pointermove', onPointerMove);
+          handle.removeEventListener('pointerup', finishDrag);
+          handle.removeEventListener('pointercancel', finishDrag);
+          try {
+            if (handle.hasPointerCapture(endEvt.pointerId)) {
+              handle.releasePointerCapture(endEvt.pointerId);
+            }
+          } catch {
+            // Ignore
+          }
+          frame.classList.remove('is-resizing');
+          if (moved) {
+            suppressNextClick = true;
+            window.setTimeout(() => {
+              suppressNextClick = false;
+            }, 80);
+            if (snappedFull) {
+              this.commitWidth(view, { value: 100, unit: '%' });
+            } else {
+              this.commitWidth(view, { value: latestWidthPx, unit: 'px' });
+            }
+          }
+          view.requestMeasure();
+        };
+
+        handle.addEventListener('pointermove', onPointerMove);
+        handle.addEventListener('pointerup', finishDrag);
+        handle.addEventListener('pointercancel', finishDrag);
+      });
+
+      return handle;
+    };
+
+    if (this.isStandalone) {
+      frame.appendChild(createResizeHandle('left'));
+    }
+    frame.appendChild(createResizeHandle('right'));
+
+    // Hover floating quick-size & action micro-toolbar (top-right inside frame)
+    if (this.isStandalone) {
+      const toolbar = document.createElement('div');
+      toolbar.className = 'cm-md-image-toolbar';
+      toolbar.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      const presets: Array<{ label: string; spec: ImageWidthSpec | null; title: string }> = [
+        { label: '25%', spec: { value: 25, unit: '%' }, title: '宽度设为 25%' },
+        { label: '50%', spec: { value: 50, unit: '%' }, title: '宽度设为 50%' },
+        { label: '75%', spec: { value: 75, unit: '%' }, title: '宽度设为 75%' },
+        { label: '100%', spec: { value: 100, unit: '%' }, title: '铺满正文宽度 (100%)' },
+        { label: '原图', spec: null, title: '还原图片原始尺寸' },
+      ];
+
+      for (const preset of presets) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isActive =
+          preset.spec === null
+            ? parsed.width === null
+            : parsed.width?.unit === preset.spec.unit && parsed.width?.value === preset.spec.value;
+        btn.className = isActive ? 'cm-md-image-tb-btn is-active' : 'cm-md-image-tb-btn';
+        btn.textContent = preset.label;
+        btn.title = preset.title;
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.commitWidth(view, preset.spec);
+        });
+        toolbar.appendChild(btn);
+      }
+
+      const sep = document.createElement('span');
+      sep.className = 'cm-md-image-tb-sep';
+      toolbar.appendChild(sep);
+
+      const zoomBtn = document.createElement('button');
+      zoomBtn.type = 'button';
+      zoomBtn.className = 'cm-md-image-tb-btn';
+      zoomBtn.textContent = '预览';
+      zoomBtn.title = '大图灯箱预览';
+      zoomBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!img.src) return;
+        view.dom.dispatchEvent(
+          new CustomEvent('typomark:image-lightbox', {
+            bubbles: true,
+            detail: {
+              src: img.currentSrc || img.src,
+              alt: displayAlt,
+              title: this.title,
+              from: this.from,
+            },
+          })
+        );
+      });
+      toolbar.appendChild(zoomBtn);
+
+      const srcBtn = document.createElement('button');
+      srcBtn.type = 'button';
+      srcBtn.className = 'cm-md-image-tb-btn';
+      srcBtn.textContent = '源码';
+      srcBtn.title = '编辑图片 Markdown 源码';
+      srcBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        view.dispatch({
+          selection: { anchor: Math.min(this.from, view.state.doc.length) },
+        });
+        view.focus();
+      });
+      toolbar.appendChild(srcBtn);
+
+      frame.appendChild(toolbar);
+    }
+
+    wrap.appendChild(frame);
+
+    if (this.isStandalone && (this.title || displayAlt)) {
       const caption = document.createElement('span');
       caption.className = 'cm-md-image-caption';
-      caption.textContent = this.title || this.alt;
+      caption.textContent = this.title || displayAlt;
       wrap.appendChild(caption);
     }
 
     img.style.cursor = 'zoom-in';
     img.addEventListener('click', (e) => {
+      if (suppressNextClick) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       if (!img.src) return;
       e.preventDefault();
@@ -580,7 +820,7 @@ class InlineImageWidget extends WidgetType {
           bubbles: true,
           detail: {
             src: img.currentSrc || img.src,
-            alt: this.alt,
+            alt: displayAlt,
             title: this.title,
             from: this.from,
           },
@@ -590,6 +830,11 @@ class InlineImageWidget extends WidgetType {
 
     wrap.addEventListener('mousedown', (e) => {
       const target = e.target as HTMLElement | null;
+      if (target?.closest('.cm-md-image-handle, .cm-md-image-toolbar')) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       // Clicking the image itself opens Lightbox on click; Alt/Cmd+click or clicking caption edits Markdown source
       if (
         target === img &&
@@ -952,6 +1197,7 @@ function decorateInlineMarkdown(
           src,
           title,
           absStart,
+          absEnd,
           isStandalone,
           options.getImageUrl
         ),
@@ -966,6 +1212,7 @@ function decorateInlineMarkdown(
           src,
           title,
           absStart,
+          absEnd,
           isStandalone,
           options.getImageUrl
         )

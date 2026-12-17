@@ -26,6 +26,7 @@ import {
   getWhiteboardThumbnailUrl,
   parseWhiteboardUri,
 } from '@/features/whiteboard/whiteboardEmbed';
+import { formatImageWidthCss, parseImageSpec } from '@/utils/imageSize';
 import { resolveDirectOssUrlsInHtml } from '@/utils/mediaUpload';
 
 export type PdfPageSize = 'A4' | 'Letter';
@@ -416,7 +417,7 @@ function rehypeTyporaEnhancements() {
           }
         }
 
-        // 4. Resolve `whiteboard:<id>` embedded whiteboards to their live SVG thumbnail URL
+        // 4. Resolve `whiteboard:<id>` embedded whiteboards & custom `#w=<px|% >` image widths
         if (
           child.type === 'element' &&
           child.tagName === 'img' &&
@@ -430,6 +431,21 @@ function rehypeTyporaEnhancements() {
               className: ['md-whiteboard-export-img'],
               style: `max-height:${parsedWb.height}px;width:auto;max-width:100%;display:block;margin:14px auto;padding:12px;border-radius:10px;border:1px solid #e5e3dc;background:#ffffff;`,
             };
+          } else {
+            const rawAlt = typeof child.properties.alt === 'string' ? child.properties.alt : '';
+            const parsedImg = parseImageSpec(rawAlt, child.properties.src);
+            const widthCss = formatImageWidthCss(parsedImg.width);
+            if (widthCss) {
+              const existingStyle =
+                typeof child.properties.style === 'string' ? child.properties.style.trim() : '';
+              const nextStyle = `${existingStyle ? `${existingStyle};` : ''}width:${widthCss};max-width:100%;height:auto;`;
+              child.properties = {
+                ...child.properties,
+                src: parsedImg.cleanSrc,
+                alt: parsedImg.displayAlt,
+                style: nextStyle,
+              };
+            }
           }
         }
 

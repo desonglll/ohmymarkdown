@@ -1821,18 +1821,193 @@
   vertical-align: middle;
 }
 
-.cm-md-image-widget img {
+.cm-md-image-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-  box-shadow: var(--shadow-sm);
-  border: 1px solid var(--subtle-border-color);
-  cursor: pointer;
-  transition: box-shadow 0.16s ease, transform 0.16s ease;
+  border-radius: 8px;
 }
 
-.cm-md-image-widget img:hover {
+.cm-md-image-widget img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--subtle-border-color);
+  cursor: zoom-in;
+  transition: box-shadow 0.16s ease, outline-color 0.14s ease;
+}
+
+.cm-md-image-frame.is-sized img {
+  width: 100%;
+}
+
+.cm-md-image-frame:hover img {
   box-shadow: var(--shadow-md);
+}
+
+.cm-md-image-frame.is-resizing img {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+  box-shadow: var(--shadow-md);
+}
+
+/* Notion-style left & right vertical pill resize handles (zero clutter at rest) */
+.cm-md-image-handle {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: clamp(32px, 34%, 72px);
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: ew-resize;
+  opacity: 0;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 140ms ease;
+  z-index: 4;
+}
+
+.cm-md-image-handle::after {
+  content: '';
+  width: 5px;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.cm-md-image-handle-left {
+  left: 4px;
+}
+
+.cm-md-image-handle-right {
+  right: 4px;
+}
+
+.cm-md-image-frame:hover .cm-md-image-handle,
+.cm-md-image-frame.is-resizing .cm-md-image-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cm-md-image-handle:hover::after,
+.cm-md-image-frame.is-resizing .cm-md-image-handle::after {
+  background: var(--accent-color);
+  transform: scaleX(1.22);
+}
+
+/* Hover floating quick-size & action micro-toolbar */
+.cm-md-image-toolbar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: rgba(18, 20, 26, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  transform: translateY(-2px);
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+  z-index: 5;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.cm-md-image-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.cm-md-image-frame:hover .cm-md-image-toolbar {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.cm-md-image-frame.is-resizing .cm-md-image-toolbar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.cm-md-image-tb-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.84);
+  font-family: var(--font-ui-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  height: 22px;
+  padding: 0 6.5px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cm-md-image-tb-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.cm-md-image-tb-btn.is-active {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.cm-md-image-tb-sep {
+  width: 1px;
+  height: 12px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+/* Live pixel/percent size readout badge while actively dragging */
+.cm-md-image-size-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(18, 20, 26, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 100ms ease;
+  z-index: 6;
+  box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.45);
+}
+
+.cm-md-image-frame.is-resizing .cm-md-image-size-badge {
+  opacity: 1;
 }
 
 .cm-md-image-widget figcaption,

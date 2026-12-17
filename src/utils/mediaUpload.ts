@@ -1,3 +1,5 @@
+import { stripImageWidthHash } from './imageSize';
+
 export const TARGET_IMAGE_MAX_BYTES = 200 * 1024; // 200 KB target
 const DEFAULT_MAX_DIMENSION = 1920;
 const MIN_DIMENSION = 560;
@@ -57,9 +59,10 @@ export function formatFileSize(bytes: number): string {
  * (canonical URL without an active query signature).
  */
 export function isOssMediaUrl(rawUrl: string): boolean {
-  if (!rawUrl || !rawUrl.startsWith('https://')) return false;
+  const canonical = stripImageWidthHash(rawUrl);
+  if (!canonical || !canonical.startsWith('https://')) return false;
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(canonical);
     return (
       /\.oss-[a-z0-9-]+\.aliyuncs\.com$/i.test(parsed.hostname) &&
       parsed.pathname.startsWith('/uploads/')
@@ -70,8 +73,9 @@ export function isOssMediaUrl(rawUrl: string): boolean {
 }
 
 export function cacheDirectReadUrl(canonicalUrl: string, signedUrl: string, expiresAt?: number): void {
-  if (!canonicalUrl || !signedUrl) return;
-  signedReadCache.set(canonicalUrl, {
+  const cleanKey = stripImageWidthHash(canonicalUrl);
+  if (!cleanKey || !signedUrl) return;
+  signedReadCache.set(cleanKey, {
     signedUrl,
     expiresAt: expiresAt ?? Date.now() + 55 * 60 * 1000,
   });
@@ -82,9 +86,10 @@ export function cacheDirectReadUrl(canonicalUrl: string, signedUrl: string, expi
  * or `null` if not cached or close to expiry.
  */
 export function getCachedDirectOssUrl(rawUrl: string): string | null {
-  if (!isOssMediaUrl(rawUrl)) return null;
-  if (rawUrl.includes('Signature=')) return rawUrl;
-  const cached = signedReadCache.get(rawUrl);
+  const cleanUrl = stripImageWidthHash(rawUrl);
+  if (!isOssMediaUrl(cleanUrl)) return null;
+  if (cleanUrl.includes('Signature=')) return cleanUrl;
+  const cached = signedReadCache.get(cleanUrl);
   if (cached && cached.expiresAt - 120_000 > Date.now()) {
     return cached.signedUrl;
   }
@@ -96,7 +101,7 @@ export function getCachedDirectOssUrl(rawUrl: string): string | null {
  * caused by an expired signature after laptop sleep).
  */
 export function invalidateDirectOssUrl(rawUrl: string): void {
-  signedReadCache.delete(rawUrl);
+  signedReadCache.delete(stripImageWidthHash(rawUrl));
 }
 
 /**
@@ -105,15 +110,16 @@ export function invalidateDirectOssUrl(rawUrl: string): void {
  * when public-read). Zero image/file bytes pass through the backend!
  */
 export async function resolveDirectOssUrl(rawUrl: string): Promise<string> {
-  if (!isOssMediaUrl(rawUrl)) return rawUrl;
+  const cleanUrl = stripImageWidthHash(rawUrl);
+  if (!isOssMediaUrl(cleanUrl)) return rawUrl;
 
   // Already signed
-  if (rawUrl.includes('Signature=')) return rawUrl;
+  if (cleanUrl.includes('Signature=')) return cleanUrl;
 
-  const cachedUrl = getCachedDirectOssUrl(rawUrl);
+  const cachedUrl = getCachedDirectOssUrl(cleanUrl);
   if (cachedUrl) return cachedUrl;
 
-  const existing = inFlightReadRequests.get(rawUrl);
+  const existing = inFlightReadRequests.get(cleanUrl);
   if (existing) return existing;
 
   const promise = (async () => {
@@ -122,29 +128,29 @@ export async function resolveDirectOssUrl(rawUrl: string): Promise<string> {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: rawUrl }),
+        body: JSON.stringify({ url: cleanUrl }),
       });
-      if (!res.ok) return rawUrl;
+      if (!res.ok) return cleanUrl;
       const data = (await res.json()) as {
         signedUrl?: string | null;
         expiresAt?: number | null;
       };
       if (data.signedUrl) {
-        signedReadCache.set(rawUrl, {
+        signedReadCache.set(cleanUrl, {
           signedUrl: data.signedUrl,
           expiresAt: data.expiresAt ?? Date.now() + 55 * 60 * 1000,
         });
         return data.signedUrl;
       }
-      return rawUrl;
+      return cleanUrl;
     } catch {
-      return rawUrl;
+      return cleanUrl;
     } finally {
-      inFlightReadRequests.delete(rawUrl);
+      inFlightReadRequests.delete(cleanUrl);
     }
   })();
 
-  inFlightReadRequests.set(rawUrl, promise);
+  inFlightReadRequests.set(cleanUrl, promise);
   return promise;
 }
 
