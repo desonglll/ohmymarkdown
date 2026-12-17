@@ -372,21 +372,35 @@ function fallbackCopyText(text: string): void {
   ta.remove();
 }
 
+function isRangeInsideSelection(state: EditorState, from: number, to: number): boolean {
+  for (const r of state.selection.ranges) {
+    if (!r.empty && r.from < to && r.to > from) {
+      return true;
+    }
+  }
+  return false;
+}
+
 class InlineMathWidget extends WidgetType {
   constructor(
     private readonly tex: string,
-    private readonly from: number
+    private readonly from: number,
+    private readonly selected = false
   ) {
     super();
   }
 
   eq(other: InlineMathWidget): boolean {
-    return other.tex === this.tex && other.from === this.from;
+    return (
+      other.tex === this.tex &&
+      other.from === this.from &&
+      other.selected === this.selected
+    );
   }
 
   toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span');
-    span.className = 'cm-md-math-inline';
+    span.className = this.selected ? 'cm-md-math-inline cm-md-selected' : 'cm-md-math-inline';
     try {
       span.innerHTML = katex.renderToString(this.tex, {
         displayMode: false,
@@ -558,7 +572,8 @@ class FootnoteRefWidget extends WidgetType {
     private readonly id: string,
     private readonly from: number,
     private readonly defLine?: number,
-    private readonly onJumpToLine?: (line: number) => void
+    private readonly onJumpToLine?: (line: number) => void,
+    private readonly selected = false
   ) {
     super();
   }
@@ -567,13 +582,14 @@ class FootnoteRefWidget extends WidgetType {
     return (
       other.id === this.id &&
       other.from === this.from &&
-      other.defLine === this.defLine
+      other.defLine === this.defLine &&
+      other.selected === this.selected
     );
   }
 
   toDOM(view: EditorView): HTMLElement {
     const sup = document.createElement('sup');
-    sup.className = 'cm-md-footnote-ref';
+    sup.className = this.selected ? 'cm-md-footnote-ref cm-md-selected' : 'cm-md-footnote-ref';
     sup.textContent = `[${this.id}]`;
     sup.title = this.defLine
       ? `Jump to footnote [^${this.id}] (line ${this.defLine})`
@@ -612,18 +628,23 @@ class FootnoteRefWidget extends WidgetType {
 class EmojiWidget extends WidgetType {
   constructor(
     private readonly emoji: string,
-    private readonly shortcode: string
+    private readonly shortcode: string,
+    private readonly selected = false
   ) {
     super();
   }
 
   eq(other: EmojiWidget): boolean {
-    return other.emoji === this.emoji && other.shortcode === this.shortcode;
+    return (
+      other.emoji === this.emoji &&
+      other.shortcode === this.shortcode &&
+      other.selected === this.selected
+    );
   }
 
   toDOM(): HTMLElement {
     const span = document.createElement('span');
-    span.className = 'cm-md-emoji';
+    span.className = this.selected ? 'cm-md-emoji cm-md-selected' : 'cm-md-emoji';
     span.title = this.shortcode;
     span.textContent = this.emoji;
     return span;
@@ -826,7 +847,7 @@ function decorateInlineMarkdown(
       collector.addReplace(
         absStart,
         absEnd,
-        new InlineMathWidget(tex, absStart)
+        new InlineMathWidget(tex, absStart, isRangeInsideSelection(state, absStart, absEnd))
       );
       if (tex.length <= 80) {
         glueKinsokuAround(collector, lineText, lineFrom, start, end);
@@ -952,7 +973,8 @@ function decorateInlineMarkdown(
           id,
           absStart,
           footnoteDefs.get(id),
-          options.onJumpToLine
+          options.onJumpToLine,
+          isRangeInsideSelection(state, absStart, absEnd)
         )
       );
       glueKinsokuAround(collector, lineText, lineFrom, start, end);
@@ -1233,7 +1255,11 @@ function decorateInlineMarkdown(
 
     const active = caretIntersectsRange(state, absStart, absEnd);
     if (!active) {
-      collector.addReplace(absStart, absEnd, new EmojiWidget(emoji, m[0]));
+      collector.addReplace(
+        absStart,
+        absEnd,
+        new EmojiWidget(emoji, m[0], isRangeInsideSelection(state, absStart, absEnd))
+      );
       glueKinsokuAround(collector, lineText, lineFrom, start, end);
     }
   }

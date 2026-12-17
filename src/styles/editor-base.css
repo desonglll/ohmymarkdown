@@ -156,16 +156,43 @@
   margin-left: -0.9px;
 }
 
+/* Suppress CodeMirror 6's `.cm-selectionBackground` layer which abruptly morphs
+   from tight per-line boxes on 1-2 lines into a giant full-width block covering
+   line-spacing & hanging list indents once a selection spans 3+ wrapped lines.
+   Instead, render 100% consistent inline text-height selection via `.cm-md-selected`. */
 .cm-editor .cm-selectionBackground,
-.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
-.cm-editor ::selection {
+.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background-color: transparent !important;
+}
+
+.cm-editor .cm-content ::selection {
+  background-color: transparent !important;
+}
+
+/* Preserve crisp native selection inside inputs & interactive block widgets */
+.cm-editor input::selection,
+.cm-editor textarea::selection,
+.cm-editor .cm-vs-code-widget ::selection,
+.cm-editor .cm-md-table-widget ::selection {
   background-color: var(--selection-bg) !important;
+}
+
+.cm-editor .cm-md-selected {
+  background-color: var(--selection-bg);
+  padding: 1.5px 0;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.cm-editor .cm-md-selected .cm-md-selected {
+  background-color: transparent;
+  padding: 0;
 }
 
 /* Selected text inside spans that paint their own inline background (==highlight==,
    `code`, <kbd>, note anchors, search matches) must visibly show the wine-red
-   selection background above the inline mark's background, since CM6's
-   .cm-selectionLayer sits behind .cm-content. */
+   selection background above the inline mark's background. */
 .cm-editor .cm-md-highlight.cm-md-selected,
 .cm-editor .cm-md-highlight .cm-md-selected,
 .cm-editor .cm-md-code.cm-md-selected,
