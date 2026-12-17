@@ -1971,10 +1971,17 @@
   color: var(--ui-success, #059669);
 }
 
-.cm-md-whiteboard-btn-done {
+.cm-md-whiteboard-btn-done,
+.cm-md-whiteboard-btn-edit {
   border-color: var(--ui-border, #e5e3dc);
   background-color: var(--ui-surface-elevated, #ffffff);
   color: var(--ui-ink, #111111);
+}
+
+.cm-md-whiteboard-btn-done:hover,
+.cm-md-whiteboard-btn-edit:hover {
+  border-color: var(--ui-border-strong, #c9c6bc);
+  background-color: var(--ui-surface-hover, #f4f3ef);
 }
 
 .cm-md-whiteboard-header-right {
@@ -2034,7 +2041,7 @@
   justify-content: center;
   width: 100%;
   min-height: 180px;
-  padding: 16px;
+  padding: 0;
   cursor: pointer;
   overflow: hidden;
   background-color: var(--ui-surface-elevated, #ffffff);
@@ -2045,8 +2052,39 @@
   background-size: 18px 18px;
 }
 
+.cm-md-whiteboard-card.has-preview:not(.is-interactive) .cm-md-whiteboard-stage {
+  cursor: grab;
+  touch-action: none;
+}
+
+.cm-md-whiteboard-card.has-preview:not(.is-interactive) .cm-md-whiteboard-stage.is-panning {
+  cursor: grabbing;
+}
+
+.cm-md-whiteboard-viewport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+}
+
 [data-theme='night'] .cm-md-whiteboard-card.has-preview .cm-md-whiteboard-stage {
   background-color: #f8f8f6;
+}
+
+[data-theme='night'] .cm-md-whiteboard-card.has-preview .cm-md-whiteboard-zoom-bar {
+  background-color: rgba(255, 255, 255, 0.92);
+  border-color: #dddbd4;
+}
+
+[data-theme='night'] .cm-md-whiteboard-card.has-preview .cm-md-whiteboard-zoom-btn,
+[data-theme='night'] .cm-md-whiteboard-card.has-preview .cm-md-whiteboard-zoom-pct {
+  color: #262522;
 }
 
 .cm-md-whiteboard-thumb {
@@ -2056,11 +2094,66 @@
   height: auto;
   object-fit: contain;
   pointer-events: none;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.cm-md-whiteboard-stage:hover .cm-md-whiteboard-thumb {
-  transform: scale(1.012);
+.cm-md-whiteboard-zoom-bar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--ui-surface-elevated, #ffffff) 92%, transparent);
+  border: 1px solid var(--ui-border, #e5e3dc);
+  box-shadow: 0 4px 14px -4px rgba(17, 17, 17, 0.16);
+  backdrop-filter: blur(8px);
+  z-index: 4;
+  user-select: none;
+  opacity: 0.88;
+  transition: opacity 150ms ease, box-shadow 160ms ease;
+}
+
+.cm-md-whiteboard-card.has-preview:not(.is-interactive) .cm-md-whiteboard-zoom-bar {
+  display: inline-flex;
+}
+
+.cm-md-whiteboard-card:hover .cm-md-whiteboard-zoom-bar {
+  opacity: 1;
+}
+
+.cm-md-whiteboard-zoom-btn,
+.cm-md-whiteboard-zoom-pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink-body, #3c3a35);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.cm-md-whiteboard-zoom-btn {
+  width: 24px;
+}
+
+.cm-md-whiteboard-zoom-pct {
+  min-width: 44px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-md-whiteboard-zoom-btn:hover,
+.cm-md-whiteboard-zoom-pct:hover {
+  background-color: var(--ui-surface-hover, rgba(17, 17, 17, 0.07));
+  color: var(--ui-ink, #111111);
 }
 
 .cm-md-whiteboard-empty {

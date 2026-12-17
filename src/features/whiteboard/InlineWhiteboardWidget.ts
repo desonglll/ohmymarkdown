@@ -268,13 +268,22 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
     sourceBtn.textContent = '源码';
     sourceBtn.title = '编辑原始 Markdown 引用行';
 
+    const inlineEditBtn = document.createElement('button');
+    inlineEditBtn.type = 'button';
+    inlineEditBtn.className = 'cm-md-whiteboard-btn cm-md-whiteboard-btn-edit';
+    inlineEditBtn.innerHTML =
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>' +
+      '</svg><span>原地编辑</span>';
+    inlineEditBtn.title = '在此小窗内开启完整 Excalidraw 编辑功能';
+
     const doneBtn = document.createElement('button');
     doneBtn.type = 'button';
     doneBtn.className = 'cm-md-whiteboard-btn cm-md-whiteboard-btn-subtle cm-md-whiteboard-btn-done';
     doneBtn.style.display = 'none';
     doneBtn.innerHTML =
-      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>完成</span>';
-    doneBtn.title = '保存并收起为轻量预览图';
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>完成编辑</span>';
+    doneBtn.title = '保存并返回自由拖动观看模式';
 
     const expandBtn = document.createElement('button');
     expandBtn.type = 'button';
@@ -287,6 +296,7 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       '</svg><span>放大全屏</span>';
 
     rightGroup.appendChild(sourceBtn);
+    rightGroup.appendChild(inlineEditBtn);
     rightGroup.appendChild(doneBtn);
     rightGroup.appendChild(expandBtn);
     header.appendChild(leftGroup);
@@ -294,11 +304,14 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
     card.appendChild(header);
 
     // -----------------------------------------------------------------------
-    // Stage: Preview Thumbnail + In-Place Full Interactive Excalidraw Host
+    // Stage: Direct Pan/Zoom Viewer (Default) + Explicit In-Place Excalidraw Host
     // -----------------------------------------------------------------------
     const stage = document.createElement('div');
     stage.className = 'cm-md-whiteboard-stage';
     stage.style.height = `${this.height}px`;
+
+    const viewportLayer = document.createElement('div');
+    viewportLayer.className = 'cm-md-whiteboard-viewport';
 
     const img = document.createElement('img');
     img.className = 'cm-md-whiteboard-thumb';
@@ -306,6 +319,7 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
     img.draggable = false;
     img.decoding = 'async';
     img.style.display = 'none';
+    viewportLayer.appendChild(img);
 
     const emptyState = document.createElement('div');
     emptyState.className = 'cm-md-whiteboard-empty';
@@ -314,12 +328,47 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<rect x="3" y="3" width="8" height="8" rx="2"/><circle cx="17.5" cy="7.5" r="4"/><polygon points="7 14 12 21 2 21 7 14"/><path d="M14 15h7v6h-7z"/>' +
       '</svg></div>' +
-      '<div class="cm-md-whiteboard-empty-title">空白白板 · 点击直接在小窗内绘制或拖动</div>' +
-      '<div class="cm-md-whiteboard-empty-sub">支持完整 Excalidraw 能力 · 右上角「放大全屏」进入正式窗口</div>';
+      '<div class="cm-md-whiteboard-empty-title">空白白板 · 点击「原地编辑」或「放大全屏」开始绘制</div>' +
+      '<div class="cm-md-whiteboard-empty-sub">绘制后默认进入观看模式，支持直接拖动平移与缩放查看</div>';
 
-    const hoverCta = document.createElement('div');
-    hoverCta.className = 'cm-md-whiteboard-stage-hint';
-    hoverCta.textContent = '点击在小窗内直接编辑 · 右上角可放大全屏';
+    // Floating Viewer Pan/Zoom Toolbar (Bottom-Right)
+    const zoomBar = document.createElement('div');
+    zoomBar.className = 'cm-md-whiteboard-zoom-bar';
+
+    const zoomOutBtn = document.createElement('button');
+    zoomOutBtn.type = 'button';
+    zoomOutBtn.className = 'cm-md-whiteboard-zoom-btn';
+    zoomOutBtn.title = '缩小画布';
+    zoomOutBtn.setAttribute('aria-label', 'Zoom out');
+    zoomOutBtn.textContent = '−';
+
+    const zoomResetBtn = document.createElement('button');
+    zoomResetBtn.type = 'button';
+    zoomResetBtn.className = 'cm-md-whiteboard-zoom-pct';
+    zoomResetBtn.title = '重置为 100% 并居中';
+    zoomResetBtn.textContent = '100%';
+
+    const zoomInBtn = document.createElement('button');
+    zoomInBtn.type = 'button';
+    zoomInBtn.className = 'cm-md-whiteboard-zoom-btn';
+    zoomInBtn.title = '放大画布';
+    zoomInBtn.setAttribute('aria-label', 'Zoom in');
+    zoomInBtn.textContent = '+';
+
+    const fitBtn = document.createElement('button');
+    fitBtn.type = 'button';
+    fitBtn.className = 'cm-md-whiteboard-zoom-btn';
+    fitBtn.title = '居中复位（或双击画布）';
+    fitBtn.setAttribute('aria-label', 'Reset pan and zoom');
+    fitBtn.innerHTML =
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="3"/><path d="M12 2v4"/><path d="M12 18v4"/><path d="M2 12h4"/><path d="M18 12h4"/>' +
+      '</svg>';
+
+    zoomBar.appendChild(zoomOutBtn);
+    zoomBar.appendChild(zoomResetBtn);
+    zoomBar.appendChild(zoomInBtn);
+    zoomBar.appendChild(fitBtn);
 
     const liveHost = document.createElement('div');
     liveHost.className = 'cm-md-whiteboard-live-host';
@@ -329,9 +378,9 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
     sizeBadge.className = 'cm-md-whiteboard-size-badge';
     sizeBadge.textContent = `${this.height} px`;
 
-    stage.appendChild(img);
+    stage.appendChild(viewportLayer);
     stage.appendChild(emptyState);
-    stage.appendChild(hoverCta);
+    stage.appendChild(zoomBar);
     stage.appendChild(liveHost);
     stage.appendChild(sizeBadge);
     card.appendChild(stage);
@@ -375,6 +424,44 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
 
     const loadThumbnail = (version?: number) => {
       img.src = getWhiteboardThumbnailUrl(ctrl.boardId, version);
+    };
+
+    // -----------------------------------------------------------------------
+    // Default Viewer Pan & Zoom State (No Click Needed — Drag Immediately!)
+    // -----------------------------------------------------------------------
+    let panX = 0;
+    let panY = 0;
+    let zoom = 1;
+    const MIN_ZOOM = 0.25;
+    const MAX_ZOOM = 5;
+
+    const applyViewerTransform = () => {
+      viewportLayer.style.transform = `translate3d(${panX.toFixed(1)}px, ${panY.toFixed(1)}px, 0) scale(${zoom.toFixed(4)})`;
+      zoomResetBtn.textContent = `${Math.round(zoom * 100)}%`;
+      stage.style.backgroundPosition = `${Math.round(panX)}px ${Math.round(panY)}px`;
+    };
+
+    const resetViewerTransform = () => {
+      panX = 0;
+      panY = 0;
+      zoom = 1;
+      applyViewerTransform();
+    };
+
+    const zoomByFactor = (factor: number, anchorClientX?: number, anchorClientY?: number) => {
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * factor));
+      if (Math.abs(nextZoom - zoom) < 0.0005) return;
+
+      if (typeof anchorClientX === 'number' && typeof anchorClientY === 'number') {
+        const rect = stage.getBoundingClientRect();
+        const cx = anchorClientX - (rect.left + rect.width / 2);
+        const cy = anchorClientY - (rect.top + rect.height / 2);
+        const ratio = nextZoom / zoom;
+        panX = cx - (cx - panX) * ratio;
+        panY = cy - (cy - panY) * ratio;
+      }
+      zoom = nextZoom;
+      applyViewerTransform();
     };
 
     img.onload = () => {
@@ -443,6 +530,8 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       liveHost.innerHTML = '';
       card.classList.remove('is-interactive');
       doneBtn.style.display = 'none';
+      inlineEditBtn.style.display = 'inline-flex';
+      viewportLayer.style.display = 'flex';
       stage.style.height = `${ctrl.savedHeight}px`;
       updateStatusBadge('saved');
       loadThumbnail(getWhiteboardThumbnailVersion(ctrl.boardId) || Date.now());
@@ -453,7 +542,9 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       ctrl.interactive = true;
       ctrl.mounting = true;
       card.classList.add('is-interactive');
+      inlineEditBtn.style.display = 'none';
       doneBtn.style.display = 'inline-flex';
+      viewportLayer.style.display = 'none';
       img.style.display = 'none';
       emptyState.style.display = 'none';
       liveHost.style.display = 'block';
@@ -544,6 +635,12 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       });
     });
 
+    inlineEditBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      enterInteractiveMode();
+    });
+
     doneBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -556,16 +653,112 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       void triggerExpandFullscreen();
     });
 
-    let interactingChrome = false;
-
-    // Clicking the preview stage enters full in-place Excalidraw interactive mini window!
-    stage.addEventListener('click', (e) => {
-      if (ctrl.interactive || interactingChrome) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    // Viewer Zoom Bar Buttons
+    zoomBar.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    zoomOutBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      enterInteractiveMode();
+      zoomByFactor(0.8);
     });
+    zoomInBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      zoomByFactor(1.25);
+    });
+    zoomResetBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetViewerTransform();
+    });
+    fitBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetViewerTransform();
+    });
+
+    let interactingChrome = false;
+
+    // Default Watch/Viewer Mode: Direct Drag-to-Pan & Pinch/Cmd+Wheel Zoom!
+    // Never enters full edit mode on click — only when clicking "原地编辑" button!
+    stage.addEventListener('pointerdown', (e) => {
+      if (ctrl.interactive || interactingChrome) return;
+      if (e.button !== 0) return;
+      if ((e.target as HTMLElement | null)?.closest('.cm-md-whiteboard-zoom-bar, button')) {
+        return;
+      }
+
+      // If completely blank (no preview yet), clicking empty canvas gently opens inline editor
+      if (!card.classList.contains('has-preview')) {
+        e.preventDefault();
+        e.stopPropagation();
+        enterInteractiveMode();
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        stage.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore unsupported capture
+      }
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startPanX = panX;
+      const startPanY = panY;
+      stage.classList.add('is-panning');
+
+      const onPanMove = (moveEv: PointerEvent) => {
+        panX = startPanX + (moveEv.clientX - startX);
+        panY = startPanY + (moveEv.clientY - startY);
+        applyViewerTransform();
+      };
+
+      const finishPan = (upEv: PointerEvent) => {
+        stage.removeEventListener('pointermove', onPanMove);
+        stage.removeEventListener('pointerup', finishPan);
+        stage.removeEventListener('pointercancel', finishPan);
+        try {
+          if (stage.hasPointerCapture(upEv.pointerId)) {
+            stage.releasePointerCapture(upEv.pointerId);
+          }
+        } catch {
+          // Ignore
+        }
+        stage.classList.remove('is-panning');
+      };
+
+      stage.addEventListener('pointermove', onPanMove);
+      stage.addEventListener('pointerup', finishPan);
+      stage.addEventListener('pointercancel', finishPan);
+    });
+
+    // Double-click in watch mode resets pan & zoom cleanly back to 100% centered
+    stage.addEventListener('dblclick', (e) => {
+      if (ctrl.interactive || !card.classList.contains('has-preview')) return;
+      if ((e.target as HTMLElement | null)?.closest('.cm-md-whiteboard-zoom-bar, button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      resetViewerTransform();
+    });
+
+    // Pinch-to-zoom (trackpad sends ctrlKey:true) or Cmd/Ctrl + Wheel zooms around cursor;
+    // normal vertical mouse-wheel scrolling passes straight through to the Markdown document!
+    stage.addEventListener(
+      'wheel',
+      (e) => {
+        if (ctrl.interactive || !card.classList.contains('has-preview')) return;
+        if (!(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const factor = Math.exp(-e.deltaY * 0.008);
+        zoomByFactor(factor, e.clientX, e.clientY);
+      },
+      { passive: false }
+    );
 
     // -----------------------------------------------------------------------
     // 1. Vertical Resize Handle (with setPointerCapture for rock-solid Safari/Chrome drag)
