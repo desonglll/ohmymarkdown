@@ -145,7 +145,8 @@ export const AiSteeringFloatingBar: React.FC<AiSteeringFloatingBarProps> = ({
   return (
     <div
       ref={panelRef}
-      className="fixed z-50 rounded-xl border overflow-hidden select-none"
+      data-print-hide="true"
+      className="typomark-ai-steering-bar fixed z-50 rounded-xl border overflow-hidden select-none"
       style={{
         left: `${left}px`,
         top: `${top}px`,

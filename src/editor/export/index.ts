@@ -23,12 +23,42 @@ import {
 import { stripNotesComment } from '@/editor/notes/noteStore';
 import { transformWikiLinksToHtml } from '@/editor/subpages/subpageModel';
 
+export type PdfPageSize = 'A4' | 'Letter';
+export type PdfMarginPreset = 'normal' | 'compact' | 'wide';
+
+export interface PrintPdfOptions {
+  /** Paper size for `@page` (default: `'A4'`) */
+  pageSize?: PdfPageSize;
+  /** Margin preset: `normal` (18mm/16mm), `compact` (12mm), `wide` (24mm/22mm) */
+  margin?: PdfMarginPreset;
+  /** Prepend filename/title as `<h1>` when the document does not start with one (default: `true`) */
+  includeTitle?: boolean;
+  /** Apply 2em Chinese first-line indent on body prose paragraphs */
+  paragraphIndent?: boolean;
+  /** Base screen/print font size in px (mapped cleanly to print pt scale) */
+  fontSize?: number;
+  /** Active body font stack (inherited from editor preferences when available) */
+  fontBody?: string;
+  /** Active heading font stack */
+  fontHeading?: string;
+  /** Active monospace font stack */
+  fontMono?: string;
+  /** Render subtle running header (document title) and page counter via `@page` margin boxes (default: `true`) */
+  showHeaderFooter?: boolean;
+  /** Start each subsequent H1 section on a new page (default: `false`) */
+  pageBreakBeforeH1?: boolean;
+}
+
 export interface RenderMarkdownOptions {
   standalone?: boolean;
   title?: string;
   theme?: TyporaTheme;
   /** When true, prepends the filename/title as an <h1> if the body doesn't already start with one */
   includeDefaultTitle?: boolean;
+  /** Optional print/PDF typography & pagination overrides for standalone HTML */
+  printOptions?: PrintPdfOptions;
+  /** When true, omits external CDN `<script>`/`<link>` tags (used by local print iframe which injects bundled KaTeX & pre-rendered Mermaid SVGs) */
+  forLocalPrint?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -260,6 +290,7 @@ function rehypeTyporaEnhancements() {
         }
 
         // 2. Transform Mermaid fenced code blocks into <pre class="mermaid">
+        //    and annotate normal fenced code blocks with `data-lang` + `md-code-short`
         if (
           child.type === 'element' &&
           child.tagName === 'pre' &&
@@ -270,12 +301,16 @@ function rehypeTyporaEnhancements() {
         ) {
           const codeEl = child.children[0];
           const classNames = codeEl.properties?.className;
-          const isMermaid =
-            (Array.isArray(classNames) &&
-              classNames.includes('language-mermaid')) ||
-            classNames === 'language-mermaid';
-          if (isMermaid) {
-            const rawCode = extractTextFromHast(codeEl);
+          const classList = Array.isArray(classNames)
+            ? classNames.map(String)
+            : typeof classNames === 'string'
+              ? classNames.split(/\s+/)
+              : [];
+          const langClass = classList.find((c) => c.startsWith('language-'));
+          const lang = langClass ? langClass.slice('language-'.length).toLowerCase() : '';
+          const rawCode = extractTextFromHast(codeEl);
+
+          if (lang === 'mermaid') {
             node.children[i] = {
               type: 'element',
               tagName: 'pre',
@@ -284,6 +319,18 @@ function rehypeTyporaEnhancements() {
             };
             continue;
           }
+
+          const lineCount = rawCode.replace(/\n$/, '').split('\n').length;
+          const existingPreClasses = Array.isArray(child.properties?.className)
+            ? child.properties.className.map(String)
+            : [];
+          const nextPreClasses = [...existingPreClasses, 'md-code-block'];
+          if (lineCount <= 18) nextPreClasses.push('md-code-short');
+          child.properties = {
+            ...(child.properties ?? {}),
+            className: nextPreClasses,
+            ...(lang && lang !== 'text' && lang !== 'plaintext' ? { 'data-lang': lang } : {}),
+          };
         }
 
         // 3. Transform GitHub/Typora Callouts (> [!NOTE] ...) into styled div.md-callout
@@ -372,6 +419,79 @@ function rehypeTyporaEnhancements() {
   };
 }
 
+const HAST_KINSOKU_BEFORE_RE = /[（《【『「“‘(\[]{1,4}$/;
+const HAST_KINSOKU_AFTER_RE = /^[，。、；：！？）》】』」”’…—·,.;:!?\)\]]{1,4}/;
+
+function hasHastClass(node: HastNode | undefined, cls: string): boolean {
+  if (!node || node.type !== 'element') return false;
+  const cn = node.properties?.className;
+  if (Array.isArray(cn)) return cn.includes(cls);
+  if (typeof cn === 'string') return cn.split(/\s+/).includes(cls);
+  return false;
+}
+
+/**
+ * Post-KaTeX HAST pass: wraps inline `<span class="katex">` together with immediately
+ * adjacent opening/closing CJK punctuation inside `<span class="md-kinsoku-glue">`
+ * (`white-space: nowrap`) so PDF exports, standalone HTML, and shared reader pages
+ * never orphan commas/periods after inline math formulas.
+ */
+function rehypeKinsokuMathGlue() {
+  return (tree: HastNode) => {
+    const visit = (node: HastNode): void => {
+      if (!node.children || node.children.length === 0) return;
+
+      for (let i = 0; i < node.children.length; i++) {
+        const child = node.children[i];
+        if (
+          child.type === 'element' &&
+          child.tagName === 'span' &&
+          hasHastClass(child, 'katex') &&
+          !hasHastClass(node, 'katex-display') &&
+          !hasHastClass(node, 'md-kinsoku-glue')
+        ) {
+          const prev = i > 0 ? node.children[i - 1] : undefined;
+          const next = i + 1 < node.children.length ? node.children[i + 1] : undefined;
+
+          const beforeMatch =
+            prev?.type === 'text' && prev.value
+              ? HAST_KINSOKU_BEFORE_RE.exec(prev.value)
+              : null;
+          const afterMatch =
+            next?.type === 'text' && next.value
+              ? HAST_KINSOKU_AFTER_RE.exec(next.value)
+              : null;
+
+          if (beforeMatch || afterMatch) {
+            const glueChildren: HastNode[] = [];
+            if (beforeMatch && prev && prev.value) {
+              const punct = beforeMatch[0];
+              prev.value = prev.value.slice(0, prev.value.length - punct.length);
+              glueChildren.push({ type: 'text', value: punct });
+            }
+            glueChildren.push(child);
+            if (afterMatch && next && next.value) {
+              const punct = afterMatch[0];
+              next.value = next.value.slice(punct.length);
+              glueChildren.push({ type: 'text', value: punct });
+            }
+            node.children[i] = {
+              type: 'element',
+              tagName: 'span',
+              properties: { className: ['md-kinsoku-glue'] },
+              children: glueChildren,
+            };
+            continue;
+          }
+        }
+        visit(child);
+      }
+    };
+
+    visit(tree);
+  };
+}
+
 // ---------------------------------------------------------------------------
 // HTML Sanitization (DOMPurify in browser + defensive fallback in headless env)
 // ---------------------------------------------------------------------------
@@ -442,6 +562,7 @@ function sanitizeExportHtml(html: string): string {
         'aria-label',
         'data-footnote-ref',
         'data-footnote-backref',
+        'data-lang',
         'xmlns',
         'encoding',
         'viewBox',
@@ -526,6 +647,11 @@ interface ThemePalette {
   fontMono: string;
 }
 
+const CJK_SANS_FALLBACK =
+  '"PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif';
+const CJK_SERIF_FALLBACK =
+  '"Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif';
+
 const EXPORT_THEMES: Record<TyporaTheme, ThemePalette> = {
   github: {
     bg: '#ffffff',
@@ -537,12 +663,10 @@ const EXPORT_THEMES: Record<TyporaTheme, ThemePalette> = {
     quoteBg: '#f6f8fa',
     tableHeaderBg: '#f6f8fa',
     tableAltBg: '#fbfcfd',
-    fontBody:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif',
-    fontHeading:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif',
+    fontBody: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", ${CJK_SANS_FALLBACK}`,
+    fontHeading: `-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", ${CJK_SANS_FALLBACK}`,
     fontMono:
-      'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
+      'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
   },
   newsprint: {
     bg: '#f3f2ee',
@@ -554,8 +678,8 @@ const EXPORT_THEMES: Record<TyporaTheme, ThemePalette> = {
     quoteBg: '#ebe8df',
     tableHeaderBg: '#e7e3d8',
     tableAltBg: '#eeece4',
-    fontBody: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
-    fontHeading: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
+    fontBody: `"PT Serif", Georgia, "Iowan Old Style", "Times New Roman", ${CJK_SERIF_FALLBACK}`,
+    fontHeading: `"PT Serif", Georgia, "Iowan Old Style", "Times New Roman", ${CJK_SERIF_FALLBACK}`,
     fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
   },
   night: {
@@ -568,10 +692,8 @@ const EXPORT_THEMES: Record<TyporaTheme, ThemePalette> = {
     quoteBg: '#22272e',
     tableHeaderBg: '#262c36',
     tableAltBg: '#20262e',
-    fontBody:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif',
-    fontHeading:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif',
+    fontBody: `-apple-system, BlinkMacSystemFont, "Segoe UI", ${CJK_SANS_FALLBACK}`,
+    fontHeading: `-apple-system, BlinkMacSystemFont, "Segoe UI", ${CJK_SANS_FALLBACK}`,
     fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
   },
   vue: {
@@ -584,10 +706,8 @@ const EXPORT_THEMES: Record<TyporaTheme, ThemePalette> = {
     quoteBg: '#f3faf7',
     tableHeaderBg: '#f1f5f9',
     tableAltBg: '#f8fafc',
-    fontBody:
-      '"Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-    fontHeading:
-      '"Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    fontBody: `"Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", ${CJK_SANS_FALLBACK}`,
+    fontHeading: `"Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", ${CJK_SANS_FALLBACK}`,
     fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
   },
   gothic: {
@@ -600,15 +720,64 @@ const EXPORT_THEMES: Record<TyporaTheme, ThemePalette> = {
     quoteBg: '#f4f4f5',
     tableHeaderBg: '#f4f4f5',
     tableAltBg: '#fafafa',
-    fontBody: '"Didact Gothic", "Avenir Next", "Segoe UI", sans-serif',
-    fontHeading: '"Didact Gothic", "Avenir Next", "Segoe UI", sans-serif',
+    fontBody: `"Inter", "Didact Gothic", "Avenir Next", "Segoe UI", ${CJK_SANS_FALLBACK}`,
+    fontHeading: `"Inter", "Didact Gothic", "Avenir Next", "Segoe UI", ${CJK_SANS_FALLBACK}`,
     fontMono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
   },
 };
 
-function buildStandaloneCss(theme: TyporaTheme): string {
+function escapeCssString(raw: string): string {
+  return raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, ' ');
+}
+
+function resolveMarginCss(preset: PdfMarginPreset | undefined): string {
+  if (preset === 'compact') return '12mm 12mm 14mm';
+  if (preset === 'wide') return '24mm 22mm 24mm';
+  return '18mm 16mm 20mm';
+}
+
+function buildStandaloneCss(
+  theme: TyporaTheme,
+  title: string,
+  printOptions?: PrintPdfOptions
+): string {
   const p = EXPORT_THEMES[theme] ?? EXPORT_THEMES.github;
   const isDark = theme === 'night';
+  const bodyFont = printOptions?.fontBody?.trim() || p.fontBody;
+  const headingFont = printOptions?.fontHeading?.trim() || p.fontHeading;
+  const monoFont = printOptions?.fontMono?.trim() || p.fontMono;
+  const basePx = Math.max(13, Math.min(20, Math.round(printOptions?.fontSize ?? 15.5)));
+  const printPt = Number(((basePx / 16) * 10.5).toFixed(2));
+  const pageSize = printOptions?.pageSize === 'Letter' ? 'Letter' : 'A4';
+  const pageMargin = resolveMarginCss(printOptions?.margin);
+  const showHeaderFooter = printOptions?.showHeaderFooter !== false;
+  const safeRunningTitle = escapeCssString((title || '').slice(0, 72));
+  const indentRule = printOptions?.paragraphIndent
+    ? `.typomark-doc > p { text-indent: 2em; }`
+    : '';
+  const h1PageBreakRule = printOptions?.pageBreakBeforeH1
+    ? `.typomark-doc > h1:not(:first-child) { break-before: page; page-break-before: always; }`
+    : '';
+
+  const pageMarginBoxes = showHeaderFooter
+    ? `
+  @top-right {
+    content: "${safeRunningTitle}";
+    font-family: ${bodyFont};
+    font-size: 8.5pt;
+    color: #6b7280;
+    vertical-align: bottom;
+    padding-bottom: 4mm;
+  }
+  @bottom-center {
+    content: counter(page) " / " counter(pages);
+    font-family: ${bodyFont};
+    font-size: 8.5pt;
+    color: #6b7280;
+    vertical-align: top;
+    padding-top: 4mm;
+  }`
+    : '';
 
   return `
 :root { color-scheme: ${isDark ? 'dark' : 'light'}; }
@@ -618,42 +787,56 @@ html, body {
   padding: 0;
   background: ${p.bg};
   color: ${p.fg};
-  font-family: ${p.fontBody};
-  font-size: 16px;
-  line-height: 1.7;
+  font-family: ${bodyFont};
+  font-size: ${basePx}px;
+  line-height: 1.72;
+  letter-spacing: 0.004em;
+  font-feature-settings: "kern" 1, "liga" 1;
   -webkit-font-smoothing: antialiased;
 }
 .typomark-doc {
-  max-width: 860px;
+  max-width: 820px;
   margin: 0 auto;
   padding: 48px 36px 80px;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  line-break: strict;
 }
+.typomark-doc > :first-child { margin-top: 0; }
 h1, h2, h3, h4, h5, h6 {
-  font-family: ${p.fontHeading};
+  font-family: ${headingFont};
   font-weight: 700;
-  line-height: 1.3;
-  margin: 1.5em 0 0.65em;
+  line-height: 1.32;
+  margin: 1.45em 0 0.6em;
+  letter-spacing: -0.01em;
 }
-h1 { font-size: 2.1em; padding-bottom: 0.3em; border-bottom: 1px solid ${p.border}; }
-h2 { font-size: 1.55em; padding-bottom: 0.25em; border-bottom: 1px solid ${p.border}; }
-h3 { font-size: 1.25em; }
-h4 { font-size: 1.05em; }
-p { margin: 0.85em 0; }
-a { color: ${p.accent}; text-decoration: none; }
+h1 { font-size: 1.95em; padding-bottom: 0.28em; border-bottom: 1.5px solid ${p.border}; }
+h2 { font-size: 1.48em; padding-bottom: 0.22em; border-bottom: 1px solid ${p.border}; }
+h3 { font-size: 1.22em; }
+h4 { font-size: 1.06em; }
+h5 { font-size: 0.96em; }
+h6 { font-size: 0.9em; color: ${p.muted}; }
+p { margin: 0.78em 0; }
+${indentRule}
+a { color: ${p.accent}; text-decoration: none; overflow-wrap: anywhere; }
 a:hover { text-decoration: underline; }
+.md-kinsoku-glue { white-space: nowrap; }
 .md-wikilink {
   color: ${p.accent};
-  background: rgba(37, 99, 235, 0.09);
+  background: rgba(37, 99, 235, 0.08);
   border-bottom: 1px solid rgba(37, 99, 235, 0.35);
   border-radius: 3px;
   padding: 0.04em 0.28em;
   font-weight: 500;
 }
-hr { border: 0; border-top: 2px solid ${p.border}; margin: 2em 0; }
+ul, ol { margin: 0.7em 0; padding-left: 1.75em; }
+li { margin: 0.28em 0; }
+li > p { margin: 0.3em 0; }
+hr { border: 0; border-top: 1.5px solid ${p.border}; margin: 1.8em 0; }
 blockquote {
   margin: 1em 0;
-  padding: 0.5em 1em;
-  border-left: 4px solid ${p.accent};
+  padding: 0.55em 1.05em;
+  border-left: 3.5px solid ${p.accent};
   background: ${p.quoteBg};
   color: ${p.muted};
   border-radius: 0 6px 6px 0;
@@ -661,36 +844,71 @@ blockquote {
 blockquote > :first-child { margin-top: 0; }
 blockquote > :last-child { margin-bottom: 0; }
 code {
-  font-family: ${p.fontMono};
-  font-size: 0.88em;
+  font-family: ${monoFont};
+  font-size: 0.87em;
   background: ${p.codeBg};
-  padding: 0.15em 0.38em;
+  padding: 0.14em 0.36em;
   border-radius: 4px;
+  overflow-wrap: anywhere;
 }
 pre {
+  position: relative;
   background: ${p.codeBg};
   border: 1px solid ${p.border};
   border-radius: 8px;
-  padding: 14px 16px;
+  padding: 13px 16px;
+  margin: 1.05em 0;
   overflow-x: auto;
-  line-height: 1.55;
+  line-height: 1.56;
+  tab-size: 2;
 }
-pre code { background: transparent; padding: 0; font-size: 0.88em; }
-pre.mermaid { text-align: center; background: transparent; border: none; }
+pre.md-code-block[data-lang] {
+  padding-top: 26px;
+}
+pre.md-code-block[data-lang]::before {
+  content: attr(data-lang);
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  font-family: ${monoFont};
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: ${p.muted};
+  opacity: 0.8;
+}
+pre code { background: transparent; padding: 0; font-size: 0.86em; overflow-wrap: normal; }
+pre.mermaid, .md-mermaid-box {
+  text-align: center;
+  background: transparent;
+  border: none;
+  padding: 8px 0;
+  margin: 1.1em 0;
+}
+.md-mermaid-box svg {
+  max-width: 100%;
+  height: auto;
+  display: inline-block;
+}
 table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1.25em 0;
-  font-size: 0.95em;
+  margin: 1.2em 0;
+  font-size: 0.93em;
 }
 th, td {
   border: 1px solid ${p.border};
-  padding: 8px 12px;
+  padding: 7px 11px;
   text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
 }
 thead th { background: ${p.tableHeaderBg}; font-weight: 600; }
 tbody tr:nth-child(even) { background: ${p.tableAltBg}; }
 img { max-width: 100%; height: auto; border-radius: 6px; }
+figure { margin: 1.2em 0; text-align: center; }
+figcaption { font-size: 0.86em; color: ${p.muted}; margin-top: 6px; }
 mark {
   background: ${isDark ? 'rgba(250, 204, 21, 0.28)' : '#fef08a'};
   color: inherit;
@@ -699,16 +917,30 @@ mark {
 }
 kbd {
   display: inline-block;
-  padding: 2px 6px;
-  font-family: ${p.fontMono};
+  padding: 1px 6px;
+  font-family: ${monoFont};
   font-size: 0.82em;
   border: 1px solid ${p.border};
   border-bottom-width: 2px;
   border-radius: 4px;
   background: ${p.codeBg};
 }
-ul.contains-task-list { list-style: none; padding-left: 0.4em; }
-li.task-list-item input[type="checkbox"] { margin-right: 0.5em; }
+details {
+  margin: 1em 0;
+  padding: 10px 14px;
+  border: 1px solid ${p.border};
+  border-radius: 8px;
+  background: ${p.codeBg};
+}
+details > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+ul.contains-task-list { list-style: none; padding-left: 0.35em; }
+li.task-list-item input[type="checkbox"] {
+  margin-right: 0.5em;
+  vertical-align: -1px;
+}
 .md-toc {
   background: ${p.codeBg};
   border: 1px solid ${p.border};
@@ -717,7 +949,7 @@ li.task-list-item input[type="checkbox"] { margin-right: 0.5em; }
   margin: 1.25em 0;
 }
 .md-toc-title {
-  font-size: 0.82em;
+  font-size: 0.8em;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -728,34 +960,181 @@ li.task-list-item input[type="checkbox"] { margin-right: 0.5em; }
 .md-toc-item { margin: 3px 0; }
 .md-callout {
   margin: 1.15em 0;
-  padding: 12px 16px;
+  padding: 11px 15px;
   border-left: 4px solid ${p.accent};
   border-radius: 0 8px 8px 0;
   background: ${p.quoteBg};
 }
 .md-callout-title {
   font-weight: 700;
-  margin-bottom: 6px;
-  font-size: 0.95em;
+  margin-bottom: 5px;
+  font-size: 0.94em;
 }
-.md-callout-note { border-left-color: #3b82f6; }
-.md-callout-note .md-callout-title { color: #3b82f6; }
-.md-callout-tip { border-left-color: #10b981; }
-.md-callout-tip .md-callout-title { color: #10b981; }
-.md-callout-important { border-left-color: #8b5cf6; }
-.md-callout-important .md-callout-title { color: #8b5cf6; }
-.md-callout-warning { border-left-color: #f59e0b; }
-.md-callout-warning .md-callout-title { color: #f59e0b; }
-.md-callout-caution { border-left-color: #ef4444; }
-.md-callout-caution .md-callout-title { color: #ef4444; }
+.md-callout-note { border-left-color: #2563eb; background: ${isDark ? 'rgba(37,99,235,0.12)' : '#eff6ff'}; }
+.md-callout-note .md-callout-title { color: ${isDark ? '#60a5fa' : '#1d4ed8'}; }
+.md-callout-tip { border-left-color: #059669; background: ${isDark ? 'rgba(5,150,105,0.12)' : '#ecfdf5'}; }
+.md-callout-tip .md-callout-title { color: ${isDark ? '#34d399' : '#047857'}; }
+.md-callout-important { border-left-color: #7c3aed; background: ${isDark ? 'rgba(124,58,237,0.12)' : '#f5f3ff'}; }
+.md-callout-important .md-callout-title { color: ${isDark ? '#a78bfa' : '#6d28d9'}; }
+.md-callout-warning { border-left-color: #d97706; background: ${isDark ? 'rgba(217,119,6,0.12)' : '#fffbeb'}; }
+.md-callout-warning .md-callout-title { color: ${isDark ? '#fbbf24' : '#b45309'}; }
+.md-callout-caution { border-left-color: #dc2626; background: ${isDark ? 'rgba(220,38,38,0.12)' : '#fef2f2'}; }
+.md-callout-caution .md-callout-title { color: ${isDark ? '#f87171' : '#b91c1c'}; }
 .md-callout-body > :first-child { margin-top: 0; }
 .md-callout-body > :last-child { margin-bottom: 0; }
-.katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
-.footnotes { margin-top: 2.5em; padding-top: 1em; border-top: 1px solid ${p.border}; font-size: 0.9em; color: ${p.muted}; }
+.katex { font-size: 1.04em; }
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; margin: 1em 0; }
+.footnotes { margin-top: 2.2em; padding-top: 0.9em; border-top: 1px solid ${p.border}; font-size: 0.88em; color: ${p.muted}; }
+
+/* Lezer syntax highlighting tokens (GitHub Light / Dark adaptive) */
+.tok-keyword, .tok-operatorKeyword, .tok-modifier { color: ${isDark ? '#ff7b72' : '#cf222e'}; }
+.tok-string, .tok-string2 { color: ${isDark ? '#a5d6ff' : '#0a3069'}; }
+.tok-comment { color: ${isDark ? '#8b949e' : '#6e7781'}; font-style: italic; }
+.tok-number, .tok-bool, .tok-atom, .tok-literal { color: ${isDark ? '#79c0ff' : '#0550ae'}; }
+.tok-function, .tok-propertyName, .tok-labelName { color: ${isDark ? '#d2a8ff' : '#8250df'}; }
+.tok-typeName, .tok-className, .tok-namespace, .tok-tagName { color: ${isDark ? '#7ee787' : '#116329'}; }
+.tok-operator, .tok-punctuation { color: ${isDark ? '#c9d1d9' : '#24292f'}; }
+.tok-variableName { color: ${isDark ? '#ffa657' : '#953800'}; }
+
+@page {
+  size: ${pageSize};
+  margin: ${pageMargin};${pageMarginBoxes}
+}
+
 @media print {
-  body { background: #ffffff !important; color: #111111 !important; }
-  .typomark-doc { max-width: 100%; padding: 0; }
-  pre, blockquote, table, .md-callout { break-inside: avoid; }
+  :root { color-scheme: light !important; }
+  html, body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-size: ${printPt}pt !important;
+    line-height: 1.68 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .typomark-doc {
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    color: #0f172a !important;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  h1 { border-bottom-color: #cbd5e1 !important; }
+  h2 { border-bottom-color: #e2e8f0 !important; }
+  ${h1PageBreakRule}
+  p, li {
+    orphans: 3;
+    widows: 3;
+  }
+  a {
+    color: #1d4ed8 !important;
+    text-decoration: none;
+  }
+  hr { border-top-color: #cbd5e1 !important; }
+  blockquote {
+    background: #f8fafc !important;
+    border-left-color: #64748b !important;
+    color: #334155 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  code {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+  }
+  pre {
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    overflow: visible !important;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+  pre.md-code-short {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  pre code {
+    background: transparent !important;
+    color: inherit !important;
+    white-space: pre-wrap !important;
+  }
+  pre.md-code-block[data-lang]::before {
+    color: #64748b !important;
+  }
+  /* Crisp high-contrast syntax colors on white paper even if Night theme was active */
+  .tok-keyword, .tok-operatorKeyword, .tok-modifier { color: #cf222e !important; }
+  .tok-string, .tok-string2 { color: #0a3069 !important; }
+  .tok-comment { color: #57606a !important; }
+  .tok-number, .tok-bool, .tok-atom, .tok-literal { color: #0550ae !important; }
+  .tok-function, .tok-propertyName, .tok-labelName { color: #8250df !important; }
+  .tok-typeName, .tok-className, .tok-namespace, .tok-tagName { color: #116329 !important; }
+  .tok-operator, .tok-punctuation { color: #24292f !important; }
+  .tok-variableName { color: #953800 !important; }
+  /* Smart multi-page tables: repeat header row on every new page, never slice a row */
+  table {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tfoot {
+    display: table-footer-group;
+  }
+  tr, th, td {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-color: #cbd5e1 !important;
+  }
+  thead th {
+    background: #f1f5f9 !important;
+    color: #0f172a !important;
+  }
+  tbody tr:nth-child(even) {
+    background: #f8fafc !important;
+  }
+  .md-toc {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .md-callout {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .md-callout-note { background: #eff6ff !important; border-left-color: #2563eb !important; }
+  .md-callout-note .md-callout-title { color: #1d4ed8 !important; }
+  .md-callout-tip { background: #ecfdf5 !important; border-left-color: #059669 !important; }
+  .md-callout-tip .md-callout-title { color: #047857 !important; }
+  .md-callout-important { background: #f5f3ff !important; border-left-color: #7c3aed !important; }
+  .md-callout-important .md-callout-title { color: #6d28d9 !important; }
+  .md-callout-warning { background: #fffbeb !important; border-left-color: #d97706 !important; }
+  .md-callout-warning .md-callout-title { color: #b45309 !important; }
+  .md-callout-caution { background: #fef2f2 !important; border-left-color: #dc2626 !important; }
+  .md-callout-caution .md-callout-title { color: #b91c1c !important; }
+  mark { background: #fef08a !important; color: #111827 !important; }
+  kbd { background: #f1f5f9 !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+  details { background: #f8fafc !important; border-color: #cbd5e1 !important; }
+  .md-wikilink { color: #1d4ed8 !important; background: #eff6ff !important; border-bottom-color: #93c5fd !important; }
+  .katex-display, .md-mermaid-box, figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    overflow: visible !important;
+  }
+  img, svg {
+    max-width: 100% !important;
+    max-height: 230mm !important;
+    object-fit: contain;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
 `.trim();
 }
@@ -763,12 +1142,18 @@ li.task-list-item input[type="checkbox"] { margin-right: 0.5em; }
 function wrapStandaloneHtmlDocument(
   bodyHtml: string,
   title: string,
-  theme: TyporaTheme
+  theme: TyporaTheme,
+  printOptions?: PrintPdfOptions,
+  forLocalPrint = false
 ): string {
   const safeTitle = escapeHtmlAttr(title || 'Untitled Document');
-  const css = buildStandaloneCss(theme);
-  const hasMermaid = bodyHtml.includes('class="mermaid"');
+  const css = buildStandaloneCss(theme, title, printOptions);
+  const hasMermaid = !forLocalPrint && bodyHtml.includes('class="mermaid"');
   const mermaidTheme = theme === 'night' ? 'dark' : 'default';
+
+  const katexLink = forLocalPrint
+    ? ''
+    : '\n  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />';
 
   const mermaidScript = hasMermaid
     ? `\n<script type="module">
@@ -778,12 +1163,11 @@ mermaid.initialize({ startOnLoad: true, theme: '${mermaidTheme}', securityLevel:
     : '';
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${safeTitle}</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <title>${safeTitle}</title>${katexLink}
   <style>
 ${css}
   </style>
@@ -814,6 +1198,8 @@ export async function renderMarkdownToHtml(
     title = 'Untitled Document',
     theme = 'github',
     includeDefaultTitle = false,
+    printOptions,
+    forLocalPrint = false,
   } = options;
 
   const cleanMarkdown = stripNotesComment(markdown ?? '');
@@ -829,6 +1215,7 @@ export async function renderMarkdownToHtml(
     .use(rehypeRaw)
     .use(rehypeTyporaEnhancements)
     .use(rehypeKatex, { throwOnError: false, strict: false })
+    .use(rehypeKinsokuMathGlue)
     .use(rehypeStringify)
     .process(preprocessed);
 
@@ -850,7 +1237,9 @@ export async function renderMarkdownToHtml(
     return wrapStandaloneHtmlDocument(
       sanitizedFragment,
       cleanDocTitle || 'Untitled Document',
-      theme
+      theme,
+      printOptions,
+      forLocalPrint
     );
   }
   return sanitizedFragment;
@@ -916,29 +1305,245 @@ export async function exportHtmlFile(
 }
 
 /**
- * Open a clean hidden print iframe with rendered HTML + Typora theme CSS and trigger print().
+ * Copies already-loaded KaTeX & webfont stylesheets from the active app document
+ * into the print iframe so KaTeX math and CJK webfonts print crisply offline / in China
+ * without waiting on external CDNs.
+ */
+function injectLocalPrintStylesheets(iframeDoc: Document): void {
+  if (typeof document === 'undefined') return;
+  const head = iframeDoc.head;
+  if (!head) return;
+
+  // 1. Clone external stylesheet <link> tags (bundled app CSS containing KaTeX + user CDN fonts)
+  const parentLinks = Array.from(
+    document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')
+  );
+  let hasKatexRule = false;
+  for (const link of parentLinks) {
+    const href = link.href;
+    if (!href) continue;
+    // Clone KaTeX, bundled app CSS (which ships KaTeX fonts/rules), and CDN font links
+    if (
+      /katex|font|googleapis|loli\.net|bytecdntp|assets\/index-/i.test(href) ||
+      href.startsWith(window.location.origin)
+    ) {
+      const clone = iframeDoc.createElement('link');
+      clone.rel = 'stylesheet';
+      clone.href = href;
+      head.insertBefore(clone, head.firstChild);
+      if (/katex|assets\/index-/i.test(href)) hasKatexRule = true;
+    }
+  }
+
+  // 2. In dev mode (Vite injects CSS via <style data-vite-dev-id>), copy KaTeX & font <style> tags
+  const parentStyles = Array.from(document.querySelectorAll<HTMLStyleElement>('style'));
+  for (const st of parentStyles) {
+    const text = st.textContent ?? '';
+    if (text.includes('.katex') || text.includes('@font-face')) {
+      const clone = iframeDoc.createElement('style');
+      clone.textContent = text;
+      head.insertBefore(clone, head.firstChild);
+      if (text.includes('.katex')) hasKatexRule = true;
+    }
+  }
+
+  // 3. Fallback to KaTeX CDN only if local styles had no KaTeX rules
+  if (!hasKatexRule) {
+    const fallback = iframeDoc.createElement('link');
+    fallback.rel = 'stylesheet';
+    fallback.href = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';
+    fallback.crossOrigin = 'anonymous';
+    head.insertBefore(fallback, head.firstChild);
+  }
+}
+
+/**
+ * Pre-highlights all fenced code blocks inside the print document using local Lezer grammars
+ * so printed PDFs feature crisp syntax coloring matching the editor.
+ */
+async function highlightPrintCodeBlocks(iframeDoc: Document): Promise<void> {
+  const codeEls = Array.from(
+    iframeDoc.querySelectorAll<HTMLElement>('pre.md-code-block > code[class*="language-"]')
+  );
+  if (codeEls.length === 0) return;
+
+  try {
+    const [{ languages }, { LanguageDescription }, { highlightTree, classHighlighter }] =
+      await Promise.all([
+        import('@codemirror/language-data'),
+        import('@codemirror/language'),
+        import('@lezer/highlight'),
+      ]);
+
+    await Promise.all(
+      codeEls.map(async (codeEl) => {
+        const raw = codeEl.textContent ?? '';
+        if (!raw) return;
+        const langClass = Array.from(codeEl.classList).find((c) => c.startsWith('language-'));
+        const langName = langClass ? langClass.slice('language-'.length).toLowerCase() : '';
+        if (!langName || langName === 'text' || langName === 'plaintext') return;
+
+        const desc = LanguageDescription.matchLanguageName(languages, langName, true);
+        if (!desc) return;
+        const support = await desc.load();
+        const tree = support.language.parser.parse(raw);
+
+        const frag = iframeDoc.createDocumentFragment();
+        let pos = 0;
+        highlightTree(tree, classHighlighter, (from, to, classes) => {
+          if (from > pos) {
+            frag.appendChild(iframeDoc.createTextNode(raw.slice(pos, from)));
+          }
+          const span = iframeDoc.createElement('span');
+          span.className = classes;
+          span.textContent = raw.slice(from, to);
+          frag.appendChild(span);
+          pos = to;
+        });
+        if (pos < raw.length) {
+          frag.appendChild(iframeDoc.createTextNode(raw.slice(pos)));
+        }
+        codeEl.textContent = '';
+        codeEl.appendChild(frag);
+      })
+    );
+  } catch {
+    // Keep clean monospaced fallback if grammar fails to load
+  }
+}
+
+/**
+ * Pre-renders all `<pre class="mermaid">` blocks into crisp inline SVG vectors using the
+ * local bundled Mermaid library (light print palette) so PDFs never show raw diagram code.
+ */
+async function renderPrintMermaidBlocks(iframeDoc: Document): Promise<void> {
+  const mermaidBlocks = Array.from(iframeDoc.querySelectorAll<HTMLElement>('pre.mermaid'));
+  if (mermaidBlocks.length === 0) return;
+
+  try {
+    const mermaidMod = await import('mermaid');
+    const mermaid = mermaidMod.default;
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'default',
+      securityLevel: 'strict',
+    });
+
+    for (let i = 0; i < mermaidBlocks.length; i++) {
+      const pre = mermaidBlocks[i];
+      const code = (pre.textContent ?? '').trim();
+      if (!code) continue;
+      try {
+        const id = `md-print-mermaid-${Date.now()}-${i}`;
+        const { svg } = await mermaid.render(id, code);
+        const wrapper = iframeDoc.createElement('div');
+        wrapper.className = 'md-mermaid-box';
+        wrapper.innerHTML = svg;
+        pre.replaceWith(wrapper);
+      } catch {
+        // Leave fallback pre if diagram syntax is invalid
+      }
+    }
+  } catch {
+    // Gracefully skip if mermaid fails to load
+  }
+}
+
+async function waitForPrintResources(iframeDoc: Document): Promise<void> {
+  const waiters: Promise<unknown>[] = [];
+
+  // Wait for stylesheets to load
+  const links = Array.from(iframeDoc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'));
+  for (const link of links) {
+    if (!link.sheet) {
+      waiters.push(
+        new Promise<void>((resolve) => {
+          link.addEventListener('load', () => resolve(), { once: true });
+          link.addEventListener('error', () => resolve(), { once: true });
+        })
+      );
+    }
+  }
+
+  // Wait for all images to decode so PDFs never print blank image frames
+  const imgs = Array.from(iframeDoc.querySelectorAll<HTMLImageElement>('img'));
+  for (const img of imgs) {
+    if (!img.complete) {
+      waiters.push(
+        new Promise<void>((resolve) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+        })
+      );
+    }
+  }
+
+  // Wait for webfonts (KaTeX + CJK fonts)
+  if (iframeDoc.fonts?.ready) {
+    waiters.push(iframeDoc.fonts.ready.catch(() => {}));
+  }
+
+  if (waiters.length === 0) return;
+  await Promise.race([
+    Promise.all(waiters),
+    new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+  ]);
+}
+
+function readInheritedEditorFonts(): Pick<PrintPdfOptions, 'fontBody' | 'fontHeading' | 'fontMono'> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return {};
+  try {
+    const cs = window.getComputedStyle(document.documentElement);
+    const fontBody = cs.getPropertyValue('--font-body').trim();
+    const fontHeading = cs.getPropertyValue('--font-heading').trim();
+    const fontMono = cs.getPropertyValue('--font-mono').trim();
+    return {
+      ...(fontBody ? { fontBody } : {}),
+      ...(fontHeading ? { fontHeading } : {}),
+      ...(fontMono ? { fontMono } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Open a clean offscreen printable-width iframe with rendered HTML, local KaTeX & webfonts,
+ * Lezer code syntax highlighting, pre-rendered Mermaid SVGs, and publication-grade `@page`
+ * pagination rules, then trigger the browser print / Save-as-PDF dialog.
  */
 export async function printDocument(
   title: string,
   content: string,
-  theme: TyporaTheme = 'github'
+  theme: TyporaTheme = 'github',
+  options: PrintPdfOptions = {}
 ): Promise<void> {
   if (typeof document === 'undefined') return;
+
+  const inheritedFonts = readInheritedEditorFonts();
+  const mergedOptions: PrintPdfOptions = {
+    ...inheritedFonts,
+    ...options,
+  };
 
   const html = await renderMarkdownToHtml(content, {
     standalone: true,
     title,
     theme,
-    includeDefaultTitle: true,
+    includeDefaultTitle: mergedOptions.includeTitle !== false,
+    printOptions: mergedOptions,
+    forLocalPrint: true,
   });
 
   const iframe = document.createElement('iframe');
+  // Render at real printable width offscreen so SVGs, tables, and images measure accurately
   iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
+  iframe.style.left = '-10000px';
+  iframe.style.top = '0';
+  iframe.style.width = mergedOptions.pageSize === 'Letter' ? '216mm' : '210mm';
+  iframe.style.height = '297mm';
   iframe.style.border = '0';
+  iframe.style.visibility = 'hidden';
   iframe.setAttribute('aria-hidden', 'true');
   document.body.appendChild(iframe);
 
@@ -952,7 +1557,26 @@ export async function printDocument(
   iframeDoc.write(html);
   iframeDoc.close();
 
+  // Inject local KaTeX & font stylesheets ahead of our print stylesheet
+  injectLocalPrintStylesheets(iframeDoc);
+
+  // Open <details> blocks for print so collapsed content isn't hidden on paper
+  iframeDoc.querySelectorAll('details').forEach((d) => d.setAttribute('open', ''));
+
+  // Run local Lezer code highlighting, local Mermaid SVG rendering, and wait for fonts & images
+  await Promise.all([
+    highlightPrintCodeBlocks(iframeDoc),
+    renderPrintMermaidBlocks(iframeDoc),
+    waitForPrintResources(iframeDoc),
+  ]);
+
+  // Brief layout settle tick before invoking print preview
+  await new Promise<void>((resolve) => setTimeout(resolve, 60));
+
+  let cleaned = false;
   const cleanup = (): void => {
+    if (cleaned) return;
+    cleaned = true;
     setTimeout(() => {
       if (iframe.parentNode) iframe.remove();
     }, 500);
@@ -960,22 +1584,20 @@ export async function printDocument(
 
   iframe.contentWindow.addEventListener('afterprint', cleanup, { once: true });
 
-  // Wait briefly for external stylesheets (KaTeX) to finish loading before printing
-  await new Promise<void>((resolve) => {
-    let settled = false;
-    const done = (): void => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-    iframe.addEventListener('load', () => setTimeout(done, 150), { once: true });
-    setTimeout(done, 800);
-  });
+  // Temporarily set parent document title so Chrome's "Save as PDF" uses the document filename
+  const prevParentTitle = document.title;
+  const cleanTitle = (title || 'Untitled Document')
+    .trim()
+    .replace(/\.(md|markdown)$/i, '')
+    .trim();
+  if (cleanTitle) document.title = cleanTitle;
 
   try {
     iframe.contentWindow.focus();
     iframe.contentWindow.print();
   } finally {
-    setTimeout(cleanup, 3000);
+    document.title = prevParentTitle;
+    // Generous fallback cleanup if browser doesn't fire afterprint
+    setTimeout(cleanup, 60_000);
   }
 }

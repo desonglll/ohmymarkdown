@@ -40,6 +40,7 @@ import {
 import { cn } from '@/lib/cn';
 import { cloudSync } from '../store/cloudSync';
 import type { ExportJobInfo, MarkdownDocument, TyporaTheme } from '../types';
+import type { PdfMarginPreset, PdfPageSize, PrintPdfOptions } from '../editor/export';
 
 export interface ExportModalProps {
   open: boolean;
@@ -54,7 +55,7 @@ export interface ExportModalProps {
   onExportPptx?: (theme: TyporaTheme) => Promise<void> | void;
   onExportSlidesHtml?: (theme: TyporaTheme) => Promise<void> | void;
   onExportSlidesPdf?: (theme: TyporaTheme) => Promise<void> | void;
-  onPrintPdf: () => void;
+  onPrintPdf: (theme: TyporaTheme, options: PrintPdfOptions) => Promise<void> | void;
   onCopyHtml: (theme: TyporaTheme) => Promise<void> | void;
   onEnqueueZipExport?: (opts: {
     format?: 'markdown' | 'git';
@@ -109,6 +110,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [selectedTheme, setSelectedTheme] = useState<TyporaTheme>(activeTheme);
   const [copiedHtml, setCopiedHtml] = useState(false);
   const [exportingSlideKind, setExportingSlideKind] = useState<'pptx' | 'html' | 'pdf' | null>(null);
+  const [printingPdf, setPrintingPdf] = useState(false);
+  const [pdfPageSize, setPdfPageSize] = useState<PdfPageSize>('A4');
+  const [pdfMargin, setPdfMargin] = useState<PdfMarginPreset>('normal');
+  const [pdfShowHeaderFooter, setPdfShowHeaderFooter] = useState(true);
+  const [pdfBreakH1, setPdfBreakH1] = useState(false);
 
   // ZIP Export Queue state
   const [archiveFormat, setArchiveFormat] = useState<'markdown' | 'git'>('markdown');
@@ -738,38 +744,138 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onPrintPdf();
-                }}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-[var(--hover-bg)]"
+              <div
+                className="rounded-lg border p-3 space-y-2.5"
                 style={{
                   backgroundColor: 'var(--bg-color)',
                   borderColor: 'var(--border-color)',
                 }}
               >
-                <Printer
-                  className="h-4 w-4 shrink-0"
-                  weight="duotone"
-                  style={{ color: 'var(--accent-color)' }}
-                />
-                <div className="min-w-0 flex-1">
-                  <div
-                    className="text-[13px] font-medium"
-                    style={{ color: 'var(--heading-color)' }}
-                  >
-                    Print / Save as PDF
+                <button
+                  type="button"
+                  disabled={printingPdf}
+                  onClick={async () => {
+                    setPrintingPdf(true);
+                    try {
+                      await onPrintPdf(selectedTheme, {
+                        pageSize: pdfPageSize,
+                        margin: pdfMargin,
+                        showHeaderFooter: pdfShowHeaderFooter,
+                        pageBreakBeforeH1: pdfBreakH1,
+                      });
+                      onClose();
+                    } finally {
+                      setPrintingPdf(false);
+                    }
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-3 text-left transition-opacity hover:opacity-90 disabled:opacity-60"
+                >
+                  {printingPdf ? (
+                    <CircleNotch
+                      className="h-4 w-4 shrink-0 animate-spin"
+                      style={{ color: 'var(--accent-color)' }}
+                    />
+                  ) : (
+                    <Printer
+                      className="h-4 w-4 shrink-0"
+                      weight="duotone"
+                      style={{ color: 'var(--accent-color)' }}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className="text-[13px] font-medium"
+                      style={{ color: 'var(--heading-color)' }}
+                    >
+                      {printingPdf ? '正在渲染代码高亮与图表…' : '打印 / 导出 PDF (Print / Save as PDF)'}
+                    </div>
+                    <div
+                      className="text-[11.5px]"
+                      style={{ color: 'var(--muted-text-color)' }}
+                    >
+                      自动同步字体与中文排版、本地渲染 KaTeX 公式 / Mermaid 图表 / 代码高亮，表格跨页自动续表头。
+                    </div>
                   </div>
-                  <div
-                    className="text-[11.5px]"
-                    style={{ color: 'var(--muted-text-color)' }}
-                  >
-                    Opens clean Typora print layout for PDF export.
+                </button>
+
+                <div
+                  className="pt-2 border-t flex flex-wrap items-center gap-x-3 gap-y-2 text-[11.5px]"
+                  style={{
+                    borderColor: 'var(--subtle-border-color)',
+                    color: 'var(--muted-text-color)',
+                  }}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>纸张:</span>
+                    {(['A4', 'Letter'] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setPdfPageSize(sz)}
+                        className="px-2 py-0.5 rounded border text-[11px] cursor-pointer transition-colors"
+                        style={{
+                          borderColor:
+                            pdfPageSize === sz ? 'var(--accent-color)' : 'var(--border-color)',
+                          backgroundColor:
+                            pdfPageSize === sz ? 'var(--active-item-bg)' : 'transparent',
+                          color:
+                            pdfPageSize === sz ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                        }}
+                      >
+                        {sz}
+                      </button>
+                    ))}
                   </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span>页边距:</span>
+                    {(
+                      [
+                        { id: 'compact', label: '紧凑' },
+                        { id: 'normal', label: '标准' },
+                        { id: 'wide', label: '宽敞' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setPdfMargin(m.id)}
+                        className="px-2 py-0.5 rounded border text-[11px] cursor-pointer transition-colors"
+                        style={{
+                          borderColor:
+                            pdfMargin === m.id ? 'var(--accent-color)' : 'var(--border-color)',
+                          backgroundColor:
+                            pdfMargin === m.id ? 'var(--active-item-bg)' : 'transparent',
+                          color:
+                            pdfMargin === m.id ? 'var(--accent-color)' : 'var(--muted-text-color)',
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={pdfShowHeaderFooter}
+                      onChange={(e) => setPdfShowHeaderFooter(e.target.checked)}
+                      className="accent-[var(--accent-color)]"
+                    />
+                    <span>页眉页码</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={pdfBreakH1}
+                      onChange={(e) => setPdfBreakH1(e.target.checked)}
+                      className="accent-[var(--accent-color)]"
+                    />
+                    <span>H1 自动分页</span>
+                  </label>
                 </div>
-              </button>
+              </div>
 
               <button
                 type="button"

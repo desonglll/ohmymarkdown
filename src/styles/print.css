@@ -6,7 +6,13 @@
 
 @media print {
   @page {
-    margin: 18mm 16mm;
+    size: A4;
+    margin: 18mm 16mm 20mm;
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+      font-size: 8.5pt;
+      color: #6b7280;
+    }
   }
 
   /* Force crisp high-contrast light palette on print (even when Night theme is active) */
@@ -17,21 +23,21 @@
     --side-bar-bg-color: #f9fafb !important;
     --panel-bg-color: #ffffff !important;
     --text-color: #111827 !important;
-    --heading-color: #000000 !important;
+    --heading-color: #0f172a !important;
     --muted-text-color: #4b5563 !important;
-    --border-color: #d1d5db !important;
-    --subtle-border-color: #e5e7eb !important;
-    --code-bg: #f6f8fa !important;
-    --code-border: #d1d5db !important;
-    --code-color: #111827 !important;
-    --inline-code-bg: #f3f4f6 !important;
-    --inline-code-color: #111827 !important;
-    --table-header-bg: #f3f4f6 !important;
-    --table-border: #d1d5db !important;
-    --table-stripe-bg: #f9fafb !important;
-    --blockquote-color: #374151 !important;
-    --blockquote-border: #9ca3af !important;
-    --blockquote-bg: transparent !important;
+    --border-color: #cbd5e1 !important;
+    --subtle-border-color: #e2e8f0 !important;
+    --code-bg: #f8fafc !important;
+    --code-border: #cbd5e1 !important;
+    --code-color: #0f172a !important;
+    --inline-code-bg: #f1f5f9 !important;
+    --inline-code-color: #0f172a !important;
+    --table-header-bg: #f1f5f9 !important;
+    --table-border: #cbd5e1 !important;
+    --table-stripe-bg: #f8fafc !important;
+    --blockquote-color: #334155 !important;
+    --blockquote-border: #64748b !important;
+    --blockquote-bg: #f8fafc !important;
   }
 
   html,
@@ -42,11 +48,14 @@
     overflow: visible !important;
     background: #ffffff !important;
     color: #111827 !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+    font-size: 10.5pt !important;
+    line-height: 1.68 !important;
+    line-break: strict;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
-  /* Hide application chrome, menus, sidebar, status bar, toolbars, overlays & modals */
+  /* Hide application chrome, menus, sidebar, status bar, toolbars, AI overlays & modals */
   .typomark-menubar,
   .typomark-menubar-mobile,
   .typomark-frontmatter-panel,
@@ -60,10 +69,16 @@
   .typomark-doc-outline-popover,
   .typomark-selection-bubble,
   .typomark-mobile-toolbar,
+  .typomark-ai-steering-bar,
+  .cm-ai-ghost-text,
+  .cm-md-block-handle,
   .cm-md-code-toolbar,
   .cm-md-table-toolbar,
   .cm-md-mermaid-edit-btn,
   .cm-md-widget-edit-btn,
+  .share-heading-anchor,
+  .share-code-copy-btn,
+  [data-sonner-toaster],
   .cm-panels,
   .cm-gutters,
   .cm-cursorLayer,
@@ -76,12 +91,14 @@
     display: none !important;
   }
 
-  /* Expand editor & writing column to full page width */
+  /* Expand editor, writing column & public share prose to full page width */
   main,
+  .typora-editor-host,
   .cm-editor,
   .cm-editor .cm-scroller,
   .cm-editor .cm-content,
-  .typomark-export-body {
+  .typomark-export-body,
+  .typomark-share-prose {
     position: static !important;
     display: block !important;
     height: auto !important;
@@ -94,6 +111,7 @@
     border: none !important;
     box-shadow: none !important;
     background: transparent !important;
+    line-break: strict !important;
   }
 
   /* Reset Focus Mode opacity so the entire document prints clearly */
@@ -107,7 +125,14 @@
     padding-bottom: 0 !important;
   }
 
-  /* Avoid awkward page breaks */
+  /* Avoid awkward page breaks & orphan/widow lines */
+  p,
+  li,
+  .cm-line {
+    orphans: 3;
+    widows: 3;
+  }
+
   .cm-md-h1,
   .cm-md-h2,
   .cm-md-h3,
@@ -124,19 +149,45 @@
     page-break-after: avoid;
   }
 
-  .cm-md-codeblock-line,
-  .cm-md-table-widget,
+  /* Allow tall multi-page tables to paginate smoothly with repeated headers */
+  table {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-footer-group;
+  }
+
+  tr,
+  th,
+  td {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   .cm-md-math-block,
   .cm-md-mermaid-widget,
   .cm-md-image-widget,
   .cm-md-toc-widget,
   .cm-md-callout,
-  pre,
-  table,
+  .md-callout,
+  .katex-display,
   blockquote,
-  figure,
+  figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   img,
   svg {
+    max-width: 100% !important;
+    max-height: 230mm !important;
+    object-fit: contain;
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -149,11 +200,18 @@
   .cm-md-codeblock-line,
   pre {
     white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
     word-break: break-word !important;
+    overflow: visible !important;
+  }
+
+  pre.md-code-short {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   a {
-    color: inherit;
-    text-decoration: underline;
+    color: #1d4ed8;
+    text-decoration: none;
   }
 }

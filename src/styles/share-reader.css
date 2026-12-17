@@ -29,6 +29,10 @@
   margin-bottom: 0;
 }
 
+.typomark-share-prose .md-kinsoku-glue {
+  white-space: nowrap;
+}
+
 /* --------------------------------------------------------------------------
    2. Headings (Exact Typora Scale, Borders & Hover Anchor Copy)
    -------------------------------------------------------------------------- */

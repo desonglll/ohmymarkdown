@@ -868,4 +868,54 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     expect(widgetInsideGlue).toBe(true);
     expect(commaReusedSameGlueSpan).toBe(true);
   });
+
+  test('renderMarkdownToHtml produces publication-grade PDF print CSS, Kinsoku math glue, and local-print mode', async () => {
+    const md = [
+      '# 性能评估报告',
+      '',
+      '把外循环从遍历 $K, V$ 改成了遍历 $Q$，减少了同步通信。',
+      '',
+      '```python',
+      'def softmax(x):',
+      '    return x',
+      '```',
+      '',
+      '| 指标 | 数值 |',
+      '| --- | --- |',
+      '| P99 | 12ms |',
+    ].join('\n');
+
+    const html = await renderMarkdownToHtml(md, {
+      standalone: true,
+      title: '性能评估报告',
+      theme: 'night',
+      forLocalPrint: true,
+      printOptions: {
+        pageSize: 'Letter',
+        margin: 'wide',
+        paragraphIndent: true,
+        showHeaderFooter: true,
+        pageBreakBeforeH1: true,
+      },
+    });
+
+    // Local print omits external CDN links so China/offline prints never hang
+    expect(html.includes('cdn.jsdelivr.net')).toBe(false);
+    // @page size, wide margins, running header & page counter
+    expect(html).toContain('size: Letter;');
+    expect(html).toContain('margin: 24mm 22mm 24mm;');
+    expect(html).toContain('counter(page) " / " counter(pages)');
+    expect(html).toContain('break-before: page');
+    // Chinese typography: strict kinsoku + 2em first-line indent + glued inline math comma
+    expect(html).toContain('line-break: strict;');
+    expect(html).toContain('text-indent: 2em;');
+    expect(html).toContain('class="md-kinsoku-glue"');
+    // Smart multi-page tables & short code block tag
+    expect(html).toContain('display: table-header-group;');
+    expect(html).toContain('md-code-short');
+    expect(html).toContain('data-lang="python"');
+    // High-contrast light print override even when Night theme is selected
+    expect(html).toContain('print-color-adjust: exact !important;');
+    expect(html).toContain('.tok-keyword');
+  });
 });

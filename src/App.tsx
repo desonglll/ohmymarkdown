@@ -791,7 +791,10 @@ export function App() {
         case 'file.printPdf':
           if (activeDoc) {
             const { printDocument } = await import('./editor/export');
-            await printDocument(activeDoc.title, activeDoc.content, settings.theme);
+            await printDocument(activeDoc.title, activeDoc.content, settings.theme, {
+              paragraphIndent: settings.paragraphFirstLineIndent,
+              fontSize: settings.fontSize,
+            });
           }
           return;
 
@@ -2395,11 +2398,14 @@ export function App() {
               onExportPptx={(theme) => handleExportPptx(theme)}
               onExportSlidesHtml={(theme) => handleExportSlidesHtml(theme)}
               onExportSlidesPdf={(theme) => handleExportSlidesPdf(theme)}
-              onPrintPdf={() => {
+              onPrintPdf={async (theme, printOpts) => {
                 if (activeDoc) {
-                  void import('./editor/export').then(({ printDocument }) =>
-                    printDocument(activeDoc.title, activeDoc.content, settings.theme)
-                  );
+                  const { printDocument } = await import('./editor/export');
+                  await printDocument(activeDoc.title, activeDoc.content, theme, {
+                    paragraphIndent: settings.paragraphFirstLineIndent,
+                    fontSize: settings.fontSize,
+                    ...printOpts,
+                  });
                 }
               }}
               onCopyHtml={async (theme) => {
