@@ -195,6 +195,7 @@ function buildNoteDecorations(
     ranges.push(
       Decoration.mark({
         class: classes,
+        inclusive: true,
         attributes: {
           'data-note-id': note.id,
           'data-note-kind': isUnknown ? 'unknown' : 'note',

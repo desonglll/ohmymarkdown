@@ -1068,5 +1068,10 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     expect(match !== null).toBe(true);
     const block = match![1];
     expect(/\b(padding|margin|border-width|border:|line-height|font-size)\b/i.test(block)).toBe(false);
+
+    // Inline math inside underline / strikethrough / unknown-concept marks gets continuous line decorations
+    expect(css).toContain('.cm-md-underline .cm-md-math-inline::after');
+    expect(css).toContain('.cm-md-strike .cm-md-math-inline::before');
+    expect(css).toContain('.cm-md-unknown-anchor .cm-md-math-inline::after');
   });
 });

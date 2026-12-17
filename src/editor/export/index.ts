@@ -1134,7 +1134,9 @@ li.task-list-item input[type="checkbox"] {
 .md-callout-caution .md-callout-title { color: ${isDark ? '#f87171' : '#b91c1c'}; }
 .md-callout-body > :first-child { margin-top: 0; }
 .md-callout-body > :last-child { margin-bottom: 0; }
-.katex { font-size: 1.04em; }
+.katex { font-size: 1.04em; position: relative; }
+u .katex::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1.4px; background-color: currentColor; pointer-events: none; }
+del .katex::before, s .katex::before { content: ''; position: absolute; left: 0; right: 0; top: 52%; height: 1.3px; background-color: currentColor; pointer-events: none; }
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; margin: 1em 0; }
 .footnotes { margin-top: 2.2em; padding-top: 0.9em; border-top: 1px solid ${p.border}; font-size: 0.88em; color: ${p.muted}; }
 

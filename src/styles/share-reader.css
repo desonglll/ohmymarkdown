@@ -665,6 +665,30 @@
 
 .typomark-share-prose .katex {
   font-size: 1.04em;
+  position: relative;
+}
+
+.typomark-share-prose u .katex::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.4px;
+  background-color: currentColor;
+  pointer-events: none;
+}
+
+.typomark-share-prose del .katex::before,
+.typomark-share-prose s .katex::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1.3px;
+  background-color: currentColor;
+  pointer-events: none;
 }
 
 .typomark-share-prose .katex-display {

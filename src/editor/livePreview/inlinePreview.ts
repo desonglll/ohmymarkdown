@@ -2032,7 +2032,10 @@ function decorateInlineMarkdown(
       if (contentFrom >= contentTo) continue;
 
       const active = caretIntersectsRange(state, absStart, absEnd);
-      collector.addMark(contentFrom, contentTo, className);
+      // Use `inclusive: true` so inline widgets (`$math$`, `[^fn]`, `:emoji:`)
+      // positioned at the start/end boundary (e.g. `<u>$W$</u>`, `<u>通过 $W$</u>`)
+      // are wrapped INSIDE the mark span rather than excluded outside it.
+      collector.addMark(contentFrom, contentTo, className, undefined, true);
 
       if (active) {
         collector.addMark(absStart, contentFrom, 'cm-md-marker');

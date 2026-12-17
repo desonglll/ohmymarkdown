@@ -1243,6 +1243,7 @@
 
 /* Harmonize KaTeX inline scale (default 1.21em balloons out of CJK/Latin prose) */
 .cm-md-math-inline {
+  position: relative;
   display: inline-block;
   text-indent: 0;
   padding: 0.02em 0.15em;
@@ -1261,6 +1262,46 @@
 
 .cm-md-math-inline:hover {
   background-color: var(--hover-bg);
+}
+
+/* CSS Text Decoration Level 3 does NOT propagate text-decoration into inline-block
+   elements (nor into KaTeX's internal inline-block spans). Render crisp, continuous
+   underline / strikethrough / unknown-concept lines seamlessly across inline LaTeX! */
+.cm-md-underline .cm-md-math-inline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.4px;
+  background-color: currentColor;
+  pointer-events: none;
+}
+
+.cm-md-strike .cm-md-math-inline::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1.3px;
+  background-color: var(--muted-text-color, currentColor);
+  pointer-events: none;
+}
+
+.cm-md-unknown-anchor .cm-md-math-inline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  border-bottom: 1.5px solid rgba(124, 58, 237, 0.72);
+  pointer-events: none;
+}
+
+.cm-md-unknown-anchor.cm-md-unknown-resolved .cm-md-math-inline::after {
+  border-bottom-style: dotted;
+  border-bottom-color: rgba(16, 185, 129, 0.65);
 }
 
 /* Crisp monospace Typora edit frame when cursor is inside a $$ ... $$ math block */
