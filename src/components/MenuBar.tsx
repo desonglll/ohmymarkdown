@@ -993,10 +993,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         </div>
 
         {/* Center-Left & Center: Top Blank Area Inspirational Quote + Quiet Document Title */}
-        <div className="flex-1 min-w-0 flex items-center justify-between gap-2 px-1">
+        <div className="flex-1 min-w-0 overflow-hidden flex items-center justify-between gap-2 px-1">
           {!settings.focusMode ? (
             <div
-              className="flex-1 min-w-0 flex items-center pl-2.5 ml-1 border-l"
+              className="hidden xl:flex flex-1 min-w-0 overflow-hidden items-center pl-2.5 ml-1 border-l"
               style={{ borderColor: 'var(--subtle-border-color)' }}
             >
               <InspirationalQuote />

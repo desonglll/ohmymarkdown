@@ -200,7 +200,7 @@ export const InspirationalQuote: React.FC<InspirationalQuoteProps> = ({
 
   return (
     <div
-      className={`group inline-flex items-center gap-1.5 min-w-0 max-w-full ${className}`}
+      className={`group inline-flex items-center gap-1.5 min-w-0 max-w-full overflow-hidden ${className}`}
       title={fullTooltip}
     >
       <button
