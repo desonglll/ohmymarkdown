@@ -2024,6 +2024,19 @@
   color: var(--ui-ink, var(--text-color));
 }
 
+.cm-md-whiteboard-btn-danger {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  color: var(--ui-ink-muted, var(--muted-text-color));
+}
+
+.cm-md-whiteboard-btn-danger:hover {
+  background-color: color-mix(in srgb, var(--ui-danger, #dc2626) 11%, transparent);
+  color: var(--ui-danger, #dc2626);
+}
+
 .cm-md-whiteboard-btn-primary {
   background-color: var(--ui-cta-bg, #111111);
   color: var(--ui-cta-fg, #ffffff);
@@ -2322,6 +2335,181 @@
   background-color: var(--ui-ink, #111111);
   pointer-events: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-ink, #111111) 18%, transparent);
+}
+
+/* Dedicated Whiteboard Right-Click Context Menu & 2-Option Delete Dialog */
+.cm-md-wb-menu {
+  position: fixed;
+  z-index: 10050;
+  min-width: 192px;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border, #e5e3dc);
+  background-color: var(--ui-surface-elevated, #ffffff);
+  box-shadow: 0 14px 36px -8px rgba(17, 17, 17, 0.22);
+  font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+  user-select: none;
+}
+
+.cm-md-wb-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-ink-body, #2e2d29);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.cm-md-wb-menu-item:hover {
+  background-color: var(--ui-surface-hover, rgba(17, 17, 17, 0.06));
+  color: var(--ui-ink, #111111);
+}
+
+.cm-md-wb-menu-item.is-danger {
+  color: var(--ui-danger, #dc2626);
+}
+
+.cm-md-wb-menu-item.is-danger:hover {
+  background-color: color-mix(in srgb, var(--ui-danger, #dc2626) 10%, transparent);
+  color: var(--ui-danger, #dc2626);
+}
+
+.cm-md-wb-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--ui-border-subtle, #ebe9e2);
+}
+
+.cm-md-wb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10060;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(17, 17, 17, 0.42);
+  backdrop-filter: blur(4px);
+}
+
+.cm-md-wb-modal {
+  width: 100%;
+  max-width: 440px;
+  padding: 20px 22px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--ui-border, #e5e3dc);
+  background-color: var(--ui-surface-elevated, #ffffff);
+  box-shadow: 0 24px 60px -12px rgba(17, 17, 17, 0.28);
+  font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, sans-serif);
+}
+
+.cm-md-wb-modal-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ui-ink, #111111);
+}
+
+.cm-md-wb-modal-desc {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ui-ink-muted, #6f6d66);
+}
+
+.cm-md-wb-modal-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.cm-md-wb-choice-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border, #e5e3dc);
+  background-color: var(--ui-surface-subtle, #f7f6f2);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    transform 120ms ease;
+}
+
+.cm-md-wb-choice-btn:hover:not(:disabled) {
+  border-color: var(--ui-border-strong, #c9c6bc);
+  background-color: var(--ui-surface-hover, #efeee9);
+}
+
+.cm-md-wb-choice-btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.cm-md-wb-choice-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cm-md-wb-choice-head {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink, #111111);
+}
+
+.cm-md-wb-choice-sub {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ui-ink-muted, #6f6d66);
+}
+
+.cm-md-wb-choice-btn.is-danger {
+  border-color: color-mix(in srgb, var(--ui-danger, #dc2626) 28%, var(--ui-border, #e5e3dc));
+  background-color: color-mix(in srgb, var(--ui-danger, #dc2626) 5%, var(--ui-surface-elevated, #ffffff));
+}
+
+.cm-md-wb-choice-btn.is-danger .cm-md-wb-choice-head {
+  color: var(--ui-danger, #dc2626);
+}
+
+.cm-md-wb-choice-btn.is-danger:hover:not(:disabled) {
+  border-color: var(--ui-danger, #dc2626);
+  background-color: color-mix(in srgb, var(--ui-danger, #dc2626) 10%, var(--ui-surface-elevated, #ffffff));
+}
+
+.cm-md-wb-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.cm-md-wb-modal-cancel {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border, #e5e3dc);
+  background: transparent;
+  color: var(--ui-ink-body, #3c3a35);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.cm-md-wb-modal-cancel:hover:not(:disabled) {
+  background-color: var(--ui-surface-hover, rgba(17, 17, 17, 0.06));
+  color: var(--ui-ink, #111111);
 }
 
 /* --------------------------------------------------------------------------

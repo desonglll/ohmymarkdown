@@ -17,7 +17,9 @@
 
 import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
+import { toast } from 'sonner';
 import type { TyporaTheme } from '@/types';
+import { whiteboardApi } from './whiteboardApi';
 import {
   buildWhiteboardMarkdown,
   clampWhiteboardHeight,
@@ -147,6 +149,252 @@ function isDarkTheme(theme: TyporaTheme): boolean {
   return theme === 'night';
 }
 
+let activeWbPopupCleanup: (() => void) | null = null;
+
+function dismissActiveWbPopup(): void {
+  if (activeWbPopupCleanup) {
+    const fn = activeWbPopupCleanup;
+    activeWbPopupCleanup = null;
+    fn();
+  }
+}
+
+/**
+ * Cleanly removes a standalone whiteboard line from the CM6 document while avoiding
+ * awkward leftover double blank lines. Fully undoable via Cmd/Ctrl+Z.
+ */
+function removeWhiteboardLineFromEditor(view: EditorView, lineNumber: number): void {
+  const doc = view.state.doc;
+  if (lineNumber < 1 || lineNumber > doc.lines) return;
+  const line = doc.line(lineNumber);
+
+  let delFrom = line.from;
+  let delTo = line.to;
+
+  if (lineNumber < doc.lines) {
+    // Consume trailing newline
+    delTo = line.to + 1;
+    // If both previous and next lines are empty, also trim one redundant blank line
+    if (
+      lineNumber > 1 &&
+      doc.line(lineNumber - 1).text.trim() === '' &&
+      doc.line(lineNumber + 1).text.trim() === '' &&
+      lineNumber + 1 < doc.lines
+    ) {
+      delTo = doc.line(lineNumber + 1).to + 1;
+    }
+  } else if (lineNumber > 1) {
+    // Last line in document: consume preceding newline
+    delFrom = line.from - 1;
+  }
+
+  view.dispatch({
+    changes: { from: delFrom, to: delTo, insert: '' },
+    selection: { anchor: Math.min(delFrom, doc.length - (delTo - delFrom)) },
+  });
+  view.focus();
+}
+
+function openWhiteboardDeleteDialog(options: {
+  title: string;
+  onRemoveReferenceOnly: () => Promise<void> | void;
+  onDeleteWithSourceFile: () => Promise<void>;
+}): void {
+  dismissActiveWbPopup();
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'cm-md-wb-modal-backdrop';
+
+  const modal = document.createElement('div');
+  modal.className = 'cm-md-wb-modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+
+  const heading = document.createElement('div');
+  heading.className = 'cm-md-wb-modal-title';
+  heading.textContent = `删除白板「${options.title}」`;
+
+  const desc = document.createElement('div');
+  desc.className = 'cm-md-wb-modal-desc';
+  desc.textContent =
+    '请选择仅从当前 Markdown 文档中移除引用，还是连同云端 OSS 源文件一起永久删除：';
+
+  const choices = document.createElement('div');
+  choices.className = 'cm-md-wb-modal-choices';
+
+  const removeOnlyBtn = document.createElement('button');
+  removeOnlyBtn.type = 'button';
+  removeOnlyBtn.className = 'cm-md-wb-choice-btn';
+  removeOnlyBtn.innerHTML =
+    '<div class="cm-md-wb-choice-head">仅从当前位置移除</div>' +
+    '<div class="cm-md-wb-choice-sub">保留 OSS 白板源文件，稍后仍可在顶部「白板」空间找回或重新嵌入（支持 ⌘Z 撤销）</div>';
+
+  const deleteAllBtn = document.createElement('button');
+  deleteAllBtn.type = 'button';
+  deleteAllBtn.className = 'cm-md-wb-choice-btn is-danger';
+  deleteAllBtn.innerHTML =
+    '<div class="cm-md-wb-choice-head">连同源文件一起永久删除</div>' +
+    '<div class="cm-md-wb-choice-sub">从当前文档移除，并永久删除 OSS 白板空间中的 .excalidraw 源文件（不可恢复）</div>';
+
+  choices.appendChild(removeOnlyBtn);
+  choices.appendChild(deleteAllBtn);
+
+  const footer = document.createElement('div');
+  footer.className = 'cm-md-wb-modal-footer';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'cm-md-wb-modal-cancel';
+  cancelBtn.textContent = '取消';
+  footer.appendChild(cancelBtn);
+
+  modal.appendChild(heading);
+  modal.appendChild(desc);
+  modal.appendChild(choices);
+  modal.appendChild(footer);
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+
+  let busy = false;
+
+  const close = () => {
+    window.removeEventListener('keydown', onKeyDown, true);
+    backdrop.remove();
+    if (activeWbPopupCleanup === close) {
+      activeWbPopupCleanup = null;
+    }
+  };
+  activeWbPopupCleanup = close;
+
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape' && !busy) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      close();
+    }
+  };
+  window.addEventListener('keydown', onKeyDown, true);
+
+  backdrop.addEventListener('mousedown', (ev) => {
+    if (ev.target === backdrop && !busy) {
+      close();
+    }
+  });
+  cancelBtn.addEventListener('click', () => {
+    if (!busy) close();
+  });
+
+  removeOnlyBtn.addEventListener('click', () => {
+    if (busy) return;
+    busy = true;
+    void Promise.resolve(options.onRemoveReferenceOnly()).finally(() => {
+      busy = false;
+      close();
+    });
+  });
+
+  deleteAllBtn.addEventListener('click', () => {
+    if (busy) return;
+    busy = true;
+    removeOnlyBtn.disabled = true;
+    deleteAllBtn.disabled = true;
+    cancelBtn.disabled = true;
+    const head = deleteAllBtn.querySelector('.cm-md-wb-choice-head');
+    if (head) head.textContent = '正在从云端 OSS 永久删除…';
+
+    void options
+      .onDeleteWithSourceFile()
+      .then(() => {
+        busy = false;
+        close();
+      })
+      .catch(() => {
+        busy = false;
+        removeOnlyBtn.disabled = false;
+        deleteAllBtn.disabled = false;
+        cancelBtn.disabled = false;
+        if (head) head.textContent = '连同源文件一起永久删除';
+      });
+  });
+}
+
+function openWhiteboardContextMenu(
+  x: number,
+  y: number,
+  items: Array<
+    | { type: 'separator' }
+    | {
+        type: 'item';
+        label: string;
+        danger?: boolean;
+        onSelect: () => void;
+      }
+  >
+): void {
+  dismissActiveWbPopup();
+
+  const menu = document.createElement('div');
+  menu.className = 'cm-md-wb-menu';
+  menu.setAttribute('role', 'menu');
+
+  const close = () => {
+    document.removeEventListener('pointerdown', onDocPointerDown, true);
+    window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('scroll', close, true);
+    menu.remove();
+    if (activeWbPopupCleanup === close) {
+      activeWbPopupCleanup = null;
+    }
+  };
+  activeWbPopupCleanup = close;
+
+  for (const entry of items) {
+    if (entry.type === 'separator') {
+      const sep = document.createElement('div');
+      sep.className = 'cm-md-wb-menu-sep';
+      menu.appendChild(sep);
+      continue;
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `cm-md-wb-menu-item${entry.danger ? ' is-danger' : ''}`;
+    btn.setAttribute('role', 'menuitem');
+    btn.textContent = entry.label;
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      close();
+      entry.onSelect();
+    });
+    menu.appendChild(btn);
+  }
+
+  document.body.appendChild(menu);
+
+  // Clamp cleanly within viewport bounds
+  const rect = menu.getBoundingClientRect();
+  const clampedX = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+  const clampedY = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+  menu.style.left = `${clampedX}px`;
+  menu.style.top = `${clampedY}px`;
+
+  const onDocPointerDown = (ev: PointerEvent) => {
+    if (!menu.contains(ev.target as Node)) {
+      close();
+    }
+  };
+  const onKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+
+  document.addEventListener('pointerdown', onDocPointerDown, true);
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('scroll', close, true);
+}
+
 export class InlineWhiteboardBlockWidget extends WidgetType {
   private readonly thumbVersion: number;
 
@@ -268,6 +516,17 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
     sourceBtn.textContent = '源码';
     sourceBtn.title = '编辑原始 Markdown 引用行';
 
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'cm-md-whiteboard-btn cm-md-whiteboard-btn-danger';
+    deleteBtn.title = '移除或永久删除此白板';
+    deleteBtn.setAttribute('aria-label', 'Delete whiteboard');
+    deleteBtn.innerHTML =
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>' +
+      '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>' +
+      '</svg>';
+
     const inlineEditBtn = document.createElement('button');
     inlineEditBtn.type = 'button';
     inlineEditBtn.className = 'cm-md-whiteboard-btn cm-md-whiteboard-btn-edit';
@@ -296,6 +555,7 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       '</svg><span>放大全屏</span>';
 
     rightGroup.appendChild(sourceBtn);
+    rightGroup.appendChild(deleteBtn);
     rightGroup.appendChild(inlineEditBtn);
     rightGroup.appendChild(doneBtn);
     rightGroup.appendChild(expandBtn);
@@ -616,6 +876,105 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
       }
     };
 
+    const removeReferenceOnly = async () => {
+      if (ctrl.interactive || ctrl.mounting) {
+        await exitInteractiveMode();
+      }
+      const line = this.resolveCurrentLine(ctrl.view, wrap, ctrl.boardId);
+      removeWhiteboardLineFromEditor(ctrl.view, line.number);
+      toast.success(`已从当前文档移除白板「${titleEl.textContent || displayTitle}」（源文件仍保留在白板空间）`);
+    };
+
+    const deleteWithSourceFile = async () => {
+      if (ctrl.interactive || ctrl.mounting) {
+        await exitInteractiveMode();
+      }
+      try {
+        await whiteboardApi.remove(ctrl.boardId);
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? `删除 OSS 源文件失败：${err.message}` : '删除 OSS 源文件失败'
+        );
+        throw err;
+      }
+      const line = this.resolveCurrentLine(ctrl.view, wrap, ctrl.boardId);
+      removeWhiteboardLineFromEditor(ctrl.view, line.number);
+      toast.success(`已移除并永久删除白板「${titleEl.textContent || displayTitle}」源文件`);
+    };
+
+    const openDeletePrompt = () => {
+      openWhiteboardDeleteDialog({
+        title: titleEl.textContent || displayTitle,
+        onRemoveReferenceOnly: removeReferenceOnly,
+        onDeleteWithSourceFile: deleteWithSourceFile,
+      });
+    };
+
+    // Dedicated right-click context menu for whiteboard card (replaces generic text menu)
+    card.addEventListener('contextmenu', (e) => {
+      // Let Excalidraw's own canvas context menu work when actively editing inside the canvas
+      if (
+        ctrl.interactive &&
+        (e.target as HTMLElement | null)?.closest('.cm-md-whiteboard-live-host')
+      ) {
+        e.stopPropagation();
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      openWhiteboardContextMenu(e.clientX, e.clientY, [
+        {
+          type: 'item',
+          label: ctrl.interactive ? '完成原地编辑' : '原地编辑画板',
+          onSelect: () => {
+            if (ctrl.interactive) {
+              void exitInteractiveMode();
+            } else {
+              enterInteractiveMode();
+            }
+          },
+        },
+        {
+          type: 'item',
+          label: '放大进入全屏窗口',
+          onSelect: () => {
+            void triggerExpandFullscreen();
+          },
+        },
+        {
+          type: 'item',
+          label: '编辑 Markdown 源码',
+          onSelect: () => {
+            void exitInteractiveMode().then(() => {
+              const line = this.resolveCurrentLine(ctrl.view, wrap, ctrl.boardId);
+              ctrl.view.dispatch({
+                effects: editRawWhiteboardLineEffect.of(line.number),
+                selection: { anchor: line.from },
+                scrollIntoView: true,
+              });
+              ctrl.view.focus();
+            });
+          },
+        },
+        { type: 'separator' },
+        {
+          type: 'item',
+          label: '仅从当前位置移除',
+          onSelect: () => {
+            void removeReferenceOnly();
+          },
+        },
+        {
+          type: 'item',
+          label: '连同源文件一起删除…',
+          danger: true,
+          onSelect: () => {
+            openDeletePrompt();
+          },
+        },
+      ]);
+    });
+
     // Isolate pointer/mouse events inside widget from CM6
     wrap.addEventListener('mousedown', (e) => {
       e.stopPropagation();
@@ -633,6 +992,12 @@ export class InlineWhiteboardBlockWidget extends WidgetType {
         });
         ctrl.view.focus();
       });
+    });
+
+    deleteBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openDeletePrompt();
     });
 
     inlineEditBtn.addEventListener('click', (e) => {
