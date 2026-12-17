@@ -1056,4 +1056,17 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     }).state;
     expect(state.selection.main.head).toBe(0);
   });
+
+  test('.cm-md-selected never declares box-model properties so text selection causes 0px height or line-wrap shift', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/styles/editor-base.css'),
+      'utf8'
+    );
+    const match = /\.cm-editor\s+\.cm-md-selected\s*\{([^}]*)\}/.exec(css);
+    expect(match !== null).toBe(true);
+    const block = match![1];
+    expect(/\b(padding|margin|border-width|border:|line-height|font-size)\b/i.test(block)).toBe(false);
+  });
 });

@@ -416,8 +416,18 @@ class InlineMathWidget extends WidgetType {
     );
   }
 
+  updateDOM(dom: HTMLElement): boolean {
+    if (dom.dataset.tex !== this.tex || dom.dataset.from !== String(this.from)) {
+      return false;
+    }
+    dom.classList.toggle('cm-md-selected', this.selected);
+    return true;
+  }
+
   toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span');
+    span.dataset.tex = this.tex;
+    span.dataset.from = String(this.from);
     span.className = this.selected ? 'cm-md-math-inline cm-md-selected' : 'cm-md-math-inline';
     try {
       span.innerHTML = katex.renderToString(this.tex, {

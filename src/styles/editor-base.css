@@ -177,9 +177,12 @@
   background-color: var(--selection-bg) !important;
 }
 
+/* CRITICAL: Never set padding/margin/border/line-height on `.cm-md-selected`!
+   Setting any box-model property here would both clobber horizontal padding on
+   `.cm-md-math-inline`/`.cm-md-code`/`.cm-md-highlight` (causing text reflow) and
+   inflate vertical height on `display: inline-block` widgets like KaTeX formulas. */
 .cm-editor .cm-md-selected {
   background-color: var(--selection-bg);
-  padding: 1.5px 0;
   border-radius: 2px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -187,7 +190,6 @@
 
 .cm-editor .cm-md-selected .cm-md-selected {
   background-color: transparent;
-  padding: 0;
 }
 
 /* Selected text inside spans that paint their own inline background (==highlight==,
