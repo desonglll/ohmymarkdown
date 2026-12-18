@@ -929,6 +929,16 @@ export function App() {
         case 'view.toggleWordWrap':
           updateSettings({ wordWrap: !settings.wordWrap });
           return;
+        case 'view.toggleParagraphIndent': {
+          const next = !settings.paragraphFirstLineIndent;
+          updateSettings({ paragraphFirstLineIndent: next });
+          echoMessage(
+            next
+              ? '已开启中文段落首行缩进（两汉字排版，不插空格）'
+              : '已关闭中文段落首行缩进'
+          );
+          return;
+        }
         case 'edit.searchWorkspace':
           setGlobalSearchOpen(true);
           return;

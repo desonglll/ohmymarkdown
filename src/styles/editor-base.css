@@ -135,9 +135,12 @@
   padding: 6px 0 12px;
 }
 
-/* Optional Chinese-style 2-character first-line paragraph indent (Live Preview prose only) */
-.typora-editor-host.cm-paragraph-indent .cm-editor:not(.cm-source-mode) .cm-line.cm-md-paragraph {
+/* Chinese-style 2-character first-line paragraph indent (pure visual typography, zero spaces).
+   `2ic` matches the exact advance width of 2 CJK ideographs; `2em` is the universal fallback. */
+.typora-editor-host.cm-paragraph-indent .cm-editor:not(.cm-source-mode) .cm-line.cm-md-paragraph,
+.cm-editor:not(.cm-source-mode) .cm-line.cm-md-paragraph.cm-md-paragraph-indented {
   text-indent: 2em;
+  text-indent: 2ic;
 }
 
 /* Steady zero-jump Typora blank-line geometry in Live Preview.

@@ -2907,24 +2907,50 @@ function buildInlineDecorations(
       }
 
       // 14. Standard paragraph line — tag prose paragraphs (excluding standalone images)
-      // so optional Chinese 2-character first-line indent applies cleanly only to text paragraphs.
+      // so Chinese 2-character typographic first-line indent (`text-indent: 2ic`) applies cleanly.
+      // Also collapse stray/habitual leading spaces (`  ` or `　　`) on prose paragraphs into true
+      // 2-character visual typography so users never see narrow half-width space gaps or green space selections!
       if (!/^[ \t]*!\[[^\]]*\]\([^)]+\)[ \t]*$/.test(lineText)) {
+        const collapsedLeadLen = getParagraphCollapsedLeadingSpaceLength(
+          lineText,
+          options.paragraphFirstLineIndent
+        );
+        const paragraphClass =
+          collapsedLeadLen > 0 && !options.paragraphFirstLineIndent
+            ? 'cm-md-paragraph cm-md-paragraph-indented'
+            : 'cm-md-paragraph';
         decos.push(
           Decoration.line({
-            class: 'cm-md-paragraph',
+            class: paragraphClass,
           }).range(line.from)
         );
+        if (collapsedLeadLen > 0) {
+          decos.push(
+            Decoration.replace({}).range(line.from, line.from + collapsedLeadLen)
+          );
+        }
+        decorateInlineMarkdown(
+          view,
+          lineText,
+          line.from,
+          collapsedLeadLen,
+          decos,
+          index.refLinks,
+          index.footnoteDefs,
+          options
+        );
+      } else {
+        decorateInlineMarkdown(
+          view,
+          lineText,
+          line.from,
+          0,
+          decos,
+          index.refLinks,
+          index.footnoteDefs,
+          options
+        );
       }
-      decorateInlineMarkdown(
-        view,
-        lineText,
-        line.from,
-        0,
-        decos,
-        index.refLinks,
-        index.footnoteDefs,
-        options
-      );
     }
   }
 
@@ -3139,7 +3165,45 @@ export const inlineLinkClickHandler: Extension = EditorView.domEventHandlers({
   },
 });
 
-export function getHiddenLinePrefixLength(lineText: string): number {
+const PROSE_GLOBAL_COLLAPSE_LEAD_RE = /^([ \t\u3000]{1,4})(?=\S)/;
+const PROSE_IMPLICIT_INDENT_LEAD_RE = /^( {2,3}|\t|\u3000{1,2})(?=\S)/;
+
+/**
+ * Returns the length of leading whitespace on a plain Markdown prose paragraph
+ * that should be visually collapsed in Live Preview into pure CSS 2-character
+ * Chinese typographic indentation (`text-indent: 2ic` / `2em`) instead of
+ * rendering narrow selectable ASCII space boxes.
+ */
+export function getParagraphCollapsedLeadingSpaceLength(
+  lineText: string,
+  globalParagraphIndent: boolean
+): number {
+  if (!lineText || lineText.trim() === '') return 0;
+  // Never collapse prefixes on structural Markdown syntax lines
+  if (
+    ATX_HEADING_RE.test(lineText) ||
+    BLOCKQUOTE_RE.test(lineText) ||
+    TASK_LIST_RE.test(lineText) ||
+    UL_RE.test(lineText) ||
+    UNICODE_BULLET_RE.test(lineText) ||
+    OL_RE.test(lineText) ||
+    FOOTNOTE_DEF_RE.test(lineText) ||
+    DEF_LIST_LINE_RE.test(lineText) ||
+    REF_LINK_DEF_RE.test(lineText) ||
+    /^[ \t]*!\[[^\]]*\]\([^)]+\)[ \t]*$/.test(lineText)
+  ) {
+    return 0;
+  }
+  const match = globalParagraphIndent
+    ? PROSE_GLOBAL_COLLAPSE_LEAD_RE.exec(lineText)
+    : PROSE_IMPLICIT_INDENT_LEAD_RE.exec(lineText);
+  return match ? match[1].length : 0;
+}
+
+export function getHiddenLinePrefixLength(
+  lineText: string,
+  paragraphFirstLineIndent = false
+): number {
   const task = TASK_LIST_RE.exec(lineText);
   if (task) return task[1].length + task[2].length + task[4].length;
 
@@ -3152,7 +3216,7 @@ export function getHiddenLinePrefixLength(lineText: string): number {
   const bq = BLOCKQUOTE_RE.exec(lineText);
   if (bq && !CALLOUT_START_RE.test(lineText)) return bq[0].length;
 
-  return 0;
+  return getParagraphCollapsedLeadingSpaceLength(lineText, paragraphFirstLineIndent);
 }
 
 /**
@@ -3181,7 +3245,8 @@ export const livePreviewLinePrefixGuard: Extension = EditorState.transactionFilt
       return tr;
     }
 
-    const prefixLen = getHiddenLinePrefixLength(line.text);
+    const options = tr.startState.facet(livePreviewOptionsFacet);
+    const prefixLen = getHiddenLinePrefixLength(line.text, options.paragraphFirstLineIndent);
     if (prefixLen <= 0) return tr;
 
     const prefixEnd = line.from + prefixLen;

@@ -248,6 +248,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
       items: [
         { type: 'item', label: t('menu.formatDocument'), action: 'format.document', shortcut: sc('format.document') },
         { type: 'item', label: t('menu.formatCjkSpacing'), action: 'format.cjkSpacing' },
+        {
+          type: 'item',
+          label: pick('中文段落首行缩进（两汉字排版）', 'First-Line Paragraph Indent (2em)', '段落の字下げ（2文字分）'),
+          action: 'view.toggleParagraphIndent',
+          checked: settings.paragraphFirstLineIndent,
+        },
         { type: 'separator' },
         { type: 'item', label: t('menu.bold'), action: 'format.bold', shortcut: sc('format.bold') },
         { type: 'item', label: t('menu.italic'), action: 'format.italic', shortcut: sc('format.italic') },

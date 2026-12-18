@@ -61,6 +61,7 @@ import {
   spliceBlockAtCursor,
 } from '../features/whiteboard/whiteboardEmbed';
 import { StandByClockWidget } from '../features/clock/StandByClockWidget';
+import { getParagraphCollapsedLeadingSpaceLength } from '../editor/livePreview/inlinePreview';
 import {
   PPTX_FULLSCREEN_EVENT,
   type PptxFullscreenEventDetail,
@@ -1028,6 +1029,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       sourceMode: settings.sourceMode,
       theme: settings.theme,
       showLineNumbersInCode: settings.showLineNumbersInCode,
+      paragraphFirstLineIndent: settings.paragraphFirstLineIndent,
       docTitle,
       onRenameTitle,
       existingWikiTargets,
@@ -1056,6 +1058,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       sourceMode: settings.sourceMode,
       theme: settings.theme,
       showLineNumbersInCode: settings.showLineNumbersInCode,
+      paragraphFirstLineIndent: settings.paragraphFirstLineIndent,
       docTitle,
       onRenameTitle,
       existingWikiTargets,
@@ -1418,6 +1421,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       return createLivePreviewExtension({
         theme: callbacksRef.current.theme,
         showLineNumbersInCode: callbacksRef.current.showLineNumbersInCode,
+        paragraphFirstLineIndent: callbacksRef.current.paragraphFirstLineIndent,
         documentTitle: callbacksRef.current.docTitle,
         onRenameDocumentTitle: (nextTitle: string) =>
           callbacksRef.current.onRenameTitle?.(nextTitle),
@@ -2157,6 +2161,36 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
               setAiAnchorCoords(null);
               setAiTabYieldsToIndent(false);
             },
+            onProseIndent: (v, direction) => {
+              if (callbacksRef.current.sourceMode) return false;
+              const sel = v.state.selection.main;
+              if (!sel.empty) return false;
+              const line = v.state.doc.lineAt(sel.head);
+              const leadMatch = /^([ \t\u3000]+)(?=\S)/.exec(line.text);
+              if (leadMatch) {
+                v.dispatch({
+                  changes: {
+                    from: line.from,
+                    to: line.from + leadMatch[1].length,
+                    insert: '',
+                  },
+                  selection: { anchor: line.from },
+                  userEvent: 'delete.indent',
+                });
+              }
+              if (direction === 'indent') {
+                if (!callbacksRef.current.paragraphFirstLineIndent) {
+                  callbacksRef.current.onAction('view.toggleParagraphIndent');
+                }
+                return true;
+              }
+              // Shift-Tab at paragraph start: if we already stripped stray leading spaces, stop there;
+              // otherwise disable global Chinese paragraph first-line indent cleanly.
+              if (!leadMatch && callbacksRef.current.paragraphFirstLineIndent) {
+                callbacksRef.current.onAction('view.toggleParagraphIndent');
+              }
+              return true;
+            },
           }),
           comp.typoraKeymap.of(
             createTyporaKeymapExtension({
@@ -2168,6 +2202,28 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           comp.wordWrap.of(settings.wordWrap ? EditorView.lineWrapping : []),
           EditorView.scrollMargins.of(() => ({ top: 56, bottom: 140 })),
           keymap.of([
+            {
+              key: 'Backspace',
+              run: (v) => {
+                if (callbacksRef.current.sourceMode) return false;
+                const sel = v.state.selection.main;
+                if (!sel.empty) return false;
+                const line = v.state.doc.lineAt(sel.head);
+                const collapsedLen = getParagraphCollapsedLeadingSpaceLength(
+                  line.text,
+                  callbacksRef.current.paragraphFirstLineIndent
+                );
+                if (collapsedLen > 0 && sel.head === line.from + collapsedLen) {
+                  v.dispatch({
+                    changes: { from: line.from, to: line.from + collapsedLen, insert: '' },
+                    selection: { anchor: line.from },
+                    userEvent: 'delete.backward',
+                  });
+                  return true;
+                }
+                return false;
+              },
+            },
             ...historyKeymap,
             ...searchKeymap,
             indentWithTab,
@@ -2552,6 +2608,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       settings.sourceMode,
       settings.theme,
       settings.showLineNumbersInCode,
+      settings.paragraphFirstLineIndent,
       docTitle,
       existingWikiTargets,
     ]);

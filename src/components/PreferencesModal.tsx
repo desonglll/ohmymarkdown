@@ -386,8 +386,8 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                         style={{ color: 'var(--heading-color)' }}
                       >
                         {pick(
-                          '段落首行空两格（中文缩进）',
-                          'First-Line Paragraph Indent (2em)',
+                          '中文段落首行缩进（两汉字排版）',
+                          'First-Line Paragraph Indent (2ic / 2em)',
                           '段落の字下げ（2文字分）'
                         )}
                       </span>
@@ -397,9 +397,9 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                       style={{ color: 'var(--muted-text-color)' }}
                     >
                       {pick(
-                        '开启后，正文每个自然段自动首行缩进两个汉字（text-indent: 2em），自动跳过标题、列表、引用与代码块，不修改原始 Markdown 文本。',
-                        'Indents the first line of prose paragraphs by 2em in Live Preview without mutating raw Markdown source. Headings, lists, blockquotes, and code blocks stay untouched.',
-                        'ライブプレビューで本文段落の先頭を2文字分字下げします。見出し・リスト・コードブロックには影響せず、元のMarkdownも変更しません。'
+                        '开启后，正文每个自然段严格按中文排版习惯首行缩进两个汉字宽（text-indent: 2ic / 2em），不向 Markdown 插入任何真实空格，自动跳过标题、列表、引用与代码块；段首按 Tab 也可直接切换。',
+                        'Indents the first line of prose paragraphs by exactly 2 CJK ideographs (text-indent: 2ic / 2em) in Live Preview without mutating raw Markdown source. Headings, lists, blockquotes, and code blocks stay untouched.',
+                        'ライブプレビューで本文段落の先頭を2文字分字下げ（text-indent: 2ic / 2em）します。見出し・リスト・コードブロックには影響せず、元のMarkdownにスペースも挿入しません。'
                       )}
                     </p>
                   </div>
@@ -1522,7 +1522,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({
                 className="m-0"
                 style={{
                   color: 'var(--text-color)',
-                  textIndent: settings.paragraphFirstLineIndent ? '2em' : '0',
+                  textIndent: settings.paragraphFirstLineIndent ? '2ic' : '0',
                 }}
               >
                 {pick(

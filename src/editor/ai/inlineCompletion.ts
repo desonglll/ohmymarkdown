@@ -456,6 +456,8 @@ export interface AiInlineCompletionCallbacks {
   onOpenSteering: (view: EditorView) => void;
   onDismiss: (view: EditorView) => void;
   onAccepted?: () => void;
+  /** Handles Chinese typographic first-line paragraph indent (Tab / Shift-Tab at prose start) without inserting literal spaces */
+  onProseIndent?: (view: EditorView, direction: 'indent' | 'outdent') => boolean;
 }
 
 /**
@@ -485,10 +487,26 @@ export function createAiInlineCompletionExtension(
             callbacks.onTriggerNow(view);
             return true;
           }
-          if (intent === 'ai-wait-swallow' || intent === 'noop-swallow') {
+          if (intent === 'ai-wait-swallow') {
+            return true;
+          }
+          if (intent === 'noop-swallow') {
+            if (getCursorStructuralZone(view.state) === 'prose-leading') {
+              callbacks.onProseIndent?.(view, 'indent');
+            }
             return true;
           }
           // 'native-indent': let handleListIndent / indentWithTab handle it cleanly
+          return false;
+        },
+      },
+      {
+        key: 'Shift-Tab',
+        run: (view) => {
+          if (view.composing) return false;
+          if (getCursorStructuralZone(view.state) === 'prose-leading') {
+            return callbacks.onProseIndent?.(view, 'outdent') ?? false;
+          }
           return false;
         },
       },

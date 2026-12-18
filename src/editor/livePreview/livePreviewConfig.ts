@@ -18,6 +18,8 @@ export interface LivePreviewOptions {
   onJumpToLine?: (line: number) => void;
   /** Whether to show line numbers in code blocks */
   showLineNumbersInCode?: boolean;
+  /** Chinese-style 2-character first-line paragraph indent (pure CSS 2ic/2em, zero spaces) */
+  paragraphFirstLineIndent?: boolean;
   /** Filename / document title rendered as editable H1 at top of document */
   documentTitle?: string;
   /** Optional callback when user edits the top H1 document title inline */
@@ -33,6 +35,7 @@ export interface ResolvedLivePreviewOptions {
   existingWikiTargets?: ReadonlySet<string>;
   onJumpToLine?: (line: number) => void;
   showLineNumbersInCode: boolean;
+  paragraphFirstLineIndent: boolean;
   documentTitle: string;
   onRenameDocumentTitle?: (nextTitle: string) => void;
 }
@@ -50,6 +53,7 @@ export const livePreviewOptionsFacet = Facet.define<
     let existingWikiTargets: LivePreviewOptions['existingWikiTargets'];
     let onJumpToLine: LivePreviewOptions['onJumpToLine'];
     let showLineNumbersInCode = false;
+    let paragraphFirstLineIndent = false;
     let documentTitle = '';
     let onRenameDocumentTitle: LivePreviewOptions['onRenameDocumentTitle'];
 
@@ -63,6 +67,9 @@ export const livePreviewOptionsFacet = Facet.define<
       if (v.onJumpToLine !== undefined) onJumpToLine = v.onJumpToLine;
       if (v.showLineNumbersInCode !== undefined) {
         showLineNumbersInCode = v.showLineNumbersInCode;
+      }
+      if (v.paragraphFirstLineIndent !== undefined) {
+        paragraphFirstLineIndent = v.paragraphFirstLineIndent;
       }
       if (v.documentTitle !== undefined) {
         documentTitle = v.documentTitle;
@@ -81,6 +88,7 @@ export const livePreviewOptionsFacet = Facet.define<
       existingWikiTargets,
       onJumpToLine,
       showLineNumbersInCode,
+      paragraphFirstLineIndent,
       documentTitle,
       onRenameDocumentTitle,
     };

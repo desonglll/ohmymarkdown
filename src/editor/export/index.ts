@@ -905,7 +905,7 @@ function buildStandaloneCss(
   const showHeaderFooter = printOptions?.showHeaderFooter !== false;
   const safeRunningTitle = escapeCssString((title || '').slice(0, 72));
   const indentRule = printOptions?.paragraphIndent
-    ? `.typomark-doc > p { text-indent: 2em; }`
+    ? `.typomark-doc > p { text-indent: 2em; text-indent: 2ic; }`
     : '';
   const h1PageBreakRule = printOptions?.pageBreakBeforeH1
     ? `.typomark-doc > h1:not(:first-child) { break-before: page; page-break-before: always; }`

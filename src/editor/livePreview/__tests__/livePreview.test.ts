@@ -1074,4 +1074,30 @@ describe('CM6 performance, metadata protection, XSS hardening & Markdown spec co
     expect(css).toContain('.cm-md-strike .cm-md-math-inline::before');
     expect(css).toContain('.cm-md-unknown-anchor .cm-md-math-inline::after');
   });
+
+  test('Chinese 2-character paragraph indent collapses stray leading spaces and uses exact 2ic / 2em visual typography', async () => {
+    const { getParagraphCollapsedLeadingSpaceLength } = await import('../inlinePreview');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    // Habitual leading ASCII spaces (`  选 GraphSAGE...`) or fullwidth spaces (`　　选...`) collapse cleanly
+    expect(getParagraphCollapsedLeadingSpaceLength('  选 GraphSAGE 是因为', false)).toBe(2);
+    expect(getParagraphCollapsedLeadingSpaceLength('\u3000\u3000选 GraphSAGE 是因为', false)).toBe(2);
+    expect(getParagraphCollapsedLeadingSpaceLength(' 选 GraphSAGE', true)).toBe(1);
+    expect(getParagraphCollapsedLeadingSpaceLength('选 GraphSAGE', true)).toBe(0);
+
+    // Structural Markdown syntax lines are NEVER collapsed
+    expect(getParagraphCollapsedLeadingSpaceLength('  - 列表项', true)).toBe(0);
+    expect(getParagraphCollapsedLeadingSpaceLength('  1. 有序列表', true)).toBe(0);
+    expect(getParagraphCollapsedLeadingSpaceLength('  > 引用', true)).toBe(0);
+    expect(getParagraphCollapsedLeadingSpaceLength('  ## 标题', true)).toBe(0);
+    expect(getParagraphCollapsedLeadingSpaceLength('  ![alt](https://example.com/a.png)', true)).toBe(0);
+
+    const css = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/styles/editor-base.css'),
+      'utf8'
+    );
+    expect(css).toContain('.cm-line.cm-md-paragraph.cm-md-paragraph-indented');
+    expect(css).toContain('text-indent: 2ic;');
+  });
 });

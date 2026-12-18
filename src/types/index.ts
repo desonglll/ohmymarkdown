@@ -179,6 +179,7 @@ export type EditorActionId =
   | 'view.toggleTypewriterMode'
   | 'view.toggleEmacsMode'
   | 'view.toggleWordWrap'
+  | 'view.toggleParagraphIndent'
   | 'view.commandPalette'
   | 'view.shortcuts'
   // Themes
