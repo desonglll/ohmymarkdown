@@ -78,6 +78,12 @@ import {
   rawPdfEditLineField,
   setRawPdfEditLineEffect,
 } from '@/features/pdf/InlinePdfWidget';
+import { findStandaloneLinkCardBlocks } from '@/features/linkCard/linkCardModel';
+import {
+  InlineLinkCardWidget,
+  rawLinkCardEditLineField,
+  setRawLinkCardEditLineEffect,
+} from '@/features/linkCard/InlineLinkCardWidget';
 
 // ---------------------------------------------------------------------------
 // Cached Document Structure & Editable Body Bounds (Metadata Protection)
@@ -1893,6 +1899,29 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     }
   }
 
+  // 12. Standalone Notion-style Link Bookmark Cards & Interactive Embedded Webpages
+  const rawLinkCardLine = state.field(rawLinkCardEditLineField, false) ?? null;
+  const linkCardBlocks = findStandaloneLinkCardBlocks(docText, structure.protectedLines);
+  for (const card of linkCardBlocks) {
+    const editingRawCard =
+      rawLinkCardLine !== null &&
+      rawLinkCardLine === card.lineNumber &&
+      selectionIntersectsLines(state, card.lineNumber, card.lineNumber);
+    if (!editingRawCard) {
+      pushReplace(
+        card.from,
+        card.to,
+        new InlineLinkCardWidget(
+          card.mode,
+          card.title,
+          card.url,
+          card.embedHeight,
+          card.from
+        )
+      );
+    }
+  }
+
   return Decoration.set(decos, true);
 }
 
@@ -1912,7 +1941,8 @@ export const blockWidgetsField = StateField.define<DecorationSet>({
           e.is(editRawWhiteboardLineEffect) ||
           e.is(setRawPptxEditLineEffect) ||
           e.is(setRawOfficeEditLineEffect) ||
-          e.is(setRawPdfEditLineEffect)
+          e.is(setRawPdfEditLineEffect) ||
+          e.is(setRawLinkCardEditLineEffect)
       )
     ) {
       return buildBlockDecorations(tr.state);

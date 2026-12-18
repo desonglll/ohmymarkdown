@@ -56,6 +56,16 @@ import {
   type SlashCommandItem,
 } from '../editor/slashCommand/slashCommands';
 import { SlashCommandMenu } from './SlashCommandMenu';
+import {
+  PASTE_URL_MODES,
+  PasteUrlPopover,
+  type PasteUrlAnchorRect,
+} from './PasteUrlPopover';
+import {
+  isEligibleForPasteUrlMenu,
+  serializeLinkLine,
+  type LinkDisplayMode,
+} from '../features/linkCard/linkCardModel';
 import type { LightboxImagePayload } from './ImageLightbox';
 import {
   buildWhiteboardMarkdown,
@@ -863,6 +873,60 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     slashItemsRef.current = slashItems;
     const slashIdxRef = useRef(slashSelectedIdx);
     slashIdxRef.current = slashSelectedIdx;
+
+    // Notion-style Paste URL Popover state (URL / Bookmark Card / Embedded Page)
+    const [pasteUrlState, setPasteUrlState] = useState<{
+      url: string;
+      from: number;
+      to: number;
+      rect: PasteUrlAnchorRect;
+    } | null>(null);
+    const [pasteUrlSelectedIdx, setPasteUrlSelectedIdx] = useState(0);
+    const pasteUrlKeyboardNavRef = useRef(false);
+    const pasteUrlStateRef = useRef(pasteUrlState);
+    pasteUrlStateRef.current = pasteUrlState;
+    const pasteUrlIdxRef = useRef(pasteUrlSelectedIdx);
+    pasteUrlIdxRef.current = pasteUrlSelectedIdx;
+
+    const applyPasteUrlMode = useCallback(
+      (mode: LinkDisplayMode, resolvedTitle?: string) => {
+        const active = pasteUrlStateRef.current;
+        const view = viewRef.current;
+        setPasteUrlState(null);
+        pasteUrlKeyboardNavRef.current = false;
+        if (!active || !view || mode === 'url') return;
+
+        const docLen = view.state.doc.length;
+        const safeFrom = Math.max(0, Math.min(active.from, docLen));
+        const safeTo = Math.max(safeFrom, Math.min(active.to, docLen));
+        const line = view.state.doc.lineAt(safeFrom);
+        const currentSlice = view.state.sliceDoc(safeFrom, safeTo).trim();
+        if (currentSlice !== active.url && !line.text.includes(active.url)) {
+          return;
+        }
+
+        const replacement = serializeLinkLine(mode, active.url, resolvedTitle);
+        const isLastLine = line.number === view.state.doc.lines;
+        const insertText = isLastLine ? `${replacement}\n` : replacement;
+        const nextCursor = isLastLine
+          ? line.from + insertText.length
+          : Math.min(view.state.doc.length - (line.to - line.from) + insertText.length, line.from + insertText.length);
+
+        view.dispatch({
+          changes: { from: line.from, to: line.to, insert: insertText },
+          selection: { anchor: nextCursor },
+          scrollIntoView: true,
+        });
+        try {
+          view.contentDOM.focus({ preventScroll: true });
+        } catch {
+          view.focus();
+        }
+      },
+      []
+    );
+    const applyPasteUrlModeRef = useRef(applyPasteUrlMode);
+    applyPasteUrlModeRef.current = applyPasteUrlMode;
     const isSelectingPointerRef = useRef(false);
     const lastPointerTouchRef = useRef(isMobile);
     const pointerPressMetaRef = useRef<{
@@ -1789,6 +1853,39 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           return false;
         },
         keydown(event) {
+          const activePasteUrl = pasteUrlStateRef.current;
+          if (activePasteUrl) {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              setPasteUrlState(null);
+              pasteUrlKeyboardNavRef.current = false;
+              return true;
+            }
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              pasteUrlKeyboardNavRef.current = true;
+              setPasteUrlSelectedIdx((i) => (i + 1) % PASTE_URL_MODES.length);
+              return true;
+            }
+            if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              pasteUrlKeyboardNavRef.current = true;
+              setPasteUrlSelectedIdx(
+                (i) => (i - 1 + PASTE_URL_MODES.length) % PASTE_URL_MODES.length
+              );
+              return true;
+            }
+            if (
+              event.key === 'Enter' &&
+              (pasteUrlKeyboardNavRef.current || pasteUrlIdxRef.current > 0)
+            ) {
+              event.preventDefault();
+              const chosenMode = PASTE_URL_MODES[pasteUrlIdxRef.current] ?? 'url';
+              applyPasteUrlModeRef.current(chosenMode);
+              return true;
+            }
+          }
+
           const activeSlash = slashStateRef.current;
           if (!activeSlash) return false;
           const items = slashItemsRef.current;
@@ -1852,7 +1949,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             if (
               target &&
               target.closest(
-                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-pptx-widget, .cm-md-office-widget, .cm-md-doc-title, .typomark-standby-clock, button, input, a'
+                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-pptx-widget, .cm-md-office-widget, .cm-md-pdf-widget, .cm-md-linkcard-widget, .cm-md-doc-title, .typomark-standby-clock, button, input, a'
               )
             ) {
               return false;
@@ -1916,8 +2013,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
           // Smart Paste URL over Selection -> automatically wraps as [selectedText](url)
           const sel = view.state.selection.main;
+          const pastedText = event.clipboardData?.getData('text/plain') || '';
           if (sel.from !== sel.to) {
-            const pastedText = event.clipboardData?.getData('text/plain') || '';
             const selectedText = view.state.sliceDoc(sel.from, sel.to);
             const wrapped = buildPasteUrlLink(selectedText, pastedText);
             if (wrapped) {
@@ -1928,6 +2025,46 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
                 scrollIntoView: true,
               });
               return true;
+            }
+          } else if (!aiMetaRef.current.sourceMode) {
+            // Notion-style Paste URL Popover when pasting a standalone web URL on an empty line
+            const trimmedUrl = pastedText.trim();
+            if (isEligibleForPasteUrlMenu(trimmedUrl)) {
+              const line = view.state.doc.lineAt(sel.from);
+              const isBlankLine = line.text.trim().length === 0;
+              const insideFence = view.state
+                .field(documentStructureField, false)
+                ?.structure?.protectedLines.has(line.number);
+              if (isBlankLine && !insideFence) {
+                event.preventDefault();
+                const insertFrom = sel.from;
+                const insertTo = insertFrom + trimmedUrl.length;
+                view.dispatch({
+                  changes: { from: insertFrom, to: insertFrom, insert: trimmedUrl },
+                  selection: { anchor: insertTo },
+                  scrollIntoView: true,
+                });
+                requestAnimationFrame(() => {
+                  if (viewRef.current !== view) return;
+                  const coords =
+                    view.coordsAtPos(insertFrom) ?? view.coordsAtPos(insertTo);
+                  if (!coords) return;
+                  pasteUrlKeyboardNavRef.current = false;
+                  setPasteUrlSelectedIdx(0);
+                  setPasteUrlState({
+                    url: trimmedUrl,
+                    from: insertFrom,
+                    to: insertTo,
+                    rect: {
+                      left: coords.left,
+                      right: coords.right,
+                      top: coords.top,
+                      bottom: coords.bottom,
+                    },
+                  });
+                });
+                return true;
+              }
             }
           }
 
@@ -2058,6 +2195,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             }
           } else if (slashStateRef.current) {
             setSlashState(null);
+          }
+
+          if (update.docChanged && pasteUrlStateRef.current) {
+            setPasteUrlState(null);
+            pasteUrlKeyboardNavRef.current = false;
           }
 
           if (update.selectionSet && !update.docChanged) {
@@ -2321,6 +2463,10 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         setFlagHovered(false);
         if (slashStateRef.current) {
           setSlashState(null);
+        }
+        if (pasteUrlStateRef.current) {
+          setPasteUrlState(null);
+          pasteUrlKeyboardNavRef.current = false;
         }
         if (selectionBubbleVisibleRef.current) {
           measureSelectionBubbleNow();
@@ -2917,10 +3063,56 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             try {
               const text = await navigator.clipboard?.readText();
               if (typeof text === 'string' && text.length > 0) {
+                if (from !== to) {
+                  const selectedText = view.state.sliceDoc(from, to);
+                  const wrapped = buildPasteUrlLink(selectedText, text);
+                  if (wrapped) {
+                    view.dispatch({
+                      changes: { from, to, insert: wrapped },
+                      selection: { anchor: from + wrapped.length },
+                      scrollIntoView: true,
+                    });
+                    view.focus();
+                    return;
+                  }
+                }
+                const trimmedUrl = text.trim();
+                const line = view.state.doc.lineAt(from);
+                const shouldOfferUrlMenu =
+                  from === to &&
+                  !aiMetaRef.current.sourceMode &&
+                  isEligibleForPasteUrlMenu(trimmedUrl) &&
+                  line.text.trim().length === 0 &&
+                  !view.state
+                    .field(documentStructureField, false)
+                    ?.structure?.protectedLines.has(line.number);
+                const insertStr = shouldOfferUrlMenu ? trimmedUrl : text;
+                const insertTo = from + insertStr.length;
                 view.dispatch({
-                  changes: { from, to, insert: text },
-                  selection: { anchor: from + text.length },
+                  changes: { from, to, insert: insertStr },
+                  selection: { anchor: insertTo },
+                  scrollIntoView: true,
                 });
+                if (shouldOfferUrlMenu) {
+                  requestAnimationFrame(() => {
+                    if (viewRef.current !== view) return;
+                    const coords = view.coordsAtPos(from) ?? view.coordsAtPos(insertTo);
+                    if (!coords) return;
+                    pasteUrlKeyboardNavRef.current = false;
+                    setPasteUrlSelectedIdx(0);
+                    setPasteUrlState({
+                      url: trimmedUrl,
+                      from,
+                      to: insertTo,
+                      rect: {
+                        left: coords.left,
+                        right: coords.right,
+                        top: coords.top,
+                        bottom: coords.bottom,
+                      },
+                    });
+                  });
+                }
               }
             } catch {
               // Clipboard read permission denied in some browsers
@@ -3097,7 +3289,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           const target = e.target as HTMLElement | null;
           if (
             target?.closest(
-              '.typomark-selection-bubble, .typomark-margin-note, .typomark-slide-flag-overlay, .typomark-doc-outline-rail, .typomark-doc-outline-popover, .typomark-standby-clock'
+              '.typomark-selection-bubble, .typomark-margin-note, .typomark-slide-flag-overlay, .typomark-doc-outline-rail, .typomark-doc-outline-popover, .typomark-standby-clock, .typomark-paste-url-popover, .cm-md-linkcard-widget'
             )
           ) {
             return;
@@ -3275,6 +3467,18 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           onSelectIndex={setSlashSelectedIdx}
           onExecute={executeSlashCommand}
           onDismiss={() => setSlashState(null)}
+        />
+        <PasteUrlPopover
+          open={Boolean(pasteUrlState) && !contextMenuOpen}
+          url={pasteUrlState?.url ?? ''}
+          anchorRect={pasteUrlState?.rect ?? null}
+          selectedIndex={pasteUrlSelectedIdx}
+          onSelectIndex={setPasteUrlSelectedIdx}
+          onChooseMode={applyPasteUrlMode}
+          onDismiss={() => {
+            setPasteUrlState(null);
+            pasteUrlKeyboardNavRef.current = false;
+          }}
         />
         <input
           ref={slashUploadInputRef}

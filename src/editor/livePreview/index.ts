@@ -12,6 +12,7 @@ import { rawWhiteboardEditLineField } from '@/features/whiteboard/InlineWhiteboa
 import { rawPptxEditLineField } from '@/features/pptx/InlinePptxWidget';
 import { rawOfficeEditLineField } from '@/features/office/InlineOfficeWidget';
 import { rawPdfEditLineField } from '@/features/pdf/InlinePdfWidget';
+import { rawLinkCardEditLineField } from '@/features/linkCard/InlineLinkCardWidget';
 import {
   inlineLinkClickHandler,
   inlinePreviewPlugin,
@@ -160,6 +161,7 @@ export function createLivePreviewExtension(
     rawPptxEditLineField,
     rawOfficeEditLineField,
     rawPdfEditLineField,
+    rawLinkCardEditLineField,
     blockWidgetsField,
     createListFoldingExtension(),
     livePreviewLinePrefixGuard,

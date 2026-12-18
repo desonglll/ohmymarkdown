@@ -43,6 +43,7 @@ import {
   GitHubService,
   GitHubServiceError,
 } from './githubService.ts';
+import { fetchLinkPreview } from './linkPreviewService.ts';
 import {
   DurableStorageEngine,
   MAX_ASSET_BYTES,
@@ -1671,6 +1672,24 @@ export async function createTypoMarkServer(
             ...buildCorsHeaders(req),
           },
         });
+      }
+
+      // ---- Authenticated: SSRF-safe OpenGraph Link Preview & Frame Embeddability ----
+      if (method === 'GET' && pathname === '/api/v1/link-preview') {
+        requireAuth(req, 'read');
+        const targetUrl = (url.searchParams.get('url') ?? '').trim();
+        if (!targetUrl) {
+          return jsonResponse(req, { error: 'Missing url parameter' }, 400);
+        }
+        try {
+          const preview = await fetchLinkPreview(targetUrl);
+          return jsonResponse(req, { preview }, 200, {
+            'Cache-Control': 'private, max-age=300',
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Failed to inspect URL';
+          return jsonResponse(req, { error: msg }, 400);
+        }
       }
 
       // ---- Authenticated & Strictly Workspace-Isolated SSE Events ----
