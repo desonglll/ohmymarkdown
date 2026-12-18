@@ -15,6 +15,9 @@ export type SlashCommandExecution =
   | { kind: 'date' }
   | { kind: 'uploadImage' }
   | { kind: 'uploadPptx' }
+  | { kind: 'uploadWord' }
+  | { kind: 'uploadExcel' }
+  | { kind: 'createOffice'; officeKind: 'word' | 'excel' | 'pptx' }
   | { kind: 'createWhiteboard' };
 
 export interface SlashCommandItem {
@@ -47,6 +50,8 @@ export interface SlashCommandItem {
     | 'date'
     | 'image'
     | 'pptx'
+    | 'word'
+    | 'excel'
     | 'whiteboard'
     | 'concept';
   exec: SlashCommandExecution;
@@ -242,14 +247,74 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     exec: { kind: 'snippet', insert: '\n---\n\n', cursorOffset: 6 },
   },
   {
+    id: 'word-create',
+    category: 'media',
+    labelZh: '新建 Word 文档 (.docx)',
+    labelEn: 'New Word Document (.docx)',
+    labelJa: '新規 Word 文書 (.docx)',
+    descZh: '直接创建空白 .docx 文档并打开在线 Word 编辑器',
+    descEn: 'Create a blank .docx file and open the WYSIWYG Word studio',
+    keywords: ['word', 'docx', 'doc', 'wendang', 'xinjian', '新建', '文档'],
+    iconKey: 'word',
+    exec: { kind: 'createOffice', officeKind: 'word' },
+  },
+  {
+    id: 'word-upload',
+    category: 'media',
+    labelZh: '上传 Word 文档 (.docx)',
+    labelEn: 'Upload Word (.docx)',
+    labelJa: 'Word (.docx) を挿入',
+    descZh: '上传 .docx 文件并在文档中内嵌预览与在线编辑',
+    descEn: 'Upload a .docx file with inline preview & WYSIWYG editing',
+    keywords: ['word', 'docx', 'doc', 'upload', 'wendang', '上传', '文档'],
+    iconKey: 'word',
+    exec: { kind: 'uploadWord' },
+  },
+  {
+    id: 'excel-create',
+    category: 'media',
+    labelZh: '新建 Excel 表格 (.xlsx)',
+    labelEn: 'New Excel Spreadsheet (.xlsx)',
+    labelJa: '新規 Excel (.xlsx)',
+    descZh: '直接创建空白 .xlsx 工作簿并打开在线公式表格编辑器',
+    descEn: 'Create a blank .xlsx workbook and open the Univer spreadsheet studio',
+    keywords: ['excel', 'xlsx', 'xls', 'sheet', 'biaoge', 'spreadsheet', '新建', '表格'],
+    iconKey: 'excel',
+    exec: { kind: 'createOffice', officeKind: 'excel' },
+  },
+  {
+    id: 'excel-upload',
+    category: 'media',
+    labelZh: '上传 Excel 表格 (.xlsx / .csv)',
+    labelEn: 'Upload Excel (.xlsx / .csv)',
+    labelJa: 'Excel (.xlsx / .csv) を挿入',
+    descZh: '上传 .xlsx / .csv 文件并在文档中内嵌多表预览与在线编辑',
+    descEn: 'Upload a .xlsx or .csv file with multi-sheet preview & editing',
+    keywords: ['excel', 'xlsx', 'xls', 'csv', 'sheet', 'biaoge', '上传', '表格'],
+    iconKey: 'excel',
+    exec: { kind: 'uploadExcel' },
+  },
+  {
+    id: 'pptx-create',
+    category: 'media',
+    labelZh: '新建 PPT 演示文稿 (.pptx)',
+    labelEn: 'New PowerPoint (.pptx)',
+    labelJa: '新規 PowerPoint (.pptx)',
+    descZh: '直接创建空白 .pptx 幻灯片并打开在线演示编辑器',
+    descEn: 'Create a blank .pptx deck and open the interactive slide editor',
+    keywords: ['pptx', 'ppt', 'powerpoint', 'slides', 'deck', 'yanshi', '新建', '演示文稿', '幻灯片'],
+    iconKey: 'pptx',
+    exec: { kind: 'createOffice', officeKind: 'pptx' },
+  },
+  {
     id: 'pptx',
     category: 'media',
     labelZh: '上传 PPTX 演示文稿',
     labelEn: 'Upload PowerPoint (.pptx)',
     labelJa: 'PowerPoint (.pptx) を挿入',
-    descZh: '上传 .pptx 文件并在文档中直接在线翻页与全屏演示',
-    descEn: 'Upload a .pptx deck with inline slide preview & fullscreen playback',
-    keywords: ['pptx', 'ppt', 'powerpoint', 'slides', 'deck', 'yanshi', '演示文稿', '幻灯片'],
+    descZh: '上传 .pptx 文件并在文档中直接在线翻页、编辑与全屏演示',
+    descEn: 'Upload a .pptx deck with inline preview, editing & fullscreen playback',
+    keywords: ['pptx', 'ppt', 'powerpoint', 'slides', 'deck', 'yanshi', '上传', '演示文稿', '幻灯片'],
     iconKey: 'pptx',
     exec: { kind: 'uploadPptx' },
   },

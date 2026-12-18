@@ -90,7 +90,7 @@ export default defineConfig({
             {
               name: 'ui-vendor',
               priority: 32,
-              test: /node_modules\/(@phosphor-icons|radix-ui|@radix-ui|motion|framer-motion|@floating-ui|@headless-tree|vaul|sonner|cmdk|zustand|idb|fflate)\//,
+              test: /node_modules\/(@phosphor-icons|radix-ui|@radix-ui|motion|framer-motion|@floating-ui|@headless-tree|vaul|sonner|cmdk|zustand|idb|fflate|clsx|class-variance-authority|tailwind-merge)\//,
             },
             {
               name: 'markdown-export-vendor',
@@ -106,6 +106,31 @@ export default defineConfig({
               name: 'pptx-preview-vendor',
               priority: 27,
               test: /node_modules\/(pptx-preview|echarts|zrender|lodash|uuid|tslib)\//,
+            },
+            {
+              name: 'pptx-editor-vendor',
+              priority: 26.8,
+              test: /node_modules\/(@office-kit)\//,
+            },
+            {
+              name: 'docx-preview-vendor',
+              priority: 26.6,
+              test: /node_modules\/docx-preview\//,
+            },
+            {
+              name: 'docx-editor-vendor',
+              priority: 26.4,
+              test: /node_modules\/(@eigenpal\/docx-editor-|prosemirror-|docxtemplater|pizzip|xml-js)\//,
+            },
+            {
+              name: 'exceljs-vendor',
+              priority: 26.2,
+              test: /node_modules\/exceljs\//,
+            },
+            {
+              name: 'univer-vendor',
+              priority: 26.1,
+              test: /node_modules\/(@univerjs|@wendellhu\/redi|rxjs)\//,
             },
             {
               name: 'pptx-vendor',

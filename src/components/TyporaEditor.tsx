@@ -65,6 +65,22 @@ import {
   PPTX_FULLSCREEN_EVENT,
   type PptxFullscreenEventDetail,
 } from '../features/pptx/InlinePptxWidget';
+import { OFFICE_EDIT_EVENT } from '../features/office/InlineOfficeWidget';
+import type {
+  OfficeEditRequest,
+  OfficeSavedPayload,
+} from '../features/office/OfficeStudioModal';
+import {
+  buildOfficeAttachmentLine,
+  getOfficeMeta,
+  isOfficeFileName,
+  locateOfficeAttachmentLine,
+  type OfficeKind,
+} from '../features/office/officeEmbed';
+import {
+  createBlankOfficeDocument,
+  saveOfficeBytesToOss,
+} from '../features/office/officeStorage';
 
 const ImageLightbox = lazy(() =>
   import('./ImageLightbox').then((m) => ({ default: m.ImageLightbox }))
@@ -72,6 +88,11 @@ const ImageLightbox = lazy(() =>
 const PptxFullscreenModal = lazy(() =>
   import('../features/pptx/PptxFullscreenModal').then((m) => ({
     default: m.PptxFullscreenModal,
+  }))
+);
+const OfficeStudioModal = lazy(() =>
+  import('../features/office/OfficeStudioModal').then((m) => ({
+    default: m.OfficeStudioModal,
   }))
 );
 import { computeMinimalTextChanges } from '../editor/format';
@@ -791,6 +812,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const [scrollSpyLine, setScrollSpyLine] = useState<number | null>(null);
     const [lightboxImage, setLightboxImage] = useState<LightboxImagePayload | null>(null);
     const [fullscreenPptx, setFullscreenPptx] = useState<PptxFullscreenEventDetail | null>(null);
+    const [officeEditRequest, setOfficeEditRequest] = useState<OfficeEditRequest | null>(null);
     const [wikiHover, setWikiHover] = useState<{
       anchorEl: HTMLElement;
       target: string;
@@ -799,6 +821,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const wikiHoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const slashUploadInputRef = useRef<HTMLInputElement>(null);
     const slashPptxInputRef = useRef<HTMLInputElement>(null);
+    const slashWordInputRef = useRef<HTMLInputElement>(null);
+    const slashExcelInputRef = useRef<HTMLInputElement>(null);
     const [slashState, setSlashState] = useState<{
       from: number;
       to: number;
@@ -1451,14 +1475,14 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const insertUploadedMedia = async (view: EditorView, file: File) => {
       if (!callbacksRef.current.onUploadImage) return;
       const isImage = (file.type || '').startsWith('image/');
-      const isPptx = /\.pptx?$/i.test(file.name || '');
+      const isOffice = isOfficeFileName(file.name || '');
       const displayName = file.name || (isImage ? 'image' : 'file');
       const pos = view.state.selection.main.from;
       const curLine = view.state.doc.lineAt(pos);
-      const needsLeadingNewline = isPptx && pos > curLine.from;
+      const needsLeadingNewline = isOffice && pos > curLine.from;
       const placeholder = isImage
         ? `![Uploading ${displayName} → OSS...]()\n`
-        : isPptx
+        : isOffice
           ? `${needsLeadingNewline ? '\n' : ''}[Uploading ${displayName} → OSS...]()\n`
           : `[Uploading ${displayName} → OSS...]()`;
       view.dispatch({
@@ -1472,8 +1496,8 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         const alt = finalName.replace(/\.[^.]+$/, '');
         const markdownSnippet = isImage
           ? `![${alt}](${url})\n`
-          : isPptx
-            ? `${needsLeadingNewline ? '\n' : ''}[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})\n`
+          : isOffice
+            ? `${needsLeadingNewline ? '\n' : ''}${buildOfficeAttachmentLine(finalName, sizeBytes, url)}\n`
             : `[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})`;
 
         const currentText = view.state.doc.toString();
@@ -1497,6 +1521,92 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }
       }
     };
+
+    const createAndInsertBlankOffice = async (view: EditorView, kind: OfficeKind) => {
+      const meta = getOfficeMeta(kind);
+      const pos = view.state.selection.main.from;
+      const curLine = view.state.doc.lineAt(pos);
+      const needsLeadingNewline = pos > curLine.from;
+      const placeholder = `${needsLeadingNewline ? '\n' : ''}[正在创建空白 ${meta.label}...]()\n`;
+      const targetDocId = currentDocIdRef.current;
+
+      view.dispatch({
+        changes: { from: pos, to: view.state.selection.main.to, insert: placeholder },
+      });
+
+      try {
+        const blank = await createBlankOfficeDocument(kind);
+        const fallbackFn = callbacksRef.current.onUploadImage
+          ? async (blob: File | Blob, name?: string) => {
+              const r = await callbacksRef.current.onUploadImage!(blob, name);
+              return typeof r === 'string' ? r : r.url;
+            }
+          : undefined;
+
+        const saved = await saveOfficeBytesToOss(
+          blank.bytes,
+          blank.filename,
+          blank.mimeType,
+          fallbackFn
+        );
+
+        const activeView = viewRef.current;
+        if (!activeView || currentDocIdRef.current !== targetDocId) return;
+
+        const markdownLine = buildOfficeAttachmentLine(saved.filename, saved.sizeBytes, saved.url);
+        const snippet = `${needsLeadingNewline ? '\n' : ''}${markdownLine}\n`;
+        const currentText = activeView.state.doc.toString();
+        const idx = currentText.indexOf(placeholder);
+        let insertedLineNumber: number | undefined;
+
+        if (idx !== -1) {
+          activeView.dispatch({
+            changes: { from: idx, to: idx + placeholder.length, insert: snippet },
+          });
+          const linePos = idx + (needsLeadingNewline ? 1 : 0);
+          insertedLineNumber = activeView.state.doc.lineAt(
+            Math.max(0, Math.min(linePos, activeView.state.doc.length))
+          ).number;
+        }
+
+        // Open the Office Studio immediately so the user can edit right away
+        setOfficeEditRequest({
+          kind,
+          format: meta.defaultExt,
+          url: saved.url,
+          title: saved.filename,
+          sizeLabel: formatFileSize(saved.sizeBytes),
+          lineNumber: insertedLineNumber,
+        });
+      } catch {
+        const activeView = viewRef.current;
+        if (!activeView) return;
+        const currentText = activeView.state.doc.toString();
+        const idx = currentText.indexOf(placeholder);
+        if (idx !== -1) {
+          activeView.dispatch({
+            changes: { from: idx, to: idx + placeholder.length, insert: '' },
+          });
+        }
+      }
+    };
+
+    const handleOfficeSaved = useCallback((payload: OfficeSavedPayload) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const docText = view.state.doc.toString();
+      const target = locateOfficeAttachmentLine(docText, payload.oldUrl, payload.lineNumber);
+      if (!target) return;
+      const nextLine = buildOfficeAttachmentLine(
+        payload.filename,
+        payload.sizeBytes,
+        payload.newUrl
+      );
+      view.dispatch({
+        changes: { from: target.from, to: target.to, insert: nextLine },
+        userEvent: 'input.office.save',
+      });
+    }, []);
 
     const executeSlashCommand = useCallback((item: SlashCommandItem) => {
       const view = viewRef.current;
@@ -1548,6 +1658,21 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
       if (item.exec.kind === 'uploadPptx') {
         slashPptxInputRef.current?.click();
+        return;
+      }
+
+      if (item.exec.kind === 'uploadWord') {
+        slashWordInputRef.current?.click();
+        return;
+      }
+
+      if (item.exec.kind === 'uploadExcel') {
+        slashExcelInputRef.current?.click();
+        return;
+      }
+
+      if (item.exec.kind === 'createOffice') {
+        void createAndInsertBlankOffice(view, item.exec.officeKind);
         return;
       }
 
@@ -1674,7 +1799,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             if (
               target &&
               target.closest(
-                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-pptx-widget, .cm-md-doc-title, .typomark-standby-clock, button, input, a'
+                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-pptx-widget, .cm-md-office-widget, .cm-md-doc-title, .typomark-standby-clock, button, input, a'
               )
             ) {
               return false;
@@ -2115,6 +2240,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           setFullscreenPptx(custom.detail);
         }
       };
+      const onOfficeEdit = (event: Event) => {
+        const custom = event as CustomEvent<OfficeEditRequest>;
+        if (custom.detail?.url) {
+          setOfficeEditRequest(custom.detail);
+        }
+      };
       const onWhiteboardOpen = (event: Event) => {
         const custom = event as CustomEvent<{ boardId: string; title?: string }>;
         if (custom.detail?.boardId) {
@@ -2214,6 +2345,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
       view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
       view.dom.addEventListener(PPTX_FULLSCREEN_EVENT, onPptxFullscreen);
+      view.dom.addEventListener(OFFICE_EDIT_EVENT, onOfficeEdit);
       view.dom.addEventListener('typomark:whiteboard-open', onWhiteboardOpen);
       window.addEventListener('beforeunload', onBeforeUnload, { capture: true });
       window.addEventListener('pagehide', onBeforeUnload, { capture: true });
@@ -2253,6 +2385,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
         view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
         view.dom.removeEventListener(PPTX_FULLSCREEN_EVENT, onPptxFullscreen);
+        view.dom.removeEventListener(OFFICE_EDIT_EVENT, onOfficeEdit);
         view.dom.removeEventListener('typomark:whiteboard-open', onWhiteboardOpen);
         window.removeEventListener('beforeunload', onBeforeUnload, { capture: true });
         window.removeEventListener('pagehide', onBeforeUnload, { capture: true });
@@ -3023,6 +3156,32 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             e.target.value = '';
           }}
         />
+        <input
+          ref={slashWordInputRef}
+          type="file"
+          accept=".docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && viewRef.current) {
+              void insertUploadedMedia(viewRef.current, file);
+            }
+            e.target.value = '';
+          }}
+        />
+        <input
+          ref={slashExcelInputRef}
+          type="file"
+          accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && viewRef.current) {
+              void insertUploadedMedia(viewRef.current, file);
+            }
+            e.target.value = '';
+          }}
+        />
         {wikiHover && !isMobile ? (
           <WikiLinkPopover
             anchorEl={wikiHover.anchorEl}
@@ -3078,6 +3237,25 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             <PptxFullscreenModal
               deck={fullscreenPptx}
               onClose={() => setFullscreenPptx(null)}
+            />
+          </Suspense>
+        ) : null}
+        {officeEditRequest ? (
+          <Suspense fallback={null}>
+            <OfficeStudioModal
+              request={officeEditRequest}
+              isDark={settings.theme === 'night'}
+              locale={locale}
+              fallbackUpload={
+                callbacksRef.current.onUploadImage
+                  ? async (blob, name) => {
+                      const r = await callbacksRef.current.onUploadImage!(blob, name);
+                      return typeof r === 'string' ? r : r.url;
+                    }
+                  : undefined
+              }
+              onSaved={handleOfficeSaved}
+              onClose={() => setOfficeEditRequest(null)}
             />
           </Suspense>
         ) : null}

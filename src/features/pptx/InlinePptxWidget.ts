@@ -9,6 +9,8 @@ import {
   type PptxPreviewHandle,
   type PptxViewMode,
 } from './pptxAdapter';
+import { OFFICE_EDIT_EVENT } from '@/features/office/InlineOfficeWidget';
+import type { OfficeEditRequest } from '@/features/office/OfficeStudioModal';
 
 export const PPTX_FULLSCREEN_EVENT = 'typomark:pptx-fullscreen';
 
@@ -221,6 +223,16 @@ export class InlinePptxBlockWidget extends WidgetType {
     downloadBtn.textContent = '下载';
     downloadBtn.title = '下载原始 PPT 文件';
 
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cm-md-pptx-btn cm-md-pptx-btn-subtle';
+    editBtn.innerHTML =
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>' +
+      '</svg><span>在线编辑</span>';
+    editBtn.title = '打开 PowerPoint 在线编辑器并保存回文档';
+    if (this.isLegacyPpt) editBtn.style.display = 'none';
+
     const fullscreenBtn = document.createElement('button');
     fullscreenBtn.type = 'button';
     fullscreenBtn.className = 'cm-md-pptx-btn cm-md-pptx-btn-primary';
@@ -235,6 +247,7 @@ export class InlinePptxBlockWidget extends WidgetType {
     rightGroup.appendChild(modeBtn);
     rightGroup.appendChild(sourceBtn);
     rightGroup.appendChild(downloadBtn);
+    rightGroup.appendChild(editBtn);
     rightGroup.appendChild(fullscreenBtn);
 
     header.appendChild(leftGroup);
@@ -519,6 +532,24 @@ export class InlinePptxBlockWidget extends WidgetType {
               title: this.displayName,
               sizeLabel: this.sizeLabel,
               initialSlide: currentSlide,
+            },
+          })
+        );
+      });
+      editBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const line = this.resolveCurrentLine(ctrl.view, wrap, ctrl.cleanUrl);
+        ctrl.view.dom.dispatchEvent(
+          new CustomEvent<OfficeEditRequest>(OFFICE_EDIT_EVENT, {
+            bubbles: true,
+            detail: {
+              kind: 'pptx',
+              format: 'pptx',
+              url: ctrl.cleanUrl,
+              title: ctrl.displayName,
+              sizeLabel: ctrl.sizeLabel,
+              lineNumber: line.number,
             },
           })
         );

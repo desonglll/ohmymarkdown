@@ -1,13 +1,10 @@
 import {
-  invalidateDirectOssUrl,
-  isOssMediaUrl,
-  resolveDirectOssUrl,
-} from '@/utils/mediaUpload';
+  fetchOfficeArrayBuffer,
+  getCachedOfficeBuffer,
+  type OfficeDownloadProgress,
+} from '@/features/office/officeStorage';
 
-export interface PptxDownloadProgress {
-  loadedBytes: number;
-  totalBytes: number | null;
-}
+export type PptxDownloadProgress = OfficeDownloadProgress;
 
 export type PptxViewMode = 'slide' | 'list';
 
@@ -19,126 +16,19 @@ export interface PptxPreviewHandle {
   destroy: () => void;
 }
 
-// Keep up to 5 recently viewed PPTX decks in memory so scrolling away/back or
-// launching fullscreen presentation mode is instant (0 ms re-download).
-const MAX_CACHED_DECKS = 5;
-const pptxBufferCache = new Map<string, ArrayBuffer>();
-const inFlightDownloads = new Map<string, Promise<ArrayBuffer>>();
-
-function putCachedBuffer(key: string, buffer: ArrayBuffer): void {
-  if (pptxBufferCache.has(key)) {
-    pptxBufferCache.delete(key);
-  }
-  pptxBufferCache.set(key, buffer);
-  while (pptxBufferCache.size > MAX_CACHED_DECKS) {
-    const oldestKey = pptxBufferCache.keys().next().value;
-    if (!oldestKey) break;
-    pptxBufferCache.delete(oldestKey);
-  }
-}
-
 export function getCachedPptxBuffer(cleanUrl: string): ArrayBuffer | null {
-  const hit = pptxBufferCache.get(cleanUrl);
-  if (!hit) return null;
-  // Refresh LRU order
-  pptxBufferCache.delete(cleanUrl);
-  pptxBufferCache.set(cleanUrl, hit);
-  return hit;
-}
-
-async function fetchArrayBufferWithProgress(
-  fetchUrl: string,
-  onProgress?: (progress: PptxDownloadProgress) => void
-): Promise<ArrayBuffer> {
-  const res = await fetch(fetchUrl, {
-    credentials: fetchUrl.startsWith('/') ? 'same-origin' : 'omit',
-  });
-  if (!res.ok) {
-    const err = new Error(`PPTX 请求失败 (HTTP ${res.status})`) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
-  }
-
-  const totalHeader = res.headers.get('content-length');
-  const totalBytes = totalHeader ? Number.parseInt(totalHeader, 10) : NaN;
-  const knownTotal = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : null;
-
-  if (!res.body || !onProgress) {
-    const buf = await res.arrayBuffer();
-    onProgress?.({ loadedBytes: buf.byteLength, totalBytes: knownTotal ?? buf.byteLength });
-    return buf;
-  }
-
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let loadedBytes = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      loadedBytes += value.byteLength;
-      onProgress({ loadedBytes, totalBytes: knownTotal });
-    }
-  }
-
-  const merged = new Uint8Array(loadedBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged.buffer;
+  return getCachedOfficeBuffer(cleanUrl);
 }
 
 /**
  * Fetches a `.pptx` file directly from Aliyun OSS (using presigned GET URL for private buckets)
- * with LRU caching, expired-signature retry, and streaming byte progress.
+ * with unified LRU caching, expired-signature retry, and streaming byte progress.
  */
 export async function fetchPptxArrayBuffer(
   cleanUrl: string,
   onProgress?: (progress: PptxDownloadProgress) => void
 ): Promise<ArrayBuffer> {
-  const cached = getCachedPptxBuffer(cleanUrl);
-  if (cached) {
-    onProgress?.({ loadedBytes: cached.byteLength, totalBytes: cached.byteLength });
-    return cached;
-  }
-
-  const existing = inFlightDownloads.get(cleanUrl);
-  if (existing) {
-    return existing;
-  }
-
-  const promise = (async () => {
-    const isOss = isOssMediaUrl(cleanUrl);
-    const resolvedUrl = isOss ? await resolveDirectOssUrl(cleanUrl) : cleanUrl;
-
-    try {
-      const buf = await fetchArrayBufferWithProgress(resolvedUrl, onProgress);
-      putCachedBuffer(cleanUrl, buf);
-      return buf;
-    } catch (err) {
-      // Auto-retry once with a freshly signed OSS URL if cached signature expired (403)
-      const status = (err as { status?: number })?.status;
-      if (isOss && (status === 403 || status === 401)) {
-        invalidateDirectOssUrl(cleanUrl);
-        const freshUrl = await resolveDirectOssUrl(cleanUrl);
-        if (freshUrl !== resolvedUrl) {
-          const buf = await fetchArrayBufferWithProgress(freshUrl, onProgress);
-          putCachedBuffer(cleanUrl, buf);
-          return buf;
-        }
-      }
-      throw err;
-    } finally {
-      inFlightDownloads.delete(cleanUrl);
-    }
-  })();
-
-  inFlightDownloads.set(cleanUrl, promise);
-  return promise;
+  return fetchOfficeArrayBuffer(cleanUrl, onProgress);
 }
 
 /**

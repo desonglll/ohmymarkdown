@@ -14,6 +14,8 @@ import {
   CalendarBlank,
   CheckSquare,
   CodeBlock,
+  FileDoc,
+  FileXls,
   FlowArrow,
   ImageSquare,
   Info,
@@ -88,6 +90,10 @@ function renderSlashIcon(iconKey: SlashCommandItem['iconKey']): React.ReactNode 
       return <ImageSquare size={16} weight="duotone" />;
     case 'pptx':
       return <Presentation size={16} weight="duotone" style={{ color: '#d9532f' }} />;
+    case 'word':
+      return <FileDoc size={16} weight="duotone" style={{ color: '#2b579a' }} />;
+    case 'excel':
+      return <FileXls size={16} weight="duotone" style={{ color: '#217346' }} />;
     case 'whiteboard':
       return <Shapes size={16} weight="duotone" />;
     case 'concept':

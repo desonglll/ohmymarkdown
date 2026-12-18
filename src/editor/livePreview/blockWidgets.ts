@@ -66,6 +66,12 @@ import {
   rawPptxEditLineField,
   setRawPptxEditLineEffect,
 } from '@/features/pptx/InlinePptxWidget';
+import { findStandaloneOfficeBlocks } from '@/features/office/officeEmbed';
+import {
+  InlineOfficeBlockWidget,
+  rawOfficeEditLineField,
+  setRawOfficeEditLineEffect,
+} from '@/features/office/InlineOfficeWidget';
 
 // ---------------------------------------------------------------------------
 // Cached Document Structure & Editable Body Bounds (Metadata Protection)
@@ -1806,10 +1812,10 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     }
   }
 
-  // 9. Standalone Embedded PowerPoint (.pptx / .ppt) Attachment Viewers
+  // 9. Standalone Embedded PowerPoint (.pptx / .ppt) Attachment Viewers & Editors
   // Automatically upgrades standalone `.pptx` links (including existing
   // `[📎 项目介绍.pptx (9.15 MB)](https://...pptx)` attachments) into interactive
-  // inline slide decks with paging, scroll mode, drag-to-reorder, and fullscreen presentation.
+  // inline slide decks with paging, scroll mode, inline edit, drag-to-reorder, and fullscreen presentation.
   const rawPptxLine = state.field(rawPptxEditLineField, false) ?? null;
   const pptxBlocks = findStandalonePptxBlocks(docText, structure.protectedLines);
   for (const ppt of pptxBlocks) {
@@ -1832,6 +1838,32 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     }
   }
 
+  // 10. Standalone Embedded Word (.docx/.doc) & Excel (.xlsx/.xls/.csv) Viewers & Editors
+  const rawOfficeLine = state.field(rawOfficeEditLineField, false) ?? null;
+  const officeBlocks = findStandaloneOfficeBlocks(docText, structure.protectedLines);
+  for (const office of officeBlocks) {
+    if (office.kind === 'pptx') continue; // Handled by dedicated slide carousel widget above
+    const editingRawOffice =
+      rawOfficeLine !== null &&
+      rawOfficeLine === office.lineNumber &&
+      selectionIntersectsLines(state, office.lineNumber, office.lineNumber);
+    if (!editingRawOffice) {
+      pushReplace(
+        office.from,
+        office.to,
+        new InlineOfficeBlockWidget(
+          office.kind,
+          office.format,
+          office.displayName,
+          office.sizeLabel,
+          office.cleanUrl,
+          office.isLegacy,
+          office.from
+        )
+      );
+    }
+  }
+
   return Decoration.set(decos, true);
 }
 
@@ -1849,7 +1881,8 @@ export const blockWidgetsField = StateField.define<DecorationSet>({
           e.is(editRawTableLineEffect) ||
           e.is(editRawCodeBlockLineEffect) ||
           e.is(editRawWhiteboardLineEffect) ||
-          e.is(setRawPptxEditLineEffect)
+          e.is(setRawPptxEditLineEffect) ||
+          e.is(setRawOfficeEditLineEffect)
       )
     ) {
       return buildBlockDecorations(tr.state);

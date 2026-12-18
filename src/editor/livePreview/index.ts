@@ -10,6 +10,7 @@ import {
 } from './blockWidgets';
 import { rawWhiteboardEditLineField } from '@/features/whiteboard/InlineWhiteboardWidget';
 import { rawPptxEditLineField } from '@/features/pptx/InlinePptxWidget';
+import { rawOfficeEditLineField } from '@/features/office/InlineOfficeWidget';
 import {
   inlineLinkClickHandler,
   inlinePreviewPlugin,
@@ -156,6 +157,7 @@ export function createLivePreviewExtension(
     rawCodeBlockEditLineField,
     rawWhiteboardEditLineField,
     rawPptxEditLineField,
+    rawOfficeEditLineField,
     blockWidgetsField,
     createListFoldingExtension(),
     livePreviewLinePrefixGuard,
