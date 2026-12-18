@@ -4550,3 +4550,18 @@
   accent-color: #dc2626;
   cursor: pointer;
 }
+
+/* --------------------------------------------------------------------------
+   14. Zen Mode (Distraction-Free Writing Surface)
+   -------------------------------------------------------------------------- */
+.typora-editor-host[data-zen-mode='true'] .cm-content {
+  padding-top: 72px !important;
+  padding-bottom: 42vh !important;
+  max-width: min(var(--editor-max-width, 820px), 780px);
+}
+
+@media (max-width: 640px) {
+  .typora-editor-host[data-zen-mode='true'] .cm-content {
+    padding-top: 56px !important;
+  }
+}

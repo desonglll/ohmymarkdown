@@ -177,6 +177,7 @@ export type EditorActionId =
   | 'view.togglePresentationMode'
   | 'view.toggleFocusMode'
   | 'view.toggleTypewriterMode'
+  | 'view.toggleZenMode'
   | 'view.toggleEmacsMode'
   | 'view.toggleWordWrap'
   | 'view.toggleParagraphIndent'

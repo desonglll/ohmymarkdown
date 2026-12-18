@@ -236,6 +236,7 @@ export interface TyporaEditorProps {
   isMobile?: boolean;
   isKeyboardOpen?: boolean;
   livePptOpen?: boolean;
+  zenMode?: boolean;
   contextMenuOpen?: boolean;
   isSubpageEditor?: boolean;
   allDocuments?: MarkdownDocument[];
@@ -395,6 +396,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       isMobile = false,
       isKeyboardOpen = false,
       livePptOpen = false,
+      zenMode = false,
       contextMenuOpen = false,
       isSubpageEditor = false,
       allDocuments = [],
@@ -1009,15 +1011,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       railWidth: 244,
     });
 
-    const canShowInlineMargin = hostWidth >= 860;
+    const canShowInlineMargin = !zenMode && hostWidth >= 860;
     const hasInlineMarginNotes =
       canShowInlineMargin && showMarginNotes && notes.length > 0;
-    const canDockInlineOutline = hasInlineMarginNotes
+    const canDockInlineOutline = !zenMode && (hasInlineMarginNotes
       ? hostWidth >= 1060
-      : hostWidth >= 900;
-    const hasInlineLeftOutline = outlineOpen && canDockInlineOutline;
+      : hostWidth >= 900);
+    const hasInlineLeftOutline = !zenMode && outlineOpen && canDockInlineOutline;
     const [clockReserveHeight, setClockReserveHeight] = useState(132);
     const showBottomLeftClock =
+      !zenMode &&
       !isMobile &&
       !isSubpageEditor &&
       (hasInlineLeftOutline || hostWidth >= settings.maxEditorWidth + 440);
@@ -3034,6 +3037,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     return (
       <div
         ref={outerHostRef}
+        data-zen-mode={zenMode ? 'true' : undefined}
         className={`typora-editor-host flex-1 min-w-0 min-h-0 overflow-clip relative ${
           hasInlineMarginNotes ? 'has-margin-notes' : ''
         } ${hasInlineLeftOutline ? 'has-left-outline' : ''} ${
@@ -3129,7 +3133,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         }}
       >
         <div ref={hostRef} className="w-full h-full" />
-        {onJumpToHeading && onToggleOutline ? (
+        {!zenMode && onJumpToHeading && onToggleOutline ? (
           <DocumentOutlineRail
             open={outlineOpen}
             mode={leftRailMode}
@@ -3386,7 +3390,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           </Suspense>
         ) : null}
         {/* Hover Between-Lines Right-Edge PPT Slide-Break Flag Indicator */}
-        {hoverSlideBreak && !settings.sourceMode && !isMobile && !isSubpageEditor ? (
+        {!zenMode && hoverSlideBreak && !settings.sourceMode && !isMobile && !isSubpageEditor ? (
           <div
             className="typomark-slide-flag-overlay pointer-events-none absolute z-20 flex items-center"
             style={{

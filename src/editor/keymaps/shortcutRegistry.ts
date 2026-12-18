@@ -496,6 +496,14 @@ export const COMMAND_REGISTRY: CommandDescriptor[] = [
     description: 'Keep the active cursor line vertically centered',
   },
   {
+    id: 'view.toggleZenMode',
+    title: 'Toggle Zen Mode',
+    emacsName: 'toggle-zen-mode',
+    category: 'View',
+    shortcut: 'F10',
+    description: 'Hide all toolbars, sidebars, and panels for pure distraction-free writing',
+  },
+  {
     id: 'view.toggleLivePptSidebar',
     title: 'Toggle Side-by-Side Live PPT Preview',
     emacsName: 'live-ppt-preview',

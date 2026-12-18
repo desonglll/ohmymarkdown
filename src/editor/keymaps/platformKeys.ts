@@ -94,6 +94,7 @@ export const ACTION_SHORTCUT_SPECS: Partial<Record<EditorActionId, string>> = {
   'view.togglePresentationMode': 'Mod-Alt-p',
   'view.toggleFocusMode': 'F8',
   'view.toggleTypewriterMode': 'F9',
+  'view.toggleZenMode': 'F10',
   'view.commandPalette': 'Mod-Shift-p',
 };
 
@@ -280,6 +281,7 @@ export function matchTyporaDomShortcut(
     if (key === 'F1' || code === 'F1') return 'view.commandPalette';
     if (key === 'F8' || code === 'F8') return 'view.toggleFocusMode';
     if (key === 'F9' || code === 'F9') return 'view.toggleTypewriterMode';
+    if (key === 'F10' || code === 'F10') return 'view.toggleZenMode';
   }
 
   // --- Alt + Shift (100% browser-safe on macOS & Windows, immune to macOS Option dead keys!) ---
@@ -287,6 +289,7 @@ export function matchTyporaDomShortcut(
     if (code === 'KeyF') return 'format.document';
     if (code === 'Digit8') return 'view.toggleFocusMode';
     if (code === 'Digit9') return 'view.toggleTypewriterMode';
+    if (code === 'KeyZ') return 'view.toggleZenMode';
     if (!globalOnly) {
       if (code === 'Digit5') return 'format.strike';
       if (code === 'KeyI') return 'format.image';
@@ -298,6 +301,7 @@ export function matchTyporaDomShortcut(
     if (code === 'KeyN') return 'file.new';
     if (code === 'KeyP') return 'view.togglePresentationMode';
     if (code === 'KeyL') return 'view.toggleSidebar';
+    if (code === 'KeyZ') return 'view.toggleZenMode';
     if (code === 'Slash') return 'view.toggleSourceMode';
     if (code === 'KeyR') return 'edit.replace';
 

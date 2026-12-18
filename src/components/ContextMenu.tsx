@@ -31,6 +31,7 @@ import {
   FileMd,
   FilePlus,
   FileText,
+  FlowerLotus,
   FolderOpen,
   FolderSimple,
   FolderSimplePlus,
@@ -110,6 +111,7 @@ export interface ContextMenuProps {
   livePptOpen?: boolean;
   focusMode: boolean;
   typewriterMode: boolean;
+  zenMode?: boolean;
   onClose: () => void;
   onAction: (action: EditorActionId) => void;
   onAddNote: (from: number, to: number) => void;
@@ -193,6 +195,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   livePptOpen = false,
   focusMode,
   typewriterMode,
+  zenMode = false,
   onClose,
   onAction,
   onAddNote,
@@ -620,6 +623,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           shortcut: getActionShortcutLabel('view.toggleTypewriterMode'),
           checked: typewriterMode,
           onSelect: () => runAndClose(() => onAction('view.toggleTypewriterMode')),
+        },
+        {
+          kind: 'action',
+          id: 'view.toggleZenMode',
+          label: t('menu.zenMode'),
+          icon: <FlowerLotus size={15} weight={zenMode ? 'duotone' : 'regular'} />,
+          shortcut: getActionShortcutLabel('view.toggleZenMode'),
+          checked: zenMode,
+          onSelect: () => runAndClose(() => onAction('view.toggleZenMode')),
         },
         { kind: 'divider', id: 'div-view-history' },
         {

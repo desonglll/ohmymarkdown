@@ -4,6 +4,7 @@ import {
   CaretUp,
   Code,
   Eye,
+  FlowerLotus,
   SidebarSimple,
   TextAlignCenter,
   X,
@@ -25,6 +26,8 @@ export interface StatusBarProps {
   onToggleSourceMode: () => void;
   onToggleFocusMode: () => void;
   onToggleTypewriterMode: () => void;
+  zenMode?: boolean;
+  onToggleZenMode?: () => void;
   onToggleEmacsMode: () => void;
   onMinibufferChange: (value: string) => void;
   onMinibufferSubmit: (value: string) => void;
@@ -42,6 +45,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   onToggleSourceMode,
   onToggleFocusMode,
   onToggleTypewriterMode,
+  zenMode = false,
+  onToggleZenMode,
   onToggleEmacsMode,
   onMinibufferChange,
   onMinibufferSubmit,
@@ -217,6 +222,21 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <span>{t('status.typewriter')}</span>
           <span className="opacity-55 font-mono text-[10px]">F9</span>
         </button>
+
+        {onToggleZenMode ? (
+          <button
+            type="button"
+            onClick={onToggleZenMode}
+            title={`Toggle Zen Mode (F10 / ${formatShortcut('Alt-Shift-z')})`}
+            className={`om-icon-btn px-2 py-0.5 text-[11px] hidden md:inline-flex ${
+              zenMode ? 'is-active' : ''
+            }`}
+          >
+            <FlowerLotus className="w-3 h-3" weight={zenMode ? 'duotone' : 'regular'} />
+            <span>{t('status.zen')}</span>
+            <span className="opacity-55 font-mono text-[10px]">F10</span>
+          </button>
+        ) : null}
 
         <div
           className="h-3 border-l mx-0.5"

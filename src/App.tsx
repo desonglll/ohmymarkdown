@@ -24,6 +24,7 @@ import { MenuBar } from './components/MenuBar';
 import { MobileToolbar } from './components/MobileToolbar';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
+import { ZenModeHud } from './components/ZenModeHud';
 import { AppErrorBoundary } from './components/ErrorBoundary';
 import { AppToaster, TooltipProvider, toast } from '@/components/ui';
 import { TyporaEditor } from './components/TyporaEditor';
@@ -303,6 +304,8 @@ export function App() {
   const [inlineMarginMode, setInlineMarginMode] = useState(true);
   const [mobileNotesOpen, setMobileNotesOpen] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+  const lastZenEscRef = useRef<number>(0);
   const [whiteboardMode, setWhiteboardMode] = useState(false);
   const [whiteboardInitialId, setWhiteboardInitialId] = useState<string | null>(null);
   const [whiteboardReturnDocTitle, setWhiteboardReturnDocTitle] = useState<string | null>(null);
@@ -923,6 +926,22 @@ export function App() {
         case 'view.toggleTypewriterMode':
           toggleTypewriterMode();
           return;
+        case 'view.toggleZenMode': {
+          setZenMode((prev) => {
+            const next = !prev;
+            if (next) {
+              setPresentationMode(false);
+              setWhiteboardMode(false);
+              setMobileSidebarOpen(false);
+              setMobileNotesOpen(false);
+              requestAnimationFrame(() => editorRef.current?.focusEditor());
+            } else if (document.fullscreenElement) {
+              void document.exitFullscreen().catch(() => {});
+            }
+            return next;
+          });
+          return;
+        }
         case 'view.toggleEmacsMode':
           toggleEmacsMode();
           return;
@@ -1693,7 +1712,69 @@ export function App() {
     return () => window.removeEventListener('ohmymarkdown:sw-updated', onSwUpdate);
   }, []);
 
-  const effectiveSidebarOpen = isMobile ? mobileSidebarOpen : settings.sidebarOpen;
+  const effectiveZenMode = zenMode && Boolean(activeDoc) && !whiteboardMode && !presentationMode;
+  const effectiveSidebarOpen = effectiveZenMode
+    ? false
+    : isMobile
+      ? mobileSidebarOpen
+      : settings.sidebarOpen;
+
+  const exitZenMode = useCallback(() => {
+    setZenMode(false);
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+    requestAnimationFrame(() => editorRef.current?.focusEditor());
+  }, []);
+
+  // Double-press Escape within 450ms exits Zen Mode cleanly without interfering with single-Esc UI dismissal
+  useEffect(() => {
+    if (!effectiveZenMode) {
+      lastZenEscRef.current = 0;
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (
+        paletteOpen ||
+        globalSearchOpen ||
+        shortcutsOpen ||
+        tableModalOpen ||
+        exportModalOpen ||
+        historyModalOpen ||
+        accountModalOpen ||
+        preferencesOpen ||
+        Boolean(contextMenu) ||
+        emacsStatus.minibufferMode !== 'none'
+      ) {
+        lastZenEscRef.current = 0;
+        return;
+      }
+      const now = Date.now();
+      if (now - lastZenEscRef.current <= 450) {
+        lastZenEscRef.current = 0;
+        e.preventDefault();
+        exitZenMode();
+      } else {
+        lastZenEscRef.current = now;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    effectiveZenMode,
+    paletteOpen,
+    globalSearchOpen,
+    shortcutsOpen,
+    tableModalOpen,
+    exportModalOpen,
+    historyModalOpen,
+    accountModalOpen,
+    preferencesOpen,
+    contextMenu,
+    emacsStatus.minibufferMode,
+    exitZenMode,
+  ]);
 
   let body: React.ReactNode;
 
@@ -1769,7 +1850,8 @@ export function App() {
         color: 'var(--text-color)',
       }}
     >
-      {/* Minimal Typora Top Menu Bar (Desktop) + Native Touch Header & Sheet (Mobile) */}
+      {/* Minimal Typora Top Menu Bar (hidden cleanly in Zen Mode) */}
+      {!effectiveZenMode ? (
       <MenuBar
         activeDoc={activeDoc}
         settings={{ ...settings, sidebarOpen: effectiveSidebarOpen }}
@@ -1799,6 +1881,7 @@ export function App() {
         presentationMode={presentationMode}
         livePptOpen={livePptOpen}
         whiteboardMode={whiteboardMode}
+        zenMode={effectiveZenMode}
         onShareDoc={!whiteboardMode && activeDoc ? () => setShareDocId(activeDoc.id) : undefined}
         onSelectViewMode={(mode) => {
           if (mode === 'whiteboard') {
@@ -1832,6 +1915,23 @@ export function App() {
           }
         }}
       />
+      ) : null}
+
+      {/* Minimalist Top-Edge Hover HUD when Zen Mode is active */}
+      {effectiveZenMode && activeDoc ? (
+        <ZenModeHud
+          active={effectiveZenMode}
+          docTitle={activeDoc.title}
+          isDirty={isDirty}
+          stats={stats}
+          focusMode={settings.focusMode}
+          typewriterMode={settings.typewriterMode}
+          isMobile={isMobile}
+          onToggleFocusMode={toggleFocusMode}
+          onToggleTypewriterMode={toggleTypewriterMode}
+          onExitZenMode={exitZenMode}
+        />
+      ) : null}
 
       {/* Non-intrusive Sync Conflict Safety Banner */}
       {syncStatus.state === 'conflict' && syncStatus.conflictDoc ? (
@@ -2120,7 +2220,7 @@ export function App() {
             </AppErrorBoundary>
           ) : (
             <>
-              {!settings.focusMode && !isKeyboardOpen ? (
+              {!effectiveZenMode && !settings.focusMode && !isKeyboardOpen ? (
                 <DocumentTabBar
                   documents={documents}
                   openTabIds={openTabIds}
@@ -2160,7 +2260,7 @@ export function App() {
               ) : null}
               {activeDoc ? (
                 <>
-                  {!settings.focusMode && !isKeyboardOpen ? (
+                  {!effectiveZenMode && !settings.focusMode && !isKeyboardOpen ? (
                     <FrontmatterPanel
                   doc={activeDoc}
                   allFolders={allFolders}
@@ -2210,7 +2310,8 @@ export function App() {
                   onChangeTags={(tags) => setDocumentTags(activeDoc.id, tags)}
                 />
               ) : null}
-              {!settings.focusMode &&
+              {!effectiveZenMode &&
+              !settings.focusMode &&
               !isKeyboardOpen &&
               !dailyPushState.dismissed &&
               dailyPushInfo.card ? (
@@ -2264,7 +2365,8 @@ export function App() {
                 onDeleteUnknown={handleDeleteNote}
                 isMobile={isMobile}
                 isKeyboardOpen={isKeyboardOpen}
-                livePptOpen={livePptOpen}
+                livePptOpen={effectiveZenMode ? false : livePptOpen}
+                zenMode={effectiveZenMode}
                 contextMenuOpen={Boolean(contextMenu)}
                 allDocuments={documents}
                 existingWikiTargets={existingWikiTargets}
@@ -2414,7 +2516,7 @@ export function App() {
         </main>
 
         {/* Right-Side Atomic Concept Card / Subpage Editor Drawer (lazy-loaded on demand) */}
-        {activeSubpageDoc && !presentationMode ? (
+        {activeSubpageDoc && !presentationMode && !effectiveZenMode ? (
           <AppErrorBoundary
             level="panel"
             title="概念详解侧栏出现异常"
@@ -2461,7 +2563,7 @@ export function App() {
         ) : null}
 
         {/* Right-Side Real-Time Split PPT Preview Sidebar (lazy-loaded only when opened) */}
-        {activeDoc && !presentationMode && livePptOpen ? (
+        {activeDoc && !presentationMode && !effectiveZenMode && livePptOpen ? (
           <AppErrorBoundary
             level="panel"
             title="PPT 实时预览侧栏出现异常"
@@ -2530,8 +2632,8 @@ export function App() {
         onDismissKeyboard={() => editorRef.current?.blurEditor()}
       />
 
-      {/* Bottom Typora Status Bar (Desktop always, Mobile only if Emacs minibuffer active) */}
-      {!isMobile || emacsStatus.minibufferMode !== 'none' ? (
+      {/* Bottom Typora Status Bar (hidden in Zen Mode unless Emacs minibuffer is active) */}
+      {(!isMobile && !effectiveZenMode) || emacsStatus.minibufferMode !== 'none' ? (
         <StatusBar
           settings={settings}
           stats={stats}
@@ -2543,6 +2645,8 @@ export function App() {
           onToggleSourceMode={toggleSourceMode}
           onToggleFocusMode={toggleFocusMode}
           onToggleTypewriterMode={toggleTypewriterMode}
+          zenMode={effectiveZenMode}
+          onToggleZenMode={() => void handleAction('view.toggleZenMode')}
           onToggleEmacsMode={toggleEmacsMode}
           onMinibufferChange={(value) => editorRef.current?.updateMinibuffer(value)}
           onMinibufferSubmit={(value) => editorRef.current?.submitMinibuffer(value)}
@@ -2817,6 +2921,7 @@ export function App() {
         livePptOpen={livePptOpen}
         focusMode={settings.focusMode}
         typewriterMode={settings.typewriterMode}
+        zenMode={effectiveZenMode}
         onClose={() => setContextMenu(null)}
         onAction={(action) => void handleAction(action)}
         onAddNote={handleAddNote}

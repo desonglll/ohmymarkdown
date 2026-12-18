@@ -10,6 +10,7 @@ import {
   DownloadSimple,
   Eye,
   FilePlus,
+  FlowerLotus,
   FloppyDisk,
   GearSix,
   GithubLogo,
@@ -80,6 +81,7 @@ export interface MenuBarProps {
   presentationMode?: boolean;
   livePptOpen?: boolean;
   whiteboardMode?: boolean;
+  zenMode?: boolean;
   onSelectViewMode?: (mode: 'preview' | 'source' | 'ppt' | 'whiteboard') => void;
   onShareDoc?: () => void;
 }
@@ -131,6 +133,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   presentationMode = false,
   livePptOpen = false,
   whiteboardMode = false,
+  zenMode = false,
   onSelectViewMode,
   onShareDoc,
 }) => {
@@ -327,6 +330,13 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           action: 'view.toggleTypewriterMode',
           shortcut: sc('view.toggleTypewriterMode'),
           checked: settings.typewriterMode,
+        },
+        {
+          type: 'item',
+          label: t('menu.zenMode'),
+          action: 'view.toggleZenMode',
+          shortcut: sc('view.toggleZenMode'),
+          checked: zenMode,
         },
         {
           type: 'item',
@@ -643,6 +653,12 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   icon: <Eye className="w-4 h-4" weight="duotone" />,
                   active: settings.focusMode,
                   onClick: () => onAction('view.toggleFocusMode'),
+                },
+                {
+                  label: t('menu.zenMode'),
+                  icon: <FlowerLotus className="w-4 h-4" weight="duotone" />,
+                  active: zenMode,
+                  onClick: () => onAction('view.toggleZenMode'),
                 },
                 {
                   label: t('menu.commandPalette'),
