@@ -84,6 +84,7 @@ export interface SidebarProps {
   onTogglePinDoc?: (docId: string) => void;
   onToggleFavoriteDoc?: (docId: string) => void;
   onClose?: () => void;
+  onOpenGlobalSearch?: (initialQuery?: string) => void;
   onResizeWidth: (width: number) => void;
   onSelectDoc: (id: string) => void;
   onCreateDoc: (folder?: string) => void;
@@ -137,6 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onTogglePinDoc,
   onToggleFavoriteDoc,
   onClose,
+  onOpenGlobalSearch,
   onResizeWidth,
   onSelectDoc,
   onCreateDoc,
@@ -1611,6 +1613,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchQuery.trim() && onOpenGlobalSearch) {
+                e.preventDefault();
+                onOpenGlobalSearch(searchQuery.trim());
+              }
+            }}
             placeholder={t('sidebar.searchFiles')}
             className="w-full bg-transparent text-[16px] md:text-[12px] outline-none placeholder:opacity-60"
             style={{ color: 'var(--ui-ink)' }}
@@ -1625,6 +1633,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label={pick('清除搜索', 'Clear search', '検索をクリア')}
             >
               <X size={11} weight="bold" />
+            </button>
+          ) : null}
+          {onOpenGlobalSearch ? (
+            <button
+              type="button"
+              onClick={() => onOpenGlobalSearch(searchQuery.trim() || undefined)}
+              title={pick(
+                '打开全局全文搜索与替换 (⌘⇧F)',
+                'Open Full-Text Workspace Search & Replace (⌘⇧F)',
+                '全文検索・置換を開く (⌘⇧F)'
+              )}
+              className="px-1.5 py-0.5 rounded-full text-[10px] font-medium shrink-0 cursor-pointer transition-colors hover:bg-[var(--ui-surface-hover)]"
+              style={{
+                color: searchQuery.trim() ? 'var(--accent-color)' : 'var(--ui-ink-muted)',
+              }}
+            >
+              {searchQuery.trim() ? pick('全文', 'All', '全文') : '⌘⇧F'}
             </button>
           ) : null}
         </div>

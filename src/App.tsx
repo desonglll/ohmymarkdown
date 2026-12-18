@@ -281,6 +281,9 @@ export function App() {
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [globalSearchInitialQuery, setGlobalSearchInitialQuery] = useState<string | undefined>(
+    undefined
+  );
   const pendingSearchJumpRef = useRef<{
     docId: string;
     from: number;
@@ -958,9 +961,13 @@ export function App() {
           );
           return;
         }
-        case 'edit.searchWorkspace':
+        case 'edit.searchWorkspace': {
+          const sel = (editorRef.current?.getSelectedText() || '').trim();
+          const seed = sel && !sel.includes('\n') && sel.length <= 64 ? sel : undefined;
+          setGlobalSearchInitialQuery(seed);
           setGlobalSearchOpen(true);
           return;
+        }
         case 'view.commandPalette':
           setPaletteOpen(true);
           return;
@@ -1035,7 +1042,14 @@ export function App() {
         return;
       }
       if (action === 'edit.searchWorkspace') {
-        setGlobalSearchOpen((v) => !v);
+        setGlobalSearchOpen((v) => {
+          if (!v) {
+            const sel = (editorRef.current?.getSelectedText() || '').trim();
+            const seed = sel && !sel.includes('\n') && sel.length <= 64 ? sel : undefined;
+            setGlobalSearchInitialQuery(seed);
+          }
+          return !v;
+        });
         return;
       }
       void handleAction(action);
@@ -2112,6 +2126,11 @@ export function App() {
             echoMessage(fav ? '已加入收藏夹' : '已移出收藏夹');
           }}
           onClose={() => setMobileSidebarOpen(false)}
+          onOpenGlobalSearch={(initialQuery) => {
+            setGlobalSearchInitialQuery(initialQuery?.trim() || undefined);
+            setGlobalSearchOpen(true);
+            if (isMobile) setMobileSidebarOpen(false);
+          }}
           onResizeWidth={(width) => updateSettings({ sidebarWidth: width })}
           onSelectDoc={setActiveDoc}
           onCreateDoc={(folder?: string) => {
@@ -2669,12 +2688,25 @@ export function App() {
               open={globalSearchOpen}
               documents={documents}
               folders={allFolders}
+              allTags={allTags}
+              pinnedDocIds={pinnedDocIds}
+              favoriteDocIds={favoriteDocIds}
               activeDocId={activeDoc?.id ?? ''}
+              initialQuery={globalSearchInitialQuery}
               onClose={() => {
                 setGlobalSearchOpen(false);
+                setGlobalSearchInitialQuery(undefined);
                 editorRef.current?.focusEditor();
               }}
               onJumpToMatch={handleGlobalSearchJump}
+              onReplaceInDocuments={(updates) => {
+                let totalCount = 0;
+                for (const u of updates) {
+                  updateDocumentContentById(u.docId, u.nextContent);
+                  totalCount += u.replacedCount;
+                }
+                toast.success(`已在 ${updates.length} 篇文档中替换 ${totalCount} 处匹配`);
+              }}
             />
           </Suspense>
         </AppErrorBoundary>
