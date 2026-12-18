@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { SPRING_PANEL } from '../utils/motionPresets';
 import {
   CornersIn,
   CornersOut,
@@ -99,17 +101,22 @@ export const ZenModeHud: React.FC<ZenModeHudProps> = ({
     }
   };
 
-  if (!active) return null;
-
   const visible = hovered || introVisible || isMobile;
   const altShiftZ = formatShortcut('Alt-Shift-z');
   const cleanTitle = docTitle.replace(/\.md$/i, '');
 
   return (
-    <div
-      className="typomark-zen-hud-zone fixed top-0 left-0 right-0 z-[90] flex justify-center pointer-events-none"
-      style={{ height: isMobile ? 52 : 56 }}
-    >
+    <AnimatePresence>
+      {active ? (
+        <motion.div
+          key="zen-mode-hud"
+          initial={{ opacity: 0, y: -14 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -14 }}
+          transition={SPRING_PANEL}
+          className="typomark-zen-hud-zone fixed top-0 left-0 right-0 z-[90] flex justify-center pointer-events-none"
+          style={{ height: isMobile ? 52 : 56 }}
+        >
       {/* Invisible top-edge hover trigger strip (desktop) */}
       {!isMobile ? (
         <div
@@ -250,6 +257,8 @@ export const ZenModeHud: React.FC<ZenModeHudProps> = ({
           <span>{pick('退出禅模式', 'Exit Zen', '終了')}</span>
         </button>
       </div>
-    </div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 };

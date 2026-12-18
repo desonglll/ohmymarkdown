@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import { SPRING_SNAPPY } from '../utils/motionPresets';
 import {
   ArrowLeft,
   ArrowRight,
@@ -187,159 +189,180 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = ({
       </div>
 
       {/* Scrollable Horizontal Tab Strip */}
+      {/* Scrollable Tabs Strip with spring layout choreography */}
       <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar h-full py-1">
-        {tabDocs.map((doc) => {
-          const isActive = doc.id === activeDocId;
-          const isPinned = pinnedSet.has(doc.id);
-          const isConcept = isSubpageDocument(doc);
-          const title = getConceptDisplayName(doc.title);
-          const isDropTarget = dropTargetId === doc.id && draggedTabId !== doc.id;
+        <AnimatePresence initial={false} mode="popLayout">
+          {tabDocs.map((doc) => {
+            const isActive = doc.id === activeDocId;
+            const isPinned = pinnedSet.has(doc.id);
+            const isConcept = isSubpageDocument(doc);
+            const title = getConceptDisplayName(doc.title);
+            const isDropTarget = dropTargetId === doc.id && draggedTabId !== doc.id;
 
-          return (
-            <div
-              key={doc.id}
-              ref={isActive ? activeTabRef : null}
-              role="tab"
-              aria-selected={isActive}
-              draggable={!isMobile}
-              onDragStart={(e) => {
-                setDraggedTabId(doc.id);
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', doc.id);
-              }}
-              onDragOver={(e) => {
-                if (!draggedTabId || draggedTabId === doc.id) return;
-                e.preventDefault();
-                setDropTargetId(doc.id);
-              }}
-              onDragLeave={() => {
-                if (dropTargetId === doc.id) setDropTargetId(null);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const fromId = draggedTabId || e.dataTransfer.getData('text/plain');
-                setDraggedTabId(null);
-                setDropTargetId(null);
-                if (fromId && fromId !== doc.id) {
-                  onReorderTabs(fromId, doc.id);
-                }
-              }}
-              onDragEnd={() => {
-                setDraggedTabId(null);
-                setDropTargetId(null);
-              }}
-              onClick={() => onSelectTab(doc.id)}
-              onAuxClick={(e) => {
-                if (e.button === 1 && !isPinned) {
-                  e.preventDefault();
-                  onCloseTab(doc.id);
-                }
-              }}
-              onContextMenu={(e) => {
-                if (e.shiftKey) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setTabMenu({
-                  x: e.clientX,
-                  y: e.clientY,
-                  docId: doc.id,
-                  isConcept,
-                  isPinned,
-                });
-              }}
-              title={
-                isConcept
-                  ? `${title} · ${pick('概念卡', 'Concept Card', '概念カード')}`
-                  : `${doc.folder ? `${doc.folder}/` : ''}${doc.title}`
-              }
-              className="om-doc-tab group relative h-[26px] max-w-[196px] min-w-[82px] px-2.5 rounded-full flex items-center gap-1.5 text-[12px] cursor-pointer shrink-0"
-              style={{
-                backgroundColor: isActive ? 'var(--ui-surface-elevated)' : 'transparent',
-                color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
-                fontWeight: isActive ? 550 : 400,
-                boxShadow: isDropTarget
-                  ? 'inset 2px 0 0 0 var(--ui-ink)'
-                  : isActive
-                    ? 'var(--elev-xs)'
-                    : undefined,
-              }}
-            >
-              {isConcept ? (
-                <Article
-                  size={13}
-                  weight="duotone"
-                  className="shrink-0"
-                  style={{ color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)' }}
-                />
-              ) : (
-                <FileText
-                  size={13}
-                  weight={isActive ? 'duotone' : 'regular'}
-                  className="shrink-0 opacity-80"
+            return (
+              <motion.div
+                key={doc.id}
+                layout="position"
+                initial={{ opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.88 }}
+                transition={SPRING_SNAPPY}
+                className="shrink-0"
+              >
+                <div
+                  ref={isActive ? activeTabRef : null}
+                  role="tab"
+                  aria-selected={isActive}
+                  draggable={!isMobile}
+                  onDragStart={(e) => {
+                    setDraggedTabId(doc.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', doc.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggedTabId || draggedTabId === doc.id) return;
+                    e.preventDefault();
+                    setDropTargetId(doc.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetId === doc.id) setDropTargetId(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const fromId = draggedTabId || e.dataTransfer.getData('text/plain');
+                    setDraggedTabId(null);
+                    setDropTargetId(null);
+                    if (fromId && fromId !== doc.id) {
+                      onReorderTabs(fromId, doc.id);
+                    }
+                  }}
+                  onDragEnd={() => {
+                    setDraggedTabId(null);
+                    setDropTargetId(null);
+                  }}
+                  onClick={() => onSelectTab(doc.id)}
+                  onAuxClick={(e) => {
+                    if (e.button === 1 && !isPinned) {
+                      e.preventDefault();
+                      onCloseTab(doc.id);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    if (e.shiftKey) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setTabMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      docId: doc.id,
+                      isConcept,
+                      isPinned,
+                    });
+                  }}
+                  title={
+                    isConcept
+                      ? `${title} · ${pick('概念卡', 'Concept Card', '概念カード')}`
+                      : `${doc.folder ? `${doc.folder}/` : ''}${doc.title}`
+                  }
+                  className="om-doc-tab group relative h-[26px] max-w-[196px] min-w-[82px] px-2.5 rounded-full flex items-center gap-1.5 text-[12px] cursor-pointer shrink-0"
                   style={{
+                    backgroundColor: 'transparent',
                     color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
-                  }}
-                />
-              )}
-
-              <span className="truncate flex-1 min-w-0">{title}</span>
-
-              {isConcept ? (
-                <span
-                  className="hidden sm:inline shrink-0 px-1.5 rounded-full text-[9.5px] font-medium"
-                  style={{
-                    backgroundColor: 'var(--ui-chip-bg)',
-                    color: 'var(--ui-chip-fg)',
+                    fontWeight: isActive ? 550 : 400,
+                    boxShadow: isDropTarget ? 'inset 2px 0 0 0 var(--ui-ink)' : undefined,
                   }}
                 >
-                  {pick('概念', 'Card', '概念')}
-                </span>
-              ) : null}
+                  {isActive ? (
+                    <motion.span
+                      layoutId="active-doc-tab-pill"
+                      transition={SPRING_SNAPPY}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-full pointer-events-none"
+                      style={{
+                        backgroundColor: 'var(--ui-surface-elevated)',
+                        boxShadow: 'var(--elev-xs)',
+                      }}
+                    />
+                  ) : null}
 
-              {isActive && isDirty ? (
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0 group-hover:hidden"
-                  style={{ backgroundColor: 'var(--ui-ink)' }}
-                  aria-label={pick('未保存修改', 'Unsaved changes', '未保存')}
-                />
-              ) : null}
+                  {isConcept ? (
+                    <Article
+                      size={13}
+                      weight="duotone"
+                      className="shrink-0 relative z-10"
+                      style={{ color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)' }}
+                    />
+                  ) : (
+                    <FileText
+                      size={13}
+                      weight={isActive ? 'duotone' : 'regular'}
+                      className="shrink-0 opacity-80 relative z-10"
+                      style={{
+                        color: isActive ? 'var(--ui-ink)' : 'var(--ui-ink-muted)',
+                      }}
+                    />
+                  )}
 
-              {isPinned ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onTogglePinTab(doc.id);
-                  }}
-                  className="w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--ui-surface-hover)] cursor-pointer"
-                  style={{ color: 'var(--ui-ink)' }}
-                  title={pick('取消固定标签页', 'Unpin tab', 'ピン留めを解除')}
-                  aria-label={pick('取消固定标签页', 'Unpin tab', 'ピン留めを解除')}
-                >
-                  <PushPin size={10.5} weight="fill" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCloseTab(doc.id);
-                  }}
-                  className={`w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--ui-surface-hover)] transition-opacity cursor-pointer ${
-                    isActive || isMobile
-                      ? 'opacity-60 hover:opacity-100'
-                      : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
-                  }`}
-                  style={{ color: 'var(--ui-ink-muted)' }}
-                  title={pick('关闭标签页', 'Close tab', 'タブを閉じる')}
-                  aria-label={pick('关闭标签页', 'Close tab', 'タブを閉じる')}
-                >
-                  <X size={10.5} weight="bold" />
-                </button>
-              )}
-            </div>
-          );
-        })}
+                  <span className="truncate flex-1 min-w-0 relative z-10">{title}</span>
+
+                  {isConcept ? (
+                    <span
+                      className="hidden sm:inline shrink-0 px-1.5 rounded-full text-[9.5px] font-medium relative z-10"
+                      style={{
+                        backgroundColor: 'var(--ui-chip-bg)',
+                        color: 'var(--ui-chip-fg)',
+                      }}
+                    >
+                      {pick('概念', 'Card', '概念')}
+                    </span>
+                  ) : null}
+
+                  {isActive && isDirty ? (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0 group-hover:hidden relative z-10"
+                      style={{ backgroundColor: 'var(--ui-ink)' }}
+                      aria-label={pick('未保存修改', 'Unsaved changes', '未保存')}
+                    />
+                  ) : null}
+
+                  {isPinned ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTogglePinTab(doc.id);
+                      }}
+                      className="w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--ui-surface-hover)] cursor-pointer relative z-10"
+                      style={{ color: 'var(--ui-ink)' }}
+                      title={pick('取消固定标签页', 'Unpin tab', 'ピン留めを解除')}
+                      aria-label={pick('取消固定标签页', 'Unpin tab', 'ピン留めを解除')}
+                    >
+                      <PushPin size={10.5} weight="fill" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCloseTab(doc.id);
+                      }}
+                      className={`w-[16px] h-[16px] rounded-full flex items-center justify-center shrink-0 hover:bg-[var(--ui-surface-hover)] transition-opacity cursor-pointer relative z-10 ${
+                        isActive || isMobile
+                          ? 'opacity-60 hover:opacity-100'
+                          : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
+                      }`}
+                      style={{ color: 'var(--ui-ink-muted)' }}
+                      title={pick('关闭标签页', 'Close tab', 'タブを閉じる')}
+                      aria-label={pick('关闭标签页', 'Close tab', 'タブを閉じる')}
+                    >
+                      <X size={10.5} weight="bold" />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
       </div>
 
       {/* Quick New Document Tab & Close All Tabs Buttons */}

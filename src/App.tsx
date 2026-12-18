@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { Warning } from '@phosphor-icons/react';
 import type {
   CommandDescriptor,
@@ -3047,10 +3048,12 @@ export function App() {
   }
 
   return (
-    <TooltipProvider delayDuration={350}>
-      {body}
-      <AppToaster theme={settings.theme} />
-    </TooltipProvider>
+    <MotionConfig reducedMotion="user">
+      <TooltipProvider delayDuration={350}>
+        {body}
+        <AppToaster theme={settings.theme} />
+      </TooltipProvider>
+    </MotionConfig>
   );
 }
 

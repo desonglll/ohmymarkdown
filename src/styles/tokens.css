@@ -529,6 +529,19 @@
   box-shadow: var(--elev-xs);
 }
 
+.om-segmented-item.om-segmented-item-spring {
+  position: relative;
+}
+
+.om-segmented-item.om-segmented-item-spring.is-active {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.om-segmented-item.om-segmented-item-spring:hover:not(.is-active) {
+  background-color: var(--ui-surface-hover);
+}
+
 .om-card-interactive {
   transition: transform var(--dur-base) var(--ease-out-expo),
     border-color var(--dur-base) ease,

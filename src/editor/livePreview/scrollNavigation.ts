@@ -71,6 +71,46 @@ export function computeTargetScrollTop(params: {
   return null;
 }
 
+const jumpPulseTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+
+/**
+ * Briefly illuminates the destination `.cm-line` after an Outline / Search /
+ * `[TOC]` / Note jump so the reader's eye locks onto the landing line instantly.
+ */
+function pulseTargetLine(view: EditorView, pos: number): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const safePos = Math.max(0, Math.min(pos, view.state.doc.length));
+    const domPos = view.domAtPos(safePos);
+    const baseNode = domPos.node;
+    const el =
+      baseNode instanceof HTMLElement
+        ? baseNode
+        : baseNode.parentElement;
+    const lineEl = el?.closest?.('.cm-line') as HTMLElement | null;
+    if (!lineEl || !lineEl.isConnected) return;
+
+    const prevTimer = jumpPulseTimers.get(lineEl);
+    if (prevTimer !== undefined) {
+      clearTimeout(prevTimer);
+    }
+
+    lineEl.classList.remove('om-jump-line-pulse');
+    // Force reflow so repeated jumps to the same line replay the arrival glow cleanly
+    void lineEl.offsetWidth;
+    lineEl.classList.add('om-jump-line-pulse');
+
+    const timer = setTimeout(() => {
+      lineEl.classList.remove('om-jump-line-pulse');
+      jumpPulseTimers.delete(lineEl);
+    }, 960);
+    jumpPulseTimers.set(lineEl, timer);
+  } catch {
+    // Ignore detached DOM or virtualized range edge cases
+  }
+}
+
 /**
  * Measure and converge `view.scrollDOM.scrollTop` onto `pos` across 2 animation
  * frames after CodeMirror finishes virtual viewport redrawing & Live Preview
@@ -163,6 +203,7 @@ function convergeScrollToPos(
     alignOnce();
     requestAnimationFrame(() => {
       alignOnce();
+      pulseTargetLine(view, pos);
       try {
         view.contentDOM.focus({ preventScroll: true });
       } catch {

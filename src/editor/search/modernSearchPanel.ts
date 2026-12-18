@@ -224,8 +224,14 @@ function createModernSearchPanel(
   dom.appendChild(findRow);
 
   // -------------------------------------------------------------------------
-  // Row 2: Collapsible Replace
+  // Row 2: Smooth Collapsible Replace (CSS Grid 0fr -> 1fr spring unfold)
   // -------------------------------------------------------------------------
+  const replaceCollapse = document.createElement('div');
+  replaceCollapse.className = 'cm-om-replace-collapse';
+
+  const replaceCollapseInner = document.createElement('div');
+  replaceCollapseInner.className = 'cm-om-replace-collapse-inner';
+
   const replaceRow = document.createElement('div');
   replaceRow.className = 'cm-om-search-row cm-om-replace-row';
 
@@ -274,7 +280,9 @@ function createModernSearchPanel(
   replaceRow.appendChild(spacer);
   replaceRow.appendChild(replaceShell);
   replaceRow.appendChild(replaceActions);
-  dom.appendChild(replaceRow);
+  replaceCollapseInner.appendChild(replaceRow);
+  replaceCollapse.appendChild(replaceCollapseInner);
+  dom.appendChild(replaceCollapse);
 
   // -------------------------------------------------------------------------
   // State Sync Helpers
@@ -284,7 +292,11 @@ function createModernSearchPanel(
   let regexp = initialQuery.regexp;
 
   const syncReplaceVisibility = () => {
-    replaceRow.style.display = replaceExpanded ? 'flex' : 'none';
+    replaceCollapse.classList.toggle('is-open', replaceExpanded);
+    replaceCollapse.setAttribute('aria-hidden', replaceExpanded ? 'false' : 'true');
+    replaceInput.tabIndex = replaceExpanded ? 0 : -1;
+    replaceOneBtn.tabIndex = replaceExpanded ? 0 : -1;
+    replaceAllBtn.tabIndex = replaceExpanded ? 0 : -1;
     toggleReplaceBtn.classList.toggle('is-open', replaceExpanded);
   };
 

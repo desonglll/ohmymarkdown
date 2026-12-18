@@ -426,6 +426,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const hostRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const marginTrackRef = useRef<HTMLDivElement | null>(null);
+    const readingProgressBarRef = useRef<HTMLDivElement | null>(null);
     const currentDocIdRef = useRef<string>(docId);
     const lastEmittedContentRef = useRef<string>(content);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -2294,10 +2295,27 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       currentDocIdRef.current = docId;
       lastEmittedContentRef.current = content;
 
+      // Direct-DOM 120fps reading progress hairline (zero React re-renders per scroll frame)
+      const syncReadingProgress = () => {
+        const bar = readingProgressBarRef.current;
+        if (!bar) return;
+        const scroller = view.scrollDOM;
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (maxScroll <= 40 || scroller.scrollTop <= 16) {
+          bar.style.opacity = '0';
+          bar.style.transform = 'scaleX(0)';
+          return;
+        }
+        const ratio = Math.min(1, Math.max(0, scroller.scrollTop / maxScroll));
+        bar.style.opacity = '0.88';
+        bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      };
+
       // Persist scroll position as user scrolls, drive Outline Scroll-Spy & keep margin notes locked at 120fps
       let scrollSpyRaf: number | null = null;
       const onScroll = () => {
         syncMarginScrollTransform();
+        syncReadingProgress();
         setOlMarkerPopover(null);
         setHoverSlideBreak(null);
         setFlagHovered(false);
@@ -2473,6 +2491,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       // Restore exact scroll viewport + active line + auto-focus immediately after layout settles
       userInteractedDocRef.current = false;
       const restoreRaf1 = requestAnimationFrame(() => {
+        syncReadingProgress();
         const lineNum = view.state.doc.lineAt(view.state.selection.main.head).number;
         callbacksRef.current.onActiveLineChange(lineNum);
         if (savedInitial) {
@@ -2532,6 +2551,10 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         userInteractedDocRef.current = false;
         currentDocIdRef.current = docId;
         lastEmittedContentRef.current = content;
+        if (readingProgressBarRef.current) {
+          readingProgressBarRef.current.style.opacity = '0';
+          readingProgressBarRef.current.style.transform = 'scaleX(0)';
+        }
         const currentText = view.state.doc.toString();
 
         const saved = resolveBestSavedViewport(docId);
@@ -3140,6 +3163,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           });
         }}
       >
+        {/* Ultra-thin 120fps reading progress hairline (direct DOM transform, zero re-renders) */}
+        <div
+          ref={readingProgressBarRef}
+          aria-hidden="true"
+          className="typora-reading-progress"
+        />
         <div ref={hostRef} className="w-full h-full" />
         {!zenMode && onJumpToHeading && onToggleOutline ? (
           <DocumentOutlineRail

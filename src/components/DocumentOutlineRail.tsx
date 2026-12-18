@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { SPRING_PANEL, SPRING_SNAPPY } from '../utils/motionPresets';
 import {
   Article,
   Check,
@@ -215,8 +217,6 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }, [allDocuments, conceptQuery]);
 
-  if (!open && (!isMobile || inlineMode)) return null;
-
   const isUnknownsMode = mode === 'unknowns';
   const isConceptsMode = mode === 'concepts';
   const titleLabel = isConceptsMode
@@ -286,7 +286,9 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
         }}
       >
         {isActive ? (
-          <span
+          <motion.span
+            layoutId="unknown-active-rail"
+            transition={SPRING_SNAPPY}
             className="absolute -left-[6.5px] top-1.5 bottom-1.5 w-[2.5px] rounded-full"
             style={{ backgroundColor: '#7c3aed' }}
             aria-hidden="true"
@@ -613,7 +615,9 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
                 }}
               >
                 {isActive ? (
-                  <span
+                  <motion.span
+                    layoutId="outline-active-rail"
+                    transition={SPRING_SNAPPY}
                     className="absolute -left-[6.5px] top-1.5 bottom-1.5 w-[2.5px] rounded-full"
                     style={{ backgroundColor: 'var(--accent-color)' }}
                     aria-hidden="true"
@@ -752,48 +756,57 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   // 1. Desktop inline mode: airy, borderless floating rail in the left blank margin of the text area
   if (inlineMode) {
     return (
-      <aside
-        aria-label={titleLabel}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="typomark-doc-outline-rail om-animate-rail-left pointer-events-auto absolute top-4 left-3.5 z-16 flex flex-col select-none"
-        style={{
-          width: `${railWidth}px`,
-          maxHeight: `calc(100% - ${16 + bottomReservePx}px)`,
-        }}
-      >
-        <div className="flex flex-col max-h-full">
-          {/* Minimal Header */}
-          <div className="flex items-center justify-between gap-2 px-2 pb-2 mb-1">
-            <div
-              className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider min-w-0"
-              style={{
-                color: isUnknownsMode
-                  ? '#7c3aed'
-                  : isConceptsMode
-                    ? 'var(--accent-color)'
-                    : 'var(--muted-text-color)',
-              }}
-            >
-              {headerIcon}
-              <span className="truncate">{titleLabel}</span>
-              {headerCount > 0 ? (
-                <span className="opacity-70 font-normal shrink-0">({headerCount})</span>
-              ) : null}
+      <AnimatePresence>
+        {open ? (
+          <motion.aside
+            key="outline-inline-rail"
+            initial={{ opacity: 0, x: -14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={SPRING_PANEL}
+            aria-label={titleLabel}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="typomark-doc-outline-rail pointer-events-auto absolute top-4 left-3.5 z-16 flex flex-col select-none"
+            style={{
+              width: `${railWidth}px`,
+              maxHeight: `calc(100% - ${16 + bottomReservePx}px)`,
+            }}
+          >
+            <div className="flex flex-col max-h-full">
+              {/* Minimal Header */}
+              <div className="flex items-center justify-between gap-2 px-2 pb-2 mb-1">
+                <div
+                  className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider min-w-0"
+                  style={{
+                    color: isUnknownsMode
+                      ? '#7c3aed'
+                      : isConceptsMode
+                        ? 'var(--accent-color)'
+                        : 'var(--muted-text-color)',
+                  }}
+                >
+                  {headerIcon}
+                  <span className="truncate">{titleLabel}</span>
+                  {headerCount > 0 ? (
+                    <span className="opacity-70 font-normal shrink-0">({headerCount})</span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  title={collapseLabel}
+                  aria-label={collapseLabel}
+                  className="p-1 rounded-md opacity-60 hover:opacity-100 hover:bg-[var(--hover-bg)] transition-all cursor-pointer shrink-0"
+                  style={{ color: 'var(--muted-text-color)' }}
+                >
+                  <X size={12} weight="bold" />
+                </button>
+              </div>
+              {railBody}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              title={collapseLabel}
-              aria-label={collapseLabel}
-              className="p-1 rounded-md opacity-60 hover:opacity-100 hover:bg-[var(--hover-bg)] transition-all cursor-pointer shrink-0"
-              style={{ color: 'var(--muted-text-color)' }}
-            >
-              <X size={12} weight="bold" />
-            </button>
-          </div>
-          {railBody}
-        </div>
-      </aside>
+          </motion.aside>
+        ) : null}
+      </AnimatePresence>
     );
   }
 
@@ -801,55 +814,65 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
   //    Clean featherlight floating left popover — NEVER a full-screen dark mobile bottom sheet!
   if (!isMobile) {
     return (
-      <aside
-        ref={popoverRef}
-        aria-label={titleLabel}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="typomark-doc-outline-popover om-animate-context-pop pointer-events-auto absolute top-2.5 left-3 z-30 flex flex-col select-none rounded-xl border p-2.5"
-        style={{
-          width: '264px',
-          maxHeight: 'calc(100% - 24px)',
-          backgroundColor: 'var(--panel-bg-color)',
-          borderColor: 'var(--border-color)',
-          color: 'var(--text-color)',
-          boxShadow: 'var(--shadow-lg)',
-        }}
-      >
-        <div
-          className="flex items-center justify-between gap-2 px-1 pb-2 mb-1.5 border-b shrink-0"
-          style={{ borderColor: 'var(--subtle-border-color)' }}
-        >
-          <div
-            className="flex items-center gap-1.5 text-[12px] font-semibold min-w-0"
+      <AnimatePresence>
+        {open ? (
+          <motion.aside
+            key="outline-floating-popover"
+            ref={popoverRef}
+            initial={{ opacity: 0, scale: 0.96, y: -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -4 }}
+            transition={SPRING_SNAPPY}
+            aria-label={titleLabel}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="typomark-doc-outline-popover pointer-events-auto absolute top-2.5 left-3 z-30 flex flex-col select-none rounded-xl border p-2.5"
             style={{
-              color: isUnknownsMode
-                ? '#7c3aed'
-                : isConceptsMode
-                  ? 'var(--accent-color)'
-                  : 'var(--heading-color)',
+              width: '264px',
+              maxHeight: 'calc(100% - 24px)',
+              backgroundColor: 'var(--panel-bg-color)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-color)',
+              boxShadow: 'var(--shadow-lg)',
+              transformOrigin: 'top left',
             }}
           >
-            {headerIcon}
-            <span className="truncate">{titleLabel}</span>
-            {headerCount > 0 ? (
-              <span className="opacity-70 font-normal shrink-0">({headerCount})</span>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            title={collapseLabel}
-            aria-label={collapseLabel}
-            className="p-1 rounded-md opacity-65 hover:opacity-100 hover:bg-[var(--hover-bg)] transition-all cursor-pointer shrink-0"
-            style={{ color: 'var(--muted-text-color)' }}
-          >
-            <X size={13} weight="bold" />
-          </button>
-        </div>
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          {railBody}
-        </div>
-      </aside>
+            <div
+              className="flex items-center justify-between gap-2 px-1 pb-2 mb-1.5 border-b shrink-0"
+              style={{ borderColor: 'var(--subtle-border-color)' }}
+            >
+              <div
+                className="flex items-center gap-1.5 text-[12px] font-semibold min-w-0"
+                style={{
+                  color: isUnknownsMode
+                    ? '#7c3aed'
+                    : isConceptsMode
+                      ? 'var(--accent-color)'
+                      : 'var(--heading-color)',
+                }}
+              >
+                {headerIcon}
+                <span className="truncate">{titleLabel}</span>
+                {headerCount > 0 ? (
+                  <span className="opacity-70 font-normal shrink-0">({headerCount})</span>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                title={collapseLabel}
+                aria-label={collapseLabel}
+                className="p-1 rounded-md opacity-65 hover:opacity-100 hover:bg-[var(--hover-bg)] transition-all cursor-pointer shrink-0"
+                style={{ color: 'var(--muted-text-color)' }}
+              >
+                <X size={13} weight="bold" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {railBody}
+            </div>
+          </motion.aside>
+        ) : null}
+      </AnimatePresence>
     );
   }
 

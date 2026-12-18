@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { SPRING_SNAPPY } from '../utils/motionPresets';
 import {
   CircleNotch,
   ClockCounterClockwise,
@@ -1152,95 +1154,128 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               <MagicWand className="w-3.5 h-3.5" weight="duotone" />
             </button>
 
-            {/* 5-Mode View Switcher Pill: Warm Stone Segmented Track */}
+            {/* 5-Mode View Switcher Pill: Warm Stone Segmented Track with sliding spring pill */}
             <div
               role="group"
               aria-label={pick('视图模式', 'View Mode', '表示モード')}
               className="om-segmented h-[28px]"
             >
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() =>
-                  onSelectViewMode
-                    ? onSelectViewMode('preview')
-                    : settings.sourceMode && onAction('view.toggleSourceMode')
-                }
-                title={pick('Markdown 预览', 'Live Preview', 'プレビュー')}
-                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  !whiteboardMode && !presentationMode && !settings.sourceMode ? 'is-active' : ''
-                }`}
-              >
-                <Eye className="w-3 h-3" weight="duotone" />
-                <span className="hidden lg:inline">{pick('预览', 'Preview', 'プレビュー')}</span>
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() =>
-                  onSelectViewMode
-                    ? onSelectViewMode('source')
-                    : onAction('view.toggleSourceMode')
-                }
-                title={`${t('menu.sourceMode')} (${sc('view.toggleSourceMode')})`}
-                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  !whiteboardMode && !presentationMode && settings.sourceMode ? 'is-active' : ''
-                }`}
-              >
-                <Code className="w-3 h-3" weight="regular" />
-                <span className="hidden lg:inline">{pick('源码', 'Source', 'ソース')}</span>
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  if (whiteboardMode && onSelectViewMode) {
-                    onSelectViewMode('preview');
-                  }
-                  onAction('view.toggleLivePptSidebar');
-                }}
-                title={t('menu.livePptPreview')}
-                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  !whiteboardMode && !presentationMode && livePptOpen ? 'is-active' : ''
-                }`}
-              >
-                <SplitHorizontal className="w-3 h-3" weight="duotone" />
-                <span className="hidden xl:inline">{pick('分屏 PPT', 'Split PPT', '分割 PPT')}</span>
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() =>
-                  onSelectViewMode
-                    ? onSelectViewMode('ppt')
-                    : onAction('view.togglePresentationMode')
-                }
-                title={`${t('menu.pptMode')} (${sc('view.togglePresentationMode')})`}
-                className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                  !whiteboardMode && presentationMode ? 'is-active' : ''
-                }`}
-              >
-                <Presentation className="w-3 h-3" weight="duotone" />
-                <span>{pick('演示', 'PPT', 'PPT')}</span>
-              </button>
-              {onSelectViewMode ? (
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onSelectViewMode('whiteboard')}
-                  title={pick(
-                    'Excalidraw 独立白板空间（OSS 云端同步）',
-                    'Excalidraw Whiteboard Studio (Isolated OSS Storage)',
-                    'Excalidraw ホワイトボード（OSS 同期）'
-                  )}
-                  className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
-                    whiteboardMode ? 'is-active' : ''
-                  }`}
-                >
-                  <Shapes className="w-3 h-3" weight="duotone" />
-                  <span>{pick('白板', 'Board', 'ボード')}</span>
-                </button>
-              ) : null}
+              {(() => {
+                const activePrimaryView = whiteboardMode
+                  ? 'whiteboard'
+                  : presentationMode
+                    ? 'ppt'
+                    : settings.sourceMode
+                      ? 'source'
+                      : 'preview';
+                const renderActivePill = () => (
+                  <motion.span
+                    layoutId="menubar-view-pill"
+                    transition={SPRING_SNAPPY}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full pointer-events-none"
+                    style={{
+                      backgroundColor: 'var(--ui-surface-elevated)',
+                      boxShadow: 'var(--elev-xs)',
+                    }}
+                  />
+                );
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        onSelectViewMode
+                          ? onSelectViewMode('preview')
+                          : settings.sourceMode && onAction('view.toggleSourceMode')
+                      }
+                      title={pick('Markdown 预览', 'Live Preview', 'プレビュー')}
+                      className={`om-segmented-item om-segmented-item-spring h-[23px] px-2.5 text-[11.5px] ${
+                        activePrimaryView === 'preview' ? 'is-active' : ''
+                      }`}
+                    >
+                      {activePrimaryView === 'preview' ? renderActivePill() : null}
+                      <Eye className="w-3 h-3 relative z-10" weight="duotone" />
+                      <span className="hidden lg:inline relative z-10">
+                        {pick('预览', 'Preview', 'プレビュー')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        onSelectViewMode
+                          ? onSelectViewMode('source')
+                          : onAction('view.toggleSourceMode')
+                      }
+                      title={`${t('menu.sourceMode')} (${sc('view.toggleSourceMode')})`}
+                      className={`om-segmented-item om-segmented-item-spring h-[23px] px-2.5 text-[11.5px] ${
+                        activePrimaryView === 'source' ? 'is-active' : ''
+                      }`}
+                    >
+                      {activePrimaryView === 'source' ? renderActivePill() : null}
+                      <Code className="w-3 h-3 relative z-10" weight="regular" />
+                      <span className="hidden lg:inline relative z-10">
+                        {pick('源码', 'Source', 'ソース')}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (whiteboardMode && onSelectViewMode) {
+                          onSelectViewMode('preview');
+                        }
+                        onAction('view.toggleLivePptSidebar');
+                      }}
+                      title={t('menu.livePptPreview')}
+                      className={`om-segmented-item h-[23px] px-2.5 text-[11.5px] ${
+                        !whiteboardMode && !presentationMode && livePptOpen ? 'is-active' : ''
+                      }`}
+                    >
+                      <SplitHorizontal className="w-3 h-3" weight="duotone" />
+                      <span className="hidden xl:inline">{pick('分屏 PPT', 'Split PPT', '分割 PPT')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        onSelectViewMode
+                          ? onSelectViewMode('ppt')
+                          : onAction('view.togglePresentationMode')
+                      }
+                      title={`${t('menu.pptMode')} (${sc('view.togglePresentationMode')})`}
+                      className={`om-segmented-item om-segmented-item-spring h-[23px] px-2.5 text-[11.5px] ${
+                        activePrimaryView === 'ppt' ? 'is-active' : ''
+                      }`}
+                    >
+                      {activePrimaryView === 'ppt' ? renderActivePill() : null}
+                      <Presentation className="w-3 h-3 relative z-10" weight="duotone" />
+                      <span className="relative z-10">{pick('演示', 'PPT', 'PPT')}</span>
+                    </button>
+                    {onSelectViewMode ? (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onSelectViewMode('whiteboard')}
+                        title={pick(
+                          'Excalidraw 独立白板空间（OSS 云端同步）',
+                          'Excalidraw Whiteboard Studio (Isolated OSS Storage)',
+                          'Excalidraw ホワイトボード（OSS 同期）'
+                        )}
+                        className={`om-segmented-item om-segmented-item-spring h-[23px] px-2.5 text-[11.5px] ${
+                          activePrimaryView === 'whiteboard' ? 'is-active' : ''
+                        }`}
+                      >
+                        {activePrimaryView === 'whiteboard' ? renderActivePill() : null}
+                        <Shapes className="w-3 h-3 relative z-10" weight="duotone" />
+                        <span className="relative z-10">{pick('白板', 'Board', 'ボード')}</span>
+                      </button>
+                    ) : null}
+                  </>
+                );
+              })()}
             </div>
 
             {/* Quick Theme Switcher (Radix DropdownMenu) */}

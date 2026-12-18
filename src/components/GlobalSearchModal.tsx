@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { EASE_CROSSFADE, SPRING_PANEL, SPRING_SNAPPY } from '@/utils/motionPresets';
 import {
   ArrowRight,
   ArrowsLeftRight,
@@ -515,101 +517,110 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           </div>
         </div>
 
-        {/* 1b. Collapsible Workspace Replace Bar */}
-        {replaceOpen && onReplaceInDocuments ? (
-          <div
-            className="flex flex-wrap items-center gap-2.5 px-5 py-2.5 border-b text-[12px]"
-            style={{
-              borderColor: 'var(--subtle-border-color)',
-              backgroundColor: 'var(--ui-surface-subtle, var(--panel-bg-color))',
-            }}
-          >
-            <ArrowsLeftRight size={15} className="shrink-0 opacity-55 ml-1" />
-            <input
-              type="text"
-              value={replaceValue}
-              onChange={(e) => setReplaceValue(e.target.value)}
-              placeholder={pick(
-                '输入替换文本（正则模式支持 $1, $2 捕获组）…',
-                'Replace with… (supports $1, $2 in regex mode)',
-                '置換後のテキスト…'
-              )}
-              className="flex-1 min-w-[180px] h-7.5 px-3 rounded-lg border text-[12.5px] outline-none transition-colors"
+        {/* 1b. Collapsible Workspace Replace Bar with smooth height/opacity spring */}
+        <AnimatePresence initial={false}>
+          {replaceOpen && onReplaceInDocuments ? (
+            <motion.div
+              key="workspace-replace-bar"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={SPRING_PANEL}
+              className="overflow-hidden border-b"
               style={{
-                backgroundColor: 'var(--bg-color)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--heading-color)',
+                borderColor: 'var(--subtle-border-color)',
+                backgroundColor: 'var(--ui-surface-subtle, var(--panel-bg-color))',
               }}
-            />
-
-            {!replaceSearchTerm && query.trim() ? (
-              <span className="text-[11px] opacity-65">
-                {pick('跨文档替换需单个关键词或开启正则', 'Use a single term or regex to replace', '単一語または正規表現で置換')}
-              </span>
-            ) : confirmReplaceAll ? (
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11.5px] font-medium text-amber-600 dark:text-amber-400">
-                  {pick(
-                    `确认替换 ${searchOutput.results.length} 篇文档？`,
-                    `Replace across ${searchOutput.results.length} docs?`,
-                    `${searchOutput.results.length} 件を一括置換？`
+            >
+              <div className="flex flex-wrap items-center gap-2.5 px-5 py-2.5 text-[12px]">
+                <ArrowsLeftRight size={15} className="shrink-0 opacity-55 ml-1" />
+                <input
+                  type="text"
+                  value={replaceValue}
+                  onChange={(e) => setReplaceValue(e.target.value)}
+                  placeholder={pick(
+                    '输入替换文本（正则模式支持 $1, $2 捕获组）…',
+                    'Replace with… (supports $1, $2 in regex mode)',
+                    '置換後のテキスト…'
                   )}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleReplaceInDocs(searchOutput.results.map((r) => r.doc))}
-                  className="h-7 px-3 rounded-lg text-[11.5px] font-semibold cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--ui-cta-bg, var(--heading-color))',
-                    color: 'var(--ui-cta-fg, var(--bg-color))',
-                  }}
-                >
-                  {pick('确认替换', 'Confirm', '確定')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmReplaceAll(false)}
-                  className="h-7 px-2.5 rounded-lg text-[11.5px] hover:bg-[var(--hover-bg)] cursor-pointer"
-                >
-                  {pick('取消', 'Cancel', 'キャンセル')}
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  disabled={!canReplace || !activeRow}
-                  onClick={() => {
-                    if (activeRow) handleReplaceInDocs([activeRow.docResult.doc]);
-                  }}
-                  className="h-7 px-2.5 rounded-lg text-[11.5px] font-medium border cursor-pointer disabled:opacity-40 hover:bg-[var(--hover-bg)]"
+                  className="flex-1 min-w-[180px] h-7.5 px-3 rounded-lg border text-[12.5px] outline-none transition-colors"
                   style={{
                     backgroundColor: 'var(--bg-color)',
                     borderColor: 'var(--border-color)',
+                    color: 'var(--heading-color)',
                   }}
-                >
-                  {pick('替换所选文档', 'Replace Doc', '選択文書を置換')}
-                </button>
-                <button
-                  type="button"
-                  disabled={!canReplace}
-                  onClick={() => setConfirmReplaceAll(true)}
-                  className="h-7 px-3 rounded-lg text-[11.5px] font-semibold cursor-pointer disabled:opacity-40 transition-opacity hover:opacity-90"
-                  style={{
-                    backgroundColor: 'var(--ui-cta-bg, var(--heading-color))',
-                    color: 'var(--ui-cta-fg, var(--bg-color))',
-                  }}
-                >
-                  {pick(
-                    `全部替换 (${searchOutput.results.length} 篇)`,
-                    `Replace All (${searchOutput.results.length})`,
-                    `すべて置換 (${searchOutput.results.length})`
-                  )}
-                </button>
+                />
+
+                {!replaceSearchTerm && query.trim() ? (
+                  <span className="text-[11px] opacity-65">
+                    {pick('跨文档替换需单个关键词或开启正则', 'Use a single term or regex to replace', '単一語または正規表現で置換')}
+                  </span>
+                ) : confirmReplaceAll ? (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11.5px] font-medium text-amber-600 dark:text-amber-400">
+                      {pick(
+                        `确认替换 ${searchOutput.results.length} 篇文档？`,
+                        `Replace across ${searchOutput.results.length} docs?`,
+                        `${searchOutput.results.length} 件を一括置換？`
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleReplaceInDocs(searchOutput.results.map((r) => r.doc))}
+                      className="h-7 px-3 rounded-lg text-[11.5px] font-semibold cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--ui-cta-bg, var(--heading-color))',
+                        color: 'var(--ui-cta-fg, var(--bg-color))',
+                      }}
+                    >
+                      {pick('确认替换', 'Confirm', '確定')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReplaceAll(false)}
+                      className="h-7 px-2.5 rounded-lg text-[11.5px] hover:bg-[var(--hover-bg)] cursor-pointer"
+                    >
+                      {pick('取消', 'Cancel', 'キャンセル')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={!canReplace || !activeRow}
+                      onClick={() => {
+                        if (activeRow) handleReplaceInDocs([activeRow.docResult.doc]);
+                      }}
+                      className="h-7 px-2.5 rounded-lg text-[11.5px] font-medium border cursor-pointer disabled:opacity-40 hover:bg-[var(--hover-bg)]"
+                      style={{
+                        backgroundColor: 'var(--bg-color)',
+                        borderColor: 'var(--border-color)',
+                      }}
+                    >
+                      {pick('替换所选文档', 'Replace Doc', '選択文書を置換')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canReplace}
+                      onClick={() => setConfirmReplaceAll(true)}
+                      className="h-7 px-3 rounded-lg text-[11.5px] font-semibold cursor-pointer disabled:opacity-40 transition-opacity hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--ui-cta-bg, var(--heading-color))',
+                        color: 'var(--ui-cta-fg, var(--bg-color))',
+                      }}
+                    >
+                      {pick(
+                        `全部替换 (${searchOutput.results.length} 篇)`,
+                        `Replace All (${searchOutput.results.length})`,
+                        `すべて置換 (${searchOutput.results.length})`
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        ) : null}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
         {/* 2. Scope, Folder, Tag & Sort Bar */}
         <div
@@ -620,7 +631,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           }}
         >
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            {/* macOS-style Segmented Scope Control */}
+            {/* macOS-style Segmented Scope Control with sliding spring pill */}
             <div
               className="inline-flex items-center p-0.5 rounded-lg gap-0.5"
               style={{ backgroundColor: 'color-mix(in srgb, var(--border-color) 42%, transparent)' }}
@@ -632,14 +643,24 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setScope(opt.id)}
-                    className="px-2.5 py-0.5 rounded-md text-[11px] font-medium cursor-pointer transition-all"
+                    className="relative px-2.5 py-0.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors"
                     style={{
-                      backgroundColor: active ? 'var(--bg-color)' : 'transparent',
                       color: active ? 'var(--heading-color)' : 'var(--muted-text-color)',
-                      boxShadow: active ? '0 1px 2px rgba(0,0,0,0.08)' : undefined,
                     }}
                   >
-                    {opt.label}
+                    {active ? (
+                      <motion.span
+                        layoutId="search-scope-pill"
+                        transition={SPRING_SNAPPY}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-md pointer-events-none"
+                        style={{
+                          backgroundColor: 'var(--bg-color)',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
+                        }}
+                      />
+                    ) : null}
+                    <span className="relative z-10">{opt.label}</span>
                   </button>
                 );
               })}
@@ -703,7 +724,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Sort Switcher */}
+            {/* Sort Switcher with sliding spring pill */}
             <div className="inline-flex items-center gap-0.5">
               {sortOptions.map((opt) => {
                 const active = sortBy === opt.id;
@@ -712,15 +733,25 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setSortBy(opt.id)}
-                    className="px-2 py-0.5 rounded-md text-[11px] cursor-pointer transition-colors"
+                    className="relative px-2 py-0.5 rounded-md text-[11px] cursor-pointer transition-colors"
                     style={{
-                      backgroundColor: active ? 'var(--bg-color)' : 'transparent',
                       color: active ? 'var(--heading-color)' : 'var(--muted-text-color)',
                       fontWeight: active ? 600 : 400,
-                      boxShadow: active ? '0 1px 2px rgba(0,0,0,0.06)' : undefined,
                     }}
                   >
-                    {opt.label}
+                    {active ? (
+                      <motion.span
+                        layoutId="search-sort-pill"
+                        transition={SPRING_SNAPPY}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-md pointer-events-none"
+                        style={{
+                          backgroundColor: 'var(--bg-color)',
+                          boxShadow: '0 1px 2px rgba(0,0,0,0.06)',
+                        }}
+                      />
+                    ) : null}
+                    <span className="relative z-10">{opt.label}</span>
                   </button>
                 );
               })}
@@ -1104,7 +1135,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                                 }}
                               >
                                 {isSelected ? (
-                                  <span
+                                  <motion.span
+                                    layoutId="search-active-row-bar"
+                                    transition={SPRING_SNAPPY}
                                     className="absolute left-0.5 top-1.5 bottom-1.5 w-[2.5px] rounded-full"
                                     style={{ backgroundColor: 'var(--accent-color)' }}
                                     aria-hidden="true"
@@ -1240,66 +1273,73 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     ) : null}
                   </div>
 
-                  {/* Surrounding Context Lines — Rendered Markdown + KaTeX */}
+                  {/* Surrounding Context Lines — Rendered Markdown + KaTeX with gentle crossfade */}
                   <div className="flex-1 overflow-y-auto px-4 py-3.5">
-                    {activeRow.match && activeRow.match.contextLines.length > 0 ? (
-                      <div className="space-y-1">
-                        {activeRow.match.contextLines.map((cl) => (
-                          <div
-                            key={`${activeRow.key}-ctx-${cl.line}`}
-                            onClick={() => activateRow(activeRow, cl.line)}
-                            title={pick(`点击跳转到第 ${cl.line} 行`, `Jump to line ${cl.line}`, `${cl.line}行目へ移動`)}
-                            className="relative flex items-start gap-3 px-3 py-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
-                            style={{
-                              backgroundColor: cl.isMatchLine
-                                ? 'var(--ui-surface-active, var(--active-item-bg))'
-                                : undefined,
-                            }}
-                          >
-                            {cl.isMatchLine ? (
-                              <span
-                                className="absolute left-0.5 top-1.5 bottom-1.5 w-[2.5px] rounded-full"
-                                style={{ backgroundColor: 'var(--accent-color)' }}
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            <span
-                              className="w-7 text-right text-[10.5px] font-mono tabular-nums shrink-0 select-none pt-1"
-                              style={{
-                                color: cl.isMatchLine
-                                  ? 'var(--heading-color)'
-                                  : 'var(--muted-text-color)',
-                                opacity: cl.isMatchLine ? 0.72 : 0.35,
-                              }}
-                            >
-                              {cl.line}
-                            </span>
+                    <motion.div
+                      key={activeRow.key}
+                      initial={{ opacity: 0, y: 3 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={EASE_CROSSFADE}
+                    >
+                      {activeRow.match && activeRow.match.contextLines.length > 0 ? (
+                        <div className="space-y-1">
+                          {activeRow.match.contextLines.map((cl) => (
                             <div
-                              className="flex-1 min-w-0 text-[13px] break-words"
+                              key={`${activeRow.key}-ctx-${cl.line}`}
+                              onClick={() => activateRow(activeRow, cl.line)}
+                              title={pick(`点击跳转到第 ${cl.line} 行`, `Jump to line ${cl.line}`, `${cl.line}行目へ移動`)}
+                              className="relative flex items-start gap-3 px-3 py-1.5 rounded-lg cursor-pointer transition-colors hover:bg-[var(--hover-bg)]"
                               style={{
-                                color: cl.isMatchLine
-                                  ? 'var(--heading-color)'
-                                  : 'var(--text-color)',
-                                opacity: cl.isMatchLine ? 1 : 0.82,
+                                backgroundColor: cl.isMatchLine
+                                  ? 'var(--ui-surface-active, var(--active-item-bg))'
+                                  : undefined,
                               }}
                             >
-                              <FormattedPreviewLine
-                                text={cl.text}
-                                highlights={cl.highlights}
-                                isMatchLine={cl.isMatchLine}
-                              />
+                              {cl.isMatchLine ? (
+                                <span
+                                  className="absolute left-0.5 top-1.5 bottom-1.5 w-[2.5px] rounded-full"
+                                  style={{ backgroundColor: 'var(--accent-color)' }}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                              <span
+                                className="w-7 text-right text-[10.5px] font-mono tabular-nums shrink-0 select-none pt-1"
+                                style={{
+                                  color: cl.isMatchLine
+                                    ? 'var(--heading-color)'
+                                    : 'var(--muted-text-color)',
+                                  opacity: cl.isMatchLine ? 0.72 : 0.35,
+                                }}
+                              >
+                                {cl.line}
+                              </span>
+                              <div
+                                className="flex-1 min-w-0 text-[13px] break-words"
+                                style={{
+                                  color: cl.isMatchLine
+                                    ? 'var(--heading-color)'
+                                    : 'var(--text-color)',
+                                  opacity: cl.isMatchLine ? 1 : 0.82,
+                                }}
+                              >
+                                <FormattedPreviewLine
+                                  text={cl.text}
+                                  highlights={cl.highlights}
+                                  isMatchLine={cl.isMatchLine}
+                                />
+                              </div>
                             </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div
-                        className="px-3 py-2 text-[13px] whitespace-pre-wrap break-words opacity-80 leading-relaxed"
-                        style={{ color: 'var(--text-color)' }}
-                      >
-                        {(activeRow.docResult.doc.content || '').slice(0, 600)}
-                      </div>
-                    )}
+                          ))}
+                        </div>
+                      ) : (
+                        <div
+                          className="px-3 py-2 text-[13px] whitespace-pre-wrap break-words opacity-80 leading-relaxed"
+                          style={{ color: 'var(--text-color)' }}
+                        >
+                          {(activeRow.docResult.doc.content || '').slice(0, 600)}
+                        </div>
+                      )}
+                    </motion.div>
                   </div>
                 </>
               ) : null}

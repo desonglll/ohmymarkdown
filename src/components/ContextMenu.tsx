@@ -7,6 +7,8 @@ import React, {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
+import { SPRING_SNAPPY } from '../utils/motionPresets';
 import {
   AlignCenterVertical,
   ArrowCounterClockwise,
@@ -234,6 +236,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   const [activeSubmenu, setActiveSubmenu] = useState<ActiveSubmenuState | null>(null);
   const [subPosition, setSubPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [hoveredMainId, setHoveredMainId] = useState<string | null>(null);
+  const [hoveredSubId, setHoveredSubId] = useState<string | null>(null);
 
   const clearSubmenuTimer = useCallback(() => {
     if (closeSubTimerRef.current !== null) {
@@ -272,6 +276,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   useLayoutEffect(() => {
     clearSubmenuTimer();
     setActiveSubmenu(null);
+    setHoveredMainId(null);
+    setHoveredSubId(null);
 
     if (!menu || !menuRef.current) return;
     const rect = menuRef.current.getBoundingClientRect();
@@ -1286,6 +1292,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
     if (entry.kind === 'submenu') {
       const isOpen = activeSubmenu?.id === entry.id;
+      const isGlidingActive = isOpen || (!isInsideSubmenu && hoveredMainId === entry.id);
       return (
         <button
           key={entry.id}
@@ -1293,19 +1300,31 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           role="menuitem"
           aria-haspopup="menu"
           aria-expanded={isOpen}
-          onMouseEnter={(e) => openSubmenu(entry, e.currentTarget)}
+          onMouseEnter={(e) => {
+            if (!isInsideSubmenu) setHoveredMainId(entry.id);
+            openSubmenu(entry, e.currentTarget);
+          }}
           onMouseLeave={scheduleCloseSubmenu}
           onClick={(e) => {
             e.stopPropagation();
             openSubmenu(entry, e.currentTarget);
           }}
-          className="w-full flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-[6px] text-[12.5px] leading-[1.35] text-left transition-colors cursor-pointer select-none"
+          className="relative w-full flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-[6px] text-[12.5px] leading-[1.35] text-left transition-colors cursor-pointer select-none"
           style={{
-            backgroundColor: isOpen ? 'var(--active-item-bg)' : 'transparent',
+            backgroundColor: 'transparent',
             color: isOpen ? 'var(--heading-color)' : 'var(--text-color)',
           }}
         >
-          <span className="flex items-center gap-2 min-w-0">
+          {isGlidingActive ? (
+            <motion.span
+              layoutId={isInsideSubmenu ? 'ctx-sub-hover-pill' : 'ctx-hover-pill'}
+              transition={SPRING_SNAPPY}
+              aria-hidden="true"
+              className="absolute inset-0 rounded-[6px] pointer-events-none"
+              style={{ backgroundColor: 'var(--active-item-bg)' }}
+            />
+          ) : null}
+          <span className="relative z-10 flex items-center gap-2 min-w-0">
             <span
               className="shrink-0 flex items-center justify-center w-4 h-4"
               style={{
@@ -1319,7 +1338,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <CaretRight
             size={12}
             weight="bold"
-            className="shrink-0 opacity-65"
+            className="relative z-10 shrink-0 opacity-65"
             style={{ color: isOpen ? 'var(--accent-color)' : 'var(--muted-text-color)' }}
           />
         </button>
@@ -1328,6 +1347,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
     const isHighlight = entry.emphasis === 'highlight' && !entry.disabled;
     const isAccent = entry.emphasis === 'accent' && !entry.disabled;
+    const isHovered =
+      !entry.disabled &&
+      (isInsideSubmenu ? hoveredSubId === entry.id : hoveredMainId === entry.id);
 
     return (
       <button
@@ -1336,6 +1358,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         role="menuitem"
         disabled={entry.disabled}
         onMouseEnter={() => {
+          if (!entry.disabled) {
+            if (isInsideSubmenu) setHoveredSubId(entry.id);
+            else setHoveredMainId(entry.id);
+          }
           if (!isInsideSubmenu) {
             scheduleCloseSubmenu();
           }
@@ -1345,12 +1371,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           if (entry.disabled) return;
           entry.onSelect();
         }}
-        className={`w-full flex items-center justify-between gap-4 px-2.5 py-1.5 rounded-[6px] text-[12.5px] leading-[1.35] text-left transition-colors select-none ${
-          entry.disabled
-            ? 'opacity-45 cursor-not-allowed'
-            : entry.danger
-              ? 'cursor-pointer hover:bg-[var(--callout-caution-bg,rgba(207,34,46,0.1))]'
-              : 'cursor-pointer hover:bg-[var(--active-item-bg)]'
+        className={`relative w-full flex items-center justify-between gap-4 px-2.5 py-1.5 rounded-[6px] text-[12.5px] leading-[1.35] text-left transition-colors select-none ${
+          entry.disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
         }`}
         style={{
           color: entry.danger
@@ -1366,7 +1388,20 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           fontWeight: isHighlight || isAccent ? 550 : 400,
         }}
       >
-        <span className="flex items-center gap-2 min-w-0">
+        {isHovered ? (
+          <motion.span
+            layoutId={isInsideSubmenu ? 'ctx-sub-hover-pill' : 'ctx-hover-pill'}
+            transition={SPRING_SNAPPY}
+            aria-hidden="true"
+            className="absolute inset-0 rounded-[6px] pointer-events-none"
+            style={{
+              backgroundColor: entry.danger
+                ? 'var(--callout-caution-bg, rgba(207,34,46,0.1))'
+                : 'var(--active-item-bg)',
+            }}
+          />
+        ) : null}
+        <span className="relative z-10 flex items-center gap-2 min-w-0">
           <span
             className="shrink-0 flex items-center justify-center w-4 h-4"
             style={{
@@ -1384,7 +1419,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <span className="truncate">{entry.label}</span>
         </span>
 
-        <span className="flex items-center gap-1.5 shrink-0 ml-auto">
+        <span className="relative z-10 flex items-center gap-1.5 shrink-0 ml-auto">
           {entry.hint ? (
             <span
               className="text-[10.5px] px-1.5 py-0.2 rounded"
@@ -1536,7 +1571,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         }}
       >
         {contextHeader}
-        <div className="space-y-0.5">
+        <div
+          className="space-y-0.5"
+          onMouseLeave={() => {
+            if (!activeSubmenu) setHoveredMainId(null);
+          }}
+        >
           {entries.map((entry) => renderEntry(entry, false))}
         </div>
       </div>
@@ -1547,7 +1587,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           role="menu"
           aria-label="Submenu"
           onMouseEnter={clearSubmenuTimer}
-          onMouseLeave={scheduleCloseSubmenu}
+          onMouseLeave={() => {
+            setHoveredSubId(null);
+            scheduleCloseSubmenu();
+          }}
           onMouseDown={(e) => {
           e.preventDefault();
         }}
