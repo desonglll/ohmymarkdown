@@ -17,6 +17,7 @@ export type SlashCommandExecution =
   | { kind: 'uploadPptx' }
   | { kind: 'uploadWord' }
   | { kind: 'uploadExcel' }
+  | { kind: 'uploadPdf' }
   | { kind: 'createOffice'; officeKind: 'word' | 'excel' | 'pptx' }
   | { kind: 'createWhiteboard' };
 
@@ -52,6 +53,7 @@ export interface SlashCommandItem {
     | 'pptx'
     | 'word'
     | 'excel'
+    | 'pdf'
     | 'whiteboard'
     | 'concept';
   exec: SlashCommandExecution;
@@ -317,6 +319,18 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ['pptx', 'ppt', 'powerpoint', 'slides', 'deck', 'yanshi', '上传', '演示文稿', '幻灯片'],
     iconKey: 'pptx',
     exec: { kind: 'uploadPptx' },
+  },
+  {
+    id: 'pdf-upload',
+    category: 'media',
+    labelZh: '上传 PDF 文档 (.pdf)',
+    labelEn: 'Upload PDF Document (.pdf)',
+    labelJa: 'PDF (.pdf) を挿入',
+    descZh: '上传 .pdf 文件并在文档中内嵌翻页、缩放、目录与全屏全文搜索阅读',
+    descEn: 'Upload a .pdf file with inline reader, outline, search & fullscreen mode',
+    keywords: ['pdf', 'document', 'paper', 'lunwen', 'wenjian', 'wendang', '上传', '文档', '论文'],
+    iconKey: 'pdf',
+    exec: { kind: 'uploadPdf' },
   },
   {
     id: 'callout-note',

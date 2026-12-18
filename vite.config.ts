@@ -63,8 +63,92 @@ function pptxPreviewSafariFixPlugin(): Plugin {
   };
 }
 
+/**
+ * Self-hosts `pdfjs-dist` CMaps (for CJK fonts), standard fonts, and WASM decoders
+ * under `/pdfjs-assets/{cmaps,standard_fonts,wasm}/` so Chinese/Japanese/Korean and
+ * scanned PDFs render reliably offline and in mainland China without external CDNs.
+ */
+function pdfjsAssetsPlugin(): Plugin {
+  const workerSrcPath = path.resolve(
+    import.meta.dirname,
+    'node_modules/pdfjs-dist/build/pdf.worker.min.mjs'
+  );
+  const assetGroups = [
+    { route: '/pdfjs-assets/cmaps', src: 'node_modules/pdfjs-dist/cmaps', dest: 'dist/pdfjs-assets/cmaps' },
+    {
+      route: '/pdfjs-assets/standard_fonts',
+      src: 'node_modules/pdfjs-dist/standard_fonts',
+      dest: 'dist/pdfjs-assets/standard_fonts',
+    },
+    { route: '/pdfjs-assets/wasm', src: 'node_modules/pdfjs-dist/wasm', dest: 'dist/pdfjs-assets/wasm' },
+  ].map((g) => ({
+    route: g.route,
+    srcDir: path.resolve(import.meta.dirname, g.src),
+    destDir: path.resolve(import.meta.dirname, g.dest),
+  }));
+
+  const mimeFor = (target: string): string => {
+    if (target.endsWith('.wasm')) return 'application/wasm';
+    if (target.endsWith('.mjs') || target.endsWith('.js')) return 'application/javascript';
+    if (target.endsWith('.ttf')) return 'font/ttf';
+    if (target.endsWith('.pfb') || target.endsWith('.bcmap')) return 'application/octet-stream';
+    return 'application/octet-stream';
+  };
+
+  return {
+    name: 'ohmymarkdown-pdfjs-assets',
+    configureServer(server) {
+      server.middlewares.use('/pdfjs-assets/pdf.worker.min.js', (_req, res, next) => {
+        if (!fs.existsSync(workerSrcPath)) {
+          next();
+          return;
+        }
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        fs.createReadStream(workerSrcPath).pipe(res);
+      });
+      for (const group of assetGroups) {
+        server.middlewares.use(group.route, (req, res, next) => {
+          const rel = decodeURIComponent((req.url || '').split('?')[0]).replace(/^\/+/, '');
+          const target = path.resolve(group.srcDir, rel);
+          if (
+            !target.startsWith(group.srcDir) ||
+            !fs.existsSync(target) ||
+            fs.statSync(target).isDirectory()
+          ) {
+            next();
+            return;
+          }
+          res.setHeader('Content-Type', mimeFor(target));
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          fs.createReadStream(target).pipe(res);
+        });
+      }
+    },
+    closeBundle() {
+      const workerDestDir = path.resolve(import.meta.dirname, 'dist/pdfjs-assets');
+      if (fs.existsSync(workerSrcPath)) {
+        fs.mkdirSync(workerDestDir, { recursive: true });
+        // Emit with `.js` extension so even nginx 1.18 (lacking `.mjs` MIME) serves it as application/javascript
+        fs.copyFileSync(workerSrcPath, path.join(workerDestDir, 'pdf.worker.min.js'));
+      }
+      for (const group of assetGroups) {
+        if (!fs.existsSync(group.srcDir)) continue;
+        fs.mkdirSync(group.destDir, { recursive: true });
+        fs.cpSync(group.srcDir, group.destDir, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), excalidrawAssetsPlugin(), pptxPreviewSafariFixPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    excalidrawAssetsPlugin(),
+    pdfjsAssetsPlugin(),
+    pptxPreviewSafariFixPlugin(),
+  ],
   optimizeDeps: {
     exclude: ['@office-kit/pptx-editor', '@office-kit/pptx-preview'],
   },
@@ -133,6 +217,11 @@ export default defineConfig({
               name: 'pptx-preview-vendor',
               priority: 27,
               test: /node_modules\/(pptx-preview|echarts|zrender|lodash|uuid|tslib)\//,
+            },
+            {
+              name: 'pdfjs-vendor',
+              priority: 26.9,
+              test: /node_modules\/pdfjs-dist\//,
             },
             {
               name: 'pptx-editor-vendor',

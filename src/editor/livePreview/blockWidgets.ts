@@ -72,6 +72,12 @@ import {
   rawOfficeEditLineField,
   setRawOfficeEditLineEffect,
 } from '@/features/office/InlineOfficeWidget';
+import { findStandalonePdfBlocks } from '@/features/pdf/pdfEmbed';
+import {
+  InlinePdfBlockWidget,
+  rawPdfEditLineField,
+  setRawPdfEditLineEffect,
+} from '@/features/pdf/InlinePdfWidget';
 
 // ---------------------------------------------------------------------------
 // Cached Document Structure & Editable Body Bounds (Metadata Protection)
@@ -1864,6 +1870,29 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     }
   }
 
+  // 11. Standalone Embedded PDF (.pdf) Interactive Document Readers
+  const rawPdfLine = state.field(rawPdfEditLineField, false) ?? null;
+  const pdfBlocks = findStandalonePdfBlocks(docText, structure.protectedLines);
+  for (const pdf of pdfBlocks) {
+    const editingRawPdf =
+      rawPdfLine !== null &&
+      rawPdfLine === pdf.lineNumber &&
+      selectionIntersectsLines(state, pdf.lineNumber, pdf.lineNumber);
+    if (!editingRawPdf) {
+      pushReplace(
+        pdf.from,
+        pdf.to,
+        new InlinePdfBlockWidget(
+          pdf.displayName,
+          pdf.sizeLabel,
+          pdf.cleanUrl,
+          pdf.initialPage,
+          pdf.from
+        )
+      );
+    }
+  }
+
   return Decoration.set(decos, true);
 }
 
@@ -1882,7 +1911,8 @@ export const blockWidgetsField = StateField.define<DecorationSet>({
           e.is(editRawCodeBlockLineEffect) ||
           e.is(editRawWhiteboardLineEffect) ||
           e.is(setRawPptxEditLineEffect) ||
-          e.is(setRawOfficeEditLineEffect)
+          e.is(setRawOfficeEditLineEffect) ||
+          e.is(setRawPdfEditLineEffect)
       )
     ) {
       return buildBlockDecorations(tr.state);

@@ -66,6 +66,14 @@ import {
   PPTX_FULLSCREEN_EVENT,
   type PptxFullscreenEventDetail,
 } from '../features/pptx/InlinePptxWidget';
+import {
+  PDF_FULLSCREEN_EVENT,
+  type PdfFullscreenEventDetail,
+} from '../features/pdf/InlinePdfWidget';
+import {
+  buildPdfAttachmentLine,
+  isPdfFileName,
+} from '../features/pdf/pdfEmbed';
 import { OFFICE_EDIT_EVENT } from '../features/office/InlineOfficeWidget';
 import type {
   OfficeEditRequest,
@@ -90,6 +98,11 @@ const ImageLightbox = lazy(() =>
 const PptxFullscreenModal = lazy(() =>
   import('../features/pptx/PptxFullscreenModal').then((m) => ({
     default: m.PptxFullscreenModal,
+  }))
+);
+const PdfFullscreenModal = lazy(() =>
+  import('../features/pdf/PdfFullscreenModal').then((m) => ({
+    default: m.PdfFullscreenModal,
   }))
 );
 const OfficeStudioModal = lazy(() =>
@@ -814,6 +827,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const [scrollSpyLine, setScrollSpyLine] = useState<number | null>(null);
     const [lightboxImage, setLightboxImage] = useState<LightboxImagePayload | null>(null);
     const [fullscreenPptx, setFullscreenPptx] = useState<PptxFullscreenEventDetail | null>(null);
+    const [fullscreenPdf, setFullscreenPdf] = useState<PdfFullscreenEventDetail | null>(null);
     const [officeEditRequest, setOfficeEditRequest] = useState<OfficeEditRequest | null>(null);
     const [wikiHover, setWikiHover] = useState<{
       anchorEl: HTMLElement;
@@ -825,6 +839,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const slashPptxInputRef = useRef<HTMLInputElement>(null);
     const slashWordInputRef = useRef<HTMLInputElement>(null);
     const slashExcelInputRef = useRef<HTMLInputElement>(null);
+    const slashPdfInputRef = useRef<HTMLInputElement>(null);
     const [slashState, setSlashState] = useState<{
       from: number;
       to: number;
@@ -1481,13 +1496,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       if (!callbacksRef.current.onUploadImage) return;
       const isImage = (file.type || '').startsWith('image/');
       const isOffice = isOfficeFileName(file.name || '');
+      const isPdf =
+        isPdfFileName(file.name || '') || (file.type || '').toLowerCase() === 'application/pdf';
+      const isStandaloneDoc = isOffice || isPdf;
       const displayName = file.name || (isImage ? 'image' : 'file');
       const pos = view.state.selection.main.from;
       const curLine = view.state.doc.lineAt(pos);
-      const needsLeadingNewline = isOffice && pos > curLine.from;
+      const needsLeadingNewline = isStandaloneDoc && pos > curLine.from;
       const placeholder = isImage
         ? `![Uploading ${displayName} → OSS...]()\n`
-        : isOffice
+        : isStandaloneDoc
           ? `${needsLeadingNewline ? '\n' : ''}[Uploading ${displayName} → OSS...]()\n`
           : `[Uploading ${displayName} → OSS...]()`;
       view.dispatch({
@@ -1498,12 +1516,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         const url = typeof res === 'string' ? res : res.url;
         const finalName = typeof res === 'string' ? displayName : res.filename || displayName;
         const sizeBytes = typeof res === 'string' ? file.size : res.uploadedBytes;
-        // Immediately seed L1+L2 local IndexedDB cache for uploaded Office files so
+        // Immediately seed L1+L2 local IndexedDB cache for uploaded Office & PDF files so
         // inline rendering and future page reloads consume 0 bytes of OSS download traffic!
-        if (isOffice && url) {
+        if (isStandaloneDoc && url) {
           try {
             const uploadedBuf = await file.arrayBuffer();
-            putCachedOfficeBuffer(url, uploadedBuf, file.type || undefined);
+            putCachedOfficeBuffer(
+              url,
+              uploadedBuf,
+              file.type || (isPdf ? 'application/pdf' : undefined)
+            );
           } catch {
             // Non-fatal: cache will populate on first read
           }
@@ -1511,9 +1533,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         const alt = finalName.replace(/\.[^.]+$/, '');
         const markdownSnippet = isImage
           ? `![${alt}](${url})\n`
-          : isOffice
-            ? `${needsLeadingNewline ? '\n' : ''}${buildOfficeAttachmentLine(finalName, sizeBytes, url)}\n`
-            : `[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})`;
+          : isPdf
+            ? `${needsLeadingNewline ? '\n' : ''}${buildPdfAttachmentLine(finalName, sizeBytes, url)}\n`
+            : isOffice
+              ? `${needsLeadingNewline ? '\n' : ''}${buildOfficeAttachmentLine(finalName, sizeBytes, url)}\n`
+              : `[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})`;
 
         const currentText = view.state.doc.toString();
         const idx = currentText.indexOf(placeholder);
@@ -1683,6 +1707,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
       if (item.exec.kind === 'uploadExcel') {
         slashExcelInputRef.current?.click();
+        return;
+      }
+
+      if (item.exec.kind === 'uploadPdf') {
+        slashPdfInputRef.current?.click();
         return;
       }
 
@@ -2307,6 +2336,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           setFullscreenPptx(custom.detail);
         }
       };
+      const onPdfFullscreen = (event: Event) => {
+        const custom = event as CustomEvent<PdfFullscreenEventDetail>;
+        if (custom.detail?.url) {
+          setFullscreenPdf(custom.detail);
+        }
+      };
       const onOfficeEdit = (event: Event) => {
         const custom = event as CustomEvent<OfficeEditRequest>;
         if (custom.detail?.url) {
@@ -2412,6 +2447,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
       view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
       view.dom.addEventListener(PPTX_FULLSCREEN_EVENT, onPptxFullscreen);
+      view.dom.addEventListener(PDF_FULLSCREEN_EVENT, onPdfFullscreen);
       view.dom.addEventListener(OFFICE_EDIT_EVENT, onOfficeEdit);
       view.dom.addEventListener('typomark:whiteboard-open', onWhiteboardOpen);
       window.addEventListener('beforeunload', onBeforeUnload, { capture: true });
@@ -2452,6 +2488,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
         view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
         view.dom.removeEventListener(PPTX_FULLSCREEN_EVENT, onPptxFullscreen);
+        view.dom.removeEventListener(PDF_FULLSCREEN_EVENT, onPdfFullscreen);
         view.dom.removeEventListener(OFFICE_EDIT_EVENT, onOfficeEdit);
         view.dom.removeEventListener('typomark:whiteboard-open', onWhiteboardOpen);
         window.removeEventListener('beforeunload', onBeforeUnload, { capture: true });
@@ -3250,6 +3287,19 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             e.target.value = '';
           }}
         />
+        <input
+          ref={slashPdfInputRef}
+          type="file"
+          accept=".pdf,application/pdf"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && viewRef.current) {
+              void insertUploadedMedia(viewRef.current, file);
+            }
+            e.target.value = '';
+          }}
+        />
         {wikiHover && !isMobile ? (
           <WikiLinkPopover
             anchorEl={wikiHover.anchorEl}
@@ -3305,6 +3355,14 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             <PptxFullscreenModal
               deck={fullscreenPptx}
               onClose={() => setFullscreenPptx(null)}
+            />
+          </Suspense>
+        ) : null}
+        {fullscreenPdf ? (
+          <Suspense fallback={null}>
+            <PdfFullscreenModal
+              pdf={fullscreenPdf}
+              onClose={() => setFullscreenPdf(null)}
             />
           </Suspense>
         ) : null}

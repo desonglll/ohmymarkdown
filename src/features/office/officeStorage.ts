@@ -55,6 +55,7 @@ export function putCachedOfficeBuffer(
   const resolvedMime =
     mimeType ||
     (() => {
+      if (/\.pdf(?:[?#].*)?$/i.test(key)) return 'application/pdf';
       const fmt = getOfficeFormatFromUrl(key);
       return fmt ? getOfficeMimeType(fmt) : 'application/octet-stream';
     })();
@@ -222,7 +223,11 @@ export async function saveOfficeBytesToOss(
 export async function triggerOfficeDownload(cleanUrl: string, filename: string): Promise<void> {
   const cacheKey = normalizeOfficeCacheKey(cleanUrl);
   const fmt = getOfficeFormatFromUrl(cacheKey);
-  const mimeType = fmt ? getOfficeMimeType(fmt) : 'application/octet-stream';
+  const mimeType = /\.pdf(?:[?#].*)?$/i.test(cacheKey)
+    ? 'application/pdf'
+    : fmt
+      ? getOfficeMimeType(fmt)
+      : 'application/octet-stream';
 
   // Prefer L1 memory or L2 persistent IndexedDB cache so downloading an already-viewed
   // PPTX / Word / Excel file consumes 0 bytes of OSS outbound traffic!

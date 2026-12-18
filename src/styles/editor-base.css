@@ -4378,3 +4378,175 @@
   font-size: 12.5px;
   color: var(--muted-text-color);
 }
+
+/* --------------------------------------------------------------------------
+   13e. Embedded PDF (.pdf) Interactive Reader Card
+   -------------------------------------------------------------------------- */
+.cm-md-pdf-widget {
+  display: block;
+  width: 100%;
+  margin: 12px 0 16px;
+  user-select: none;
+  outline: none;
+  font-family: var(--font-ui-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+}
+
+.cm-md-pdf-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--ui-border, var(--border-color));
+  background-color: var(--ui-surface, var(--bg-color));
+  box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+  transition: border-color 160ms ease, box-shadow 160ms ease, opacity 140ms ease;
+}
+
+.cm-md-pdf-card:hover {
+  border-color: var(--ui-border-strong, var(--border-color));
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.1);
+}
+
+.cm-md-pdf-card.is-dragging {
+  opacity: 0.45;
+  border-style: dashed;
+  border-color: var(--accent-color);
+}
+
+.cm-md-pdf-icon {
+  min-width: 28px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(185, 28, 28, 0.35);
+}
+
+.cm-md-pdf-btn-primary {
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
+  font-weight: 600;
+}
+
+.cm-md-pdf-btn-primary:hover {
+  background-color: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+
+.cm-md-pdf-zoom-btn {
+  min-width: 24px;
+  padding: 0 6px !important;
+  font-weight: 700;
+}
+
+.cm-md-pdf-zoom-label {
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+  justify-content: center;
+}
+
+.cm-md-pdf-stage {
+  position: relative;
+  min-height: 220px;
+  background-color: color-mix(in srgb, var(--side-bar-bg-color) 72%, var(--bg-color));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.cm-md-pdf-single-wrap {
+  width: 100%;
+  max-height: 760px;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.cm-md-pdf-canvas {
+  display: block;
+  background-color: #ffffff;
+  border-radius: 6px;
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+.cm-md-pdf-scroll-list {
+  width: 100%;
+  max-height: 680px;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+}
+
+.cm-md-pdf-scroll-page {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #ffffff;
+  border-radius: 6px;
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+  flex-shrink: 0;
+}
+
+.cm-md-pdf-scroll-badge {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: rgba(15, 23, 42, 0.65);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  pointer-events: none;
+}
+
+.cm-md-pdf-page-input {
+  width: 48px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--subtle-border-color);
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  padding: 0 4px;
+}
+
+.cm-md-pdf-page-input:focus {
+  border-color: #dc2626;
+}
+
+.cm-md-pdf-scrubber {
+  flex: 1;
+  min-width: 90px;
+  height: 4px;
+  accent-color: #dc2626;
+  cursor: pointer;
+}
