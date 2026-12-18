@@ -441,7 +441,7 @@ export const LivePptSidebar: React.FC<LivePptSidebarProps> = ({
   const panelBody = (
     <aside
       aria-label={pick('右侧 PPT 实时预览', 'Live PPT Preview Sidebar', 'PPT リアルタイムプレビュー')}
-      className="om-animate-panel-right h-full flex flex-col relative shrink-0 select-none border-l"
+      className="h-full flex flex-col relative shrink-0 select-none border-l"
       style={{
         width: isMobile ? '100%' : `${width}px`,
         backgroundColor: 'var(--side-bar-bg-color)',

@@ -7,8 +7,8 @@ import React, {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'motion/react';
-import { SPRING_SNAPPY } from '../utils/motionPresets';
+import { AnimatePresence, motion } from 'motion/react';
+import { EXIT_FAST, SPRING_POPOVER, SPRING_SNAPPY } from '../utils/motionPresets';
 import {
   AlignCenterVertical,
   ArrowCounterClockwise,
@@ -1276,7 +1276,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     onSetOrderedListStart,
   ]);
 
-  if (!menu) return null;
+  if (typeof document === 'undefined') return null;
 
   const renderEntry = (entry: MenuEntry, isInsideSubmenu: boolean) => {
     if (entry.kind === 'divider') {
@@ -1455,6 +1455,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   };
 
   const contextHeader = (() => {
+    if (!menu) return null;
     const { target } = menu;
     if (target.kind === 'file') {
       return (
@@ -1550,68 +1551,84 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   return createPortal(
     <>
-      <div
-        ref={menuRef}
-        role="menu"
-        aria-label="Context menu"
-        onMouseDown={(e) => {
-          e.preventDefault();
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        className="om-animate-context-pop fixed z-[140] min-w-[232px] max-w-[300px] p-1.5 rounded-[12px] border select-none"
-        style={{
-          ...panelBaseStyle,
-          left: `${position.x}px`,
-          top: `${position.y}px`,
-          maxHeight: `calc(100vh - ${VIEWPORT_PADDING * 2}px)`,
-          overflowY: 'auto',
-        }}
-      >
-        {contextHeader}
-        <div
-          className="space-y-0.5"
-          onMouseLeave={() => {
-            if (!activeSubmenu) setHoveredMainId(null);
-          }}
-        >
-          {entries.map((entry) => renderEntry(entry, false))}
-        </div>
-      </div>
+      <AnimatePresence>
+        {menu ? (
+          <motion.div
+            key={`ctx-main-${menu.x}-${menu.y}-${menu.target.kind}`}
+            ref={menuRef}
+            role="menu"
+            aria-label="Context menu"
+            initial={{ opacity: 0, scale: 0.94, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: SPRING_POPOVER }}
+            exit={{ opacity: 0, scale: 0.96, y: -2, transition: EXIT_FAST }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            className="fixed z-[140] min-w-[232px] max-w-[300px] p-1.5 rounded-[12px] border select-none"
+            style={{
+              ...panelBaseStyle,
+              transformOrigin: 'top left',
+              left: `${position.x}px`,
+              top: `${position.y}px`,
+              maxHeight: `calc(100vh - ${VIEWPORT_PADDING * 2}px)`,
+              overflowY: 'auto',
+            }}
+          >
+            {contextHeader}
+            <div
+              className="space-y-0.5"
+              onMouseLeave={() => {
+                if (!activeSubmenu) setHoveredMainId(null);
+              }}
+            >
+              {entries.map((entry) => renderEntry(entry, false))}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
-      {activeSubmenu ? (
-        <div
-          ref={subMenuRef}
-          role="menu"
-          aria-label="Submenu"
-          onMouseEnter={clearSubmenuTimer}
-          onMouseLeave={() => {
-            setHoveredSubId(null);
-            scheduleCloseSubmenu();
-          }}
-          onMouseDown={(e) => {
-          e.preventDefault();
-        }}
-        onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-          className="om-animate-context-pop fixed z-[145] min-w-[208px] max-w-[270px] p-1.5 rounded-[12px] border select-none"
-          style={{
-            ...panelBaseStyle,
-            left: `${subPosition.x}px`,
-            top: `${subPosition.y}px`,
-            maxHeight: `calc(100vh - ${VIEWPORT_PADDING * 2}px)`,
-            overflowY: 'auto',
-          }}
-        >
-          <div className="space-y-0.5">
-            {activeSubmenu.items.map((item) => renderEntry(item, true))}
-          </div>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {menu && activeSubmenu ? (
+          <motion.div
+            key={`ctx-sub-${activeSubmenu.id}`}
+            ref={subMenuRef}
+            role="menu"
+            aria-label="Submenu"
+            initial={{ opacity: 0, scale: 0.95, x: -5 }}
+            animate={{ opacity: 1, scale: 1, x: 0, transition: SPRING_POPOVER }}
+            exit={{ opacity: 0, scale: 0.96, x: -3, transition: EXIT_FAST }}
+            onMouseEnter={clearSubmenuTimer}
+            onMouseLeave={() => {
+              setHoveredSubId(null);
+              scheduleCloseSubmenu();
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            className="fixed z-[145] min-w-[208px] max-w-[270px] p-1.5 rounded-[12px] border select-none"
+            style={{
+              ...panelBaseStyle,
+              transformOrigin: 'top left',
+              left: `${subPosition.x}px`,
+              top: `${subPosition.y}px`,
+              maxHeight: `calc(100vh - ${VIEWPORT_PADDING * 2}px)`,
+              overflowY: 'auto',
+            }}
+          >
+            <div className="space-y-0.5">
+              {activeSubmenu.items.map((item) => renderEntry(item, true))}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </>,
     document.body
   );

@@ -59,9 +59,13 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [image]);
 
-  if (!image) return null;
+  const lastImageRef = React.useRef<LightboxImagePayload | null>(null);
+  if (image) lastImageRef.current = image;
+  const activeImage = image ?? lastImageRef.current;
 
-  const caption = image.title || image.alt || '';
+  if (!activeImage) return null;
+
+  const caption = activeImage.title || activeImage.alt || '';
 
   return (
     <Dialog open={Boolean(image)} onOpenChange={(next) => { if (!next) onClose(); }}>
@@ -116,7 +120,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
             <button
               type="button"
               onClick={() => {
-                const pos = image.from;
+                const pos = activeImage.from;
                 onClose();
                 onEditSource(pos);
               }}
@@ -129,7 +133,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           ) : null}
 
           <a
-            href={image.src}
+            href={activeImage.src}
             target="_blank"
             rel="noopener noreferrer"
             title={pick('新标签页打开', 'Open in new tab', '新しいタブで開く')}
@@ -139,7 +143,7 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           </a>
 
           <a
-            href={image.src}
+            href={activeImage.src}
             download={caption || 'image'}
             title={pick('下载图片', 'Download image', 'ダウンロード')}
             className="p-1.5 rounded-full hover:bg-white/15 transition-colors"
@@ -168,8 +172,8 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           }}
         >
           <img
-            src={image.src}
-            alt={image.alt}
+            src={activeImage.src}
+            alt={activeImage.alt}
             onClick={() => setScale((s) => (s === 1 ? 1.75 : 1))}
             className="rounded-lg shadow-2xl transition-transform duration-150 select-none"
             style={{
@@ -182,15 +186,15 @@ export const ImageLightbox: React.FC<ImageLightboxProps> = ({
           />
         </div>
 
-        {image.alt || image.title ? (
+        {activeImage.alt || activeImage.title ? (
           <div
             className="mt-3 px-3.5 py-1.5 rounded-2xl text-xs text-white/90 max-w-[80vw] text-center"
             style={{ backgroundColor: 'rgba(15, 23, 42, 0.78)', backdropFilter: 'blur(10px)' }}
           >
-            {image.alt && image.title && image.alt.trim() !== image.title.trim() ? (
+            {activeImage.alt && activeImage.title && activeImage.alt.trim() !== activeImage.title.trim() ? (
               <div className="flex flex-col gap-0.5">
-                <span className="font-medium text-white truncate">{image.alt}</span>
-                <span className="text-[11px] text-white/75 truncate">{image.title}</span>
+                <span className="font-medium text-white truncate">{activeImage.alt}</span>
+                <span className="text-[11px] text-white/75 truncate">{activeImage.title}</span>
               </div>
             ) : (
               <span className="truncate block">{caption}</span>

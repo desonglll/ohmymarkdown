@@ -53,7 +53,7 @@
 @keyframes ui-popover-in-bottom {
   from {
     opacity: 0;
-    transform: scale(0.965) translateY(-5px);
+    transform: scale(0.945) translateY(-6px);
   }
   to {
     opacity: 1;
@@ -64,7 +64,7 @@
 @keyframes ui-popover-in-top {
   from {
     opacity: 0;
-    transform: scale(0.965) translateY(5px);
+    transform: scale(0.945) translateY(6px);
   }
   to {
     opacity: 1;
@@ -75,7 +75,7 @@
 @keyframes ui-popover-in-left {
   from {
     opacity: 0;
-    transform: scale(0.965) translateX(5px);
+    transform: scale(0.945) translateX(6px);
   }
   to {
     opacity: 1;
@@ -86,7 +86,7 @@
 @keyframes ui-popover-in-right {
   from {
     opacity: 0;
-    transform: scale(0.965) translateX(-5px);
+    transform: scale(0.945) translateX(-6px);
   }
   to {
     opacity: 1;
@@ -101,7 +101,7 @@
   }
   to {
     opacity: 0;
-    transform: scale(0.975);
+    transform: scale(0.968);
   }
 }
 
@@ -212,28 +212,28 @@
 .ui-menu-content[data-state="open"],
 .ui-select-content[data-state="open"],
 .ui-tooltip-content[data-state="open"] {
-  animation: ui-popover-in-bottom 165ms var(--ease-spring) both;
+  animation: ui-popover-in-bottom 220ms var(--ease-spring-pop, var(--ease-spring)) both;
 }
 
 .ui-popover-content[data-state="open"][data-side="top"],
 .ui-menu-content[data-state="open"][data-side="top"],
 .ui-select-content[data-state="open"][data-side="top"],
 .ui-tooltip-content[data-state="open"][data-side="top"] {
-  animation: ui-popover-in-top 165ms var(--ease-spring) both;
+  animation: ui-popover-in-top 220ms var(--ease-spring-pop, var(--ease-spring)) both;
 }
 
 .ui-popover-content[data-state="open"][data-side="left"],
 .ui-menu-content[data-state="open"][data-side="left"],
 .ui-select-content[data-state="open"][data-side="left"],
 .ui-tooltip-content[data-state="open"][data-side="left"] {
-  animation: ui-popover-in-left 165ms var(--ease-spring) both;
+  animation: ui-popover-in-left 220ms var(--ease-spring-pop, var(--ease-spring)) both;
 }
 
 .ui-popover-content[data-state="open"][data-side="right"],
 .ui-menu-content[data-state="open"][data-side="right"],
 .ui-select-content[data-state="open"][data-side="right"],
 .ui-tooltip-content[data-state="open"][data-side="right"] {
-  animation: ui-popover-in-right 165ms var(--ease-spring) both;
+  animation: ui-popover-in-right 220ms var(--ease-spring-pop, var(--ease-spring)) both;
 }
 
 .ui-popover-content[data-state="closed"],

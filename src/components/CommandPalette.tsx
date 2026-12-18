@@ -120,7 +120,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }}
     >
       <DialogContent
-        className="max-w-[600px] p-0 top-[42%] overflow-hidden"
+        position="top"
+        className="max-w-[600px] p-0 overflow-hidden"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
         }}

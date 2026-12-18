@@ -116,9 +116,14 @@
   --tracking-display: -0.03em;
   --tracking-heading: -0.02em;
 
-  /* Motion Primitives — Calibrated Apple/Linear Deceleration Curves */
+  /* Motion Primitives — Calibrated Apple/Linear Deceleration & Real Spring Curves */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-pop: linear(
+    0, 0.011, 0.044, 0.095, 0.163, 0.244, 0.334, 0.429,
+    0.525, 0.618, 0.706, 0.785, 0.854, 0.911, 0.955, 0.988,
+    1.008, 1.018, 1.02, 1.017, 1.012, 1.007, 1.003, 1, 1
+  );
   --ease-in-soft: cubic-bezier(0.4, 0, 1, 1);
   --ease-in-out-soft: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-instant: 90ms;
@@ -151,7 +156,7 @@
   --ui-surface-subtle: var(--p-stone-100);
   --ui-surface-hover: rgba(17, 17, 15, 0.048);
   --ui-surface-active: var(--p-stone-150);
-  --ui-backdrop: rgba(17, 17, 15, 0.34);
+  --ui-backdrop: rgba(15, 15, 14, 0.28);
 
   /* Foreground / Ink */
   --ui-ink: var(--p-obsidian);
@@ -250,7 +255,7 @@
   --ui-surface-subtle: rgba(255, 255, 255, 0.065);
   --ui-surface-hover: rgba(255, 255, 255, 0.08);
   --ui-surface-active: rgba(255, 255, 255, 0.13);
-  --ui-backdrop: rgba(8, 10, 14, 0.62);
+  --ui-backdrop: rgba(8, 10, 14, 0.56);
 
   --ui-ink: var(--p-night-50);
   --ui-ink-body: var(--p-night-100);

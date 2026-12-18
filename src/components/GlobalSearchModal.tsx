@@ -193,35 +193,41 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     });
   };
 
-  const searchOutput = useMemo(
-    () =>
-      searchWorkspaceDocuments(documents, query, {
-        caseSensitive,
-        wholeWord,
-        regex: regexMode,
-        scope,
-        sortBy,
-        folder: selectedFolder,
-        tag: selectedTag,
-        pinnedDocIds,
-        favoriteDocIds,
-        maxMatchesPerDoc: 6,
-        maxTotalResults: 80,
-      }),
-    [
-      documents,
-      query,
+  const lastSearchOutputRef = useRef<ReturnType<typeof searchWorkspaceDocuments> | null>(null);
+
+  const searchOutput = useMemo(() => {
+    if (!open && lastSearchOutputRef.current) {
+      return lastSearchOutputRef.current;
+    }
+    const next = searchWorkspaceDocuments(documents, query, {
       caseSensitive,
       wholeWord,
-      regexMode,
+      regex: regexMode,
       scope,
       sortBy,
-      selectedFolder,
-      selectedTag,
+      folder: selectedFolder,
+      tag: selectedTag,
       pinnedDocIds,
       favoriteDocIds,
-    ]
-  );
+      maxMatchesPerDoc: 6,
+      maxTotalResults: 80,
+    });
+    lastSearchOutputRef.current = next;
+    return next;
+  }, [
+    open,
+    documents,
+    query,
+    caseSensitive,
+    wholeWord,
+    regexMode,
+    scope,
+    sortBy,
+    selectedFolder,
+    selectedTag,
+    pinnedDocIds,
+    favoriteDocIds,
+  ]);
 
   const isEmptyState =
     !query.trim() && !selectedFolder && !selectedTag && scope === 'all';
@@ -399,6 +405,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
       <DialogContent
+        position="top"
         showCloseButton={false}
         onKeyDown={handleKeyDown}
         className="max-w-5xl w-[94vw] p-0 gap-0 overflow-hidden rounded-2xl border"

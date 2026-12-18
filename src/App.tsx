@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Warning } from '@phosphor-icons/react';
+import { SPRING_PANEL } from './utils/motionPresets';
 import type {
   CommandDescriptor,
   EditorActionId,
@@ -179,6 +180,14 @@ const DEFAULT_EMACS_STATUS: EmacsStatusState = {
   minibufferInfo: '',
 };
 
+function useMountLatch(active: boolean): boolean {
+  const [hasMounted, setHasMounted] = useState(active);
+  useEffect(() => {
+    if (active && !hasMounted) setHasMounted(true);
+  }, [active, hasMounted]);
+  return active || hasMounted;
+}
+
 export function App() {
   const { t } = useI18n();
   const {
@@ -341,6 +350,25 @@ export function App() {
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [reviewFocusDocId, setReviewFocusDocId] = useState<string | null>(null);
   const [shareDocId, setShareDocId] = useState<string | null>(null);
+
+  // Keep lazy modals mounted after first open so AnimatePresence exit animations
+  // always play smoothly and subsequent re-opens are 0ms instant (zero startup bloat).
+  const globalSearchMounted = useMountLatch(globalSearchOpen);
+  const paletteMounted = useMountLatch(paletteOpen);
+  const shortcutsMounted = useMountLatch(shortcutsOpen);
+  const tableModalMounted = useMountLatch(tableModalOpen);
+  const exportModalMounted = useMountLatch(exportModalOpen);
+  const historyModalMounted = useMountLatch(historyModalOpen);
+  const accountModalMounted = useMountLatch(accountModalOpen);
+  const preferencesMounted = useMountLatch(preferencesOpen);
+  const extractModalMounted = useMountLatch(Boolean(extractModalState));
+  const reviewModalMounted = useMountLatch(reviewModalOpen);
+  const shareModalMounted = useMountLatch(Boolean(shareDocId));
+  const lastExtractStateRef = useRef(extractModalState);
+  if (extractModalState) lastExtractStateRef.current = extractModalState;
+  const lastShareDocRef = useRef<typeof activeDoc>(null);
+  const currentShareDoc = shareDocId ? documents.find((d) => d.id === shareDocId) ?? null : null;
+  if (currentShareDoc) lastShareDocRef.current = currentShareDoc;
   const [srsUpdateSeq, setSrsUpdateSeq] = useState(0);
   const [dailyPushState, setDailyPushState] = useState<DailyConceptPushState>(() =>
     loadDailyPushState()
@@ -2539,91 +2567,113 @@ export function App() {
           )}
         </main>
 
-        {/* Right-Side Atomic Concept Card / Subpage Editor Drawer (lazy-loaded on demand) */}
-        {activeSubpageDoc && !presentationMode && !effectiveZenMode ? (
-          <AppErrorBoundary
-            level="panel"
-            title="概念详解侧栏出现异常"
-            resetKeys={[activeSubpageDoc.id]}
-          >
-            <Suspense fallback={null}>
-              <SubpageDrawer
-                open={Boolean(activeSubpageDoc)}
-                subpageDoc={activeSubpageDoc}
-                allDocuments={documents}
-                historyStack={subpageStack}
-                settings={settings}
-                width={subpageDrawerWidth}
-                isMobile={isMobile}
-                existingWikiTargets={existingWikiTargets}
-                onResizeWidth={handleResizeSubpageWidth}
-                onChangeContent={updateDocumentContentById}
-                onRenameSubpage={renameDocument}
-                onDeleteSubpage={deleteDocument}
-                onOpenFullView={(targetDocId) => {
-                  setSubpageStack([]);
-                  setActiveDoc(targetDocId);
-                }}
-                onOpenNestedWikiLink={(target) => handleOpenWikiLink(target, true)}
-                onOpenNestedWikiLinkInTab={handleOpenWikiLinkInTab}
-                onSelectSubpageId={(docId) => openSubpageIdInDrawer(docId, true)}
-                onCreateNewConcept={(title) => handleOpenWikiLink(title, true)}
-                onNavigateBack={() => {
-                  setSubpageStack((prev) =>
-                    prev.length > 1 ? prev.slice(0, -1) : prev
-                  );
-                }}
-                onJumpToBacklink={handleJumpToBacklink}
-                onReviewConcept={(docId) => handleOpenConceptReview(docId)}
-                onResetConceptSrs={handleResetConceptSrs}
-                srsUpdateSeq={srsUpdateSeq}
-                onUploadImage={async (file, filename) =>
-                  uploadMediaDirectToOss(file, filename, uploadImageAsset)
-                }
-                onClose={() => setSubpageStack([])}
-              />
-            </Suspense>
-          </AppErrorBoundary>
-        ) : null}
+        {/* Right-Side Atomic Concept Card / Subpage Editor Drawer (smooth spring enter & exit) */}
+        <AnimatePresence initial={false}>
+          {activeSubpageDoc && !presentationMode && !effectiveZenMode ? (
+            <motion.div
+              key="subpage-drawer-slot"
+              initial={isMobile ? undefined : { width: 0, opacity: 0 }}
+              animate={isMobile ? undefined : { width: subpageDrawerWidth, opacity: 1 }}
+              exit={isMobile ? undefined : { width: 0, opacity: 0 }}
+              transition={SPRING_PANEL}
+              className={isMobile ? 'contents' : 'h-full shrink-0 overflow-hidden'}
+            >
+              <AppErrorBoundary
+                level="panel"
+                title="概念详解侧栏出现异常"
+                resetKeys={[activeSubpageDoc.id]}
+              >
+                <Suspense fallback={null}>
+                  <SubpageDrawer
+                    open={Boolean(activeSubpageDoc)}
+                    subpageDoc={activeSubpageDoc}
+                    allDocuments={documents}
+                    historyStack={subpageStack}
+                    settings={settings}
+                    width={subpageDrawerWidth}
+                    isMobile={isMobile}
+                    existingWikiTargets={existingWikiTargets}
+                    onResizeWidth={handleResizeSubpageWidth}
+                    onChangeContent={updateDocumentContentById}
+                    onRenameSubpage={renameDocument}
+                    onDeleteSubpage={deleteDocument}
+                    onOpenFullView={(targetDocId) => {
+                      setSubpageStack([]);
+                      setActiveDoc(targetDocId);
+                    }}
+                    onOpenNestedWikiLink={(target) => handleOpenWikiLink(target, true)}
+                    onOpenNestedWikiLinkInTab={handleOpenWikiLinkInTab}
+                    onSelectSubpageId={(docId) => openSubpageIdInDrawer(docId, true)}
+                    onCreateNewConcept={(title) => handleOpenWikiLink(title, true)}
+                    onNavigateBack={() => {
+                      setSubpageStack((prev) =>
+                        prev.length > 1 ? prev.slice(0, -1) : prev
+                      );
+                    }}
+                    onJumpToBacklink={handleJumpToBacklink}
+                    onReviewConcept={(docId) => handleOpenConceptReview(docId)}
+                    onResetConceptSrs={handleResetConceptSrs}
+                    srsUpdateSeq={srsUpdateSeq}
+                    onUploadImage={async (file, filename) =>
+                      uploadMediaDirectToOss(file, filename, uploadImageAsset)
+                    }
+                    onClose={() => setSubpageStack([])}
+                  />
+                </Suspense>
+              </AppErrorBoundary>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
-        {/* Right-Side Real-Time Split PPT Preview Sidebar (lazy-loaded only when opened) */}
-        {activeDoc && !presentationMode && !effectiveZenMode && livePptOpen ? (
-          <AppErrorBoundary
-            level="panel"
-            title="PPT 实时预览侧栏出现异常"
-            resetKeys={[activeDoc.id, livePptOpen]}
-          >
-            <Suspense fallback={null}>
-              <LivePptSidebar
-                open={livePptOpen}
-                markdown={activeDoc.content}
-                documentTitle={activeDoc.title}
-                theme={settings.theme}
-                activeLine={activeLine}
-                width={livePptWidth}
-                isMobile={isMobile}
-                onResizeWidth={(nextWidth) => {
-                  setLivePptWidth(nextWidth);
-                }}
-                onClose={() => setLivePptOpen(false)}
-                onJumpToLine={(line) => {
-                  editorRef.current?.jumpToLine(line);
-                }}
-                onInsertSlideBreak={() => {
-                  editorRef.current?.insertText('\n\n---\n\n');
-                  echoMessage('已插入 --- PPT 分页符');
-                }}
-                onEnterFullPresentation={(slideIndex, splitMode) => {
-                  setPresentationLaunch({ slideIndex, splitMode });
-                  setPresentationMode(true);
-                }}
-                onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
-                onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
-                onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
-              />
-            </Suspense>
-          </AppErrorBoundary>
-        ) : null}
+        {/* Right-Side Real-Time Split PPT Preview Sidebar (smooth spring enter & exit) */}
+        <AnimatePresence initial={false}>
+          {activeDoc && !presentationMode && !effectiveZenMode && livePptOpen ? (
+            <motion.div
+              key="live-ppt-sidebar-slot"
+              initial={isMobile ? undefined : { width: 0, opacity: 0 }}
+              animate={isMobile ? undefined : { width: livePptWidth, opacity: 1 }}
+              exit={isMobile ? undefined : { width: 0, opacity: 0 }}
+              transition={SPRING_PANEL}
+              className={isMobile ? 'contents' : 'h-full shrink-0 overflow-hidden'}
+            >
+              <AppErrorBoundary
+                level="panel"
+                title="PPT 实时预览侧栏出现异常"
+                resetKeys={[activeDoc.id, livePptOpen]}
+              >
+                <Suspense fallback={null}>
+                  <LivePptSidebar
+                    open={livePptOpen}
+                    markdown={activeDoc.content}
+                    documentTitle={activeDoc.title}
+                    theme={settings.theme}
+                    activeLine={activeLine}
+                    width={livePptWidth}
+                    isMobile={isMobile}
+                    onResizeWidth={(nextWidth) => {
+                      setLivePptWidth(nextWidth);
+                    }}
+                    onClose={() => setLivePptOpen(false)}
+                    onJumpToLine={(line) => {
+                      editorRef.current?.jumpToLine(line);
+                    }}
+                    onInsertSlideBreak={() => {
+                      editorRef.current?.insertText('\n\n---\n\n');
+                      echoMessage('已插入 --- PPT 分页符');
+                    }}
+                    onEnterFullPresentation={(slideIndex, splitMode) => {
+                      setPresentationLaunch({ slideIndex, splitMode });
+                      setPresentationMode(true);
+                    }}
+                    onExportPptx={(splitMode) => handleExportPptx(settings.theme, splitMode)}
+                    onExportSlidesHtml={(splitMode) => handleExportSlidesHtml(settings.theme, splitMode)}
+                    onExportSlidesPdf={(splitMode) => handleExportSlidesPdf(settings.theme, splitMode)}
+                  />
+                </Suspense>
+              </AppErrorBoundary>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
         {/* Mobile / Narrow-Viewport Fallback Notes Sheet (lazy-loaded when opened) */}
         {activeDoc && !inlineMarginMode && mobileNotesOpen ? (
@@ -2685,8 +2735,8 @@ export function App() {
       </>
       )}
 
-      {/* On-Demand Lazy Modals & Palettes (mounted & fetched only when opened) */}
-      {globalSearchOpen ? (
+      {/* On-Demand Lazy Modals & Palettes (lazy-loaded on first open, kept mounted for real exit animations) */}
+      {globalSearchMounted ? (
         <AppErrorBoundary level="panel" title="全局全文搜索加载异常">
           <Suspense fallback={null}>
             <GlobalSearchModal
@@ -2717,7 +2767,7 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {paletteOpen ? (
+      {paletteMounted ? (
         <AppErrorBoundary level="panel" title="命令面板加载异常">
           <Suspense fallback={null}>
             <CommandPalette
@@ -2733,7 +2783,7 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {shortcutsOpen ? (
+      {shortcutsMounted ? (
         <AppErrorBoundary level="panel" title="快捷键面板加载异常">
           <Suspense fallback={null}>
             <ShortcutsModal
@@ -2747,7 +2797,7 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {tableModalOpen ? (
+      {tableModalMounted ? (
         <AppErrorBoundary level="panel" title="表格弹窗加载异常">
           <Suspense fallback={null}>
             <TableInsertModal
@@ -2762,7 +2812,7 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {exportModalOpen ? (
+      {exportModalMounted ? (
         <AppErrorBoundary level="panel" title="导出与备份弹窗加载异常">
           <Suspense fallback={null}>
             <ExportModal
@@ -2820,7 +2870,7 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {activeDoc && historyModalOpen ? (
+      {activeDoc && historyModalMounted ? (
         <AppErrorBoundary level="panel" title="版本历史弹窗加载异常">
           <Suspense fallback={null}>
             <VersionHistoryModal
@@ -2854,7 +2904,7 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {accountModalOpen ? (
+      {accountModalMounted ? (
         <AppErrorBoundary level="panel" title="账号与管理弹窗加载异常">
           <Suspense fallback={null}>
             <UserManagementModal
@@ -2875,7 +2925,7 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {preferencesOpen ? (
+      {preferencesMounted ? (
         <AppErrorBoundary level="panel" title="偏好设置弹窗加载异常">
           <Suspense fallback={null}>
             <PreferencesModal
@@ -2892,12 +2942,12 @@ export function App() {
         </AppErrorBoundary>
       ) : null}
 
-      {extractModalState ? (
+      {extractModalMounted && lastExtractStateRef.current ? (
         <AppErrorBoundary level="panel" title="概念卡抽离弹窗加载异常">
           <Suspense fallback={null}>
             <SubpageExtractModal
               open={Boolean(extractModalState)}
-              plan={extractModalState.plan}
+              plan={(extractModalState ?? lastExtractStateRef.current).plan}
               documents={documents}
               onClose={() => {
                 setExtractModalState(null);
@@ -2910,7 +2960,7 @@ export function App() {
       ) : null}
 
       {/* Anki FSRS-5 Active Recall Review Modal for Concept Vault (lazy-loaded on demand) */}
-      {reviewModalOpen ? (
+      {reviewModalMounted ? (
         <AppErrorBoundary level="panel" title="概念复习窗口出现异常" resetKeys={[reviewModalOpen]}>
           <Suspense fallback={null}>
             <ConceptReviewModal
@@ -2931,11 +2981,10 @@ export function App() {
       ) : null}
 
       {/* Public Document Share Dialog (lazy-loaded on demand) */}
-      {shareDocId ? (() => {
-        const shareDoc = documents.find((d) => d.id === shareDocId);
-        if (!shareDoc) return null;
+      {shareModalMounted && (currentShareDoc ?? lastShareDocRef.current) ? (() => {
+        const shareDoc = (currentShareDoc ?? lastShareDocRef.current)!;
         return (
-          <AppErrorBoundary level="panel" title="分享窗口出现异常" resetKeys={[shareDocId]}>
+          <AppErrorBoundary level="panel" title="分享窗口出现异常" resetKeys={[shareDoc.id]}>
             <Suspense fallback={null}>
               <ShareModal
                 open={Boolean(shareDocId)}
