@@ -79,6 +79,7 @@ const ShortcutsModal = lazy(() =>
 const TableInsertModal = lazy(() =>
   import('./components/TableInsertModal').then((m) => ({ default: m.TableInsertModal }))
 );
+import type { AccountModalTab } from './components/UserManagementModal';
 const UserManagementModal = lazy(() =>
   import('./components/UserManagementModal').then((m) => ({
     default: m.UserManagementModal,
@@ -290,6 +291,11 @@ export function App() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [accountModalTab, setAccountModalTab] = useState<AccountModalTab>('account');
+  const [githubOAuthNotice, setGithubOAuthNotice] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferencesTab, setPreferencesTab] = useState<'typography' | 'fonts'>('typography');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -398,6 +404,29 @@ export function App() {
       void initWorkspace(currentUser.id);
     }
   }, [authChecked, currentUser, initWorkspace]);
+
+  // Handle GitHub OAuth callback redirect (`/?github=connected` or `/?github=error&reason=...`)
+  useEffect(() => {
+    if (!authChecked || !currentUser || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const ghStatus = params.get('github');
+    if (ghStatus !== 'connected' && ghStatus !== 'error') return;
+
+    const reason = params.get('reason');
+    params.delete('github');
+    params.delete('reason');
+    const cleanSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', nextUrl);
+
+    setGithubOAuthNotice(
+      ghStatus === 'connected'
+        ? { type: 'success', message: 'GitHub OAuth 授权绑定成功，已自动获取账号信息与全部仓库！' }
+        : { type: 'error', message: reason || 'GitHub OAuth 授权未能完成，请重试' }
+    );
+    setAccountModalTab('github');
+    setAccountModalOpen(true);
+  }, [authChecked, currentUser]);
 
   // Keepalive flush to OSS on tab close / hide so zero keystrokes are ever lost
   useEffect(() => {
@@ -1745,7 +1774,14 @@ export function App() {
         onOpenCommandPalette={() => setPaletteOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenHistory={handleOpenHistory}
-        onOpenAccount={() => setAccountModalOpen(true)}
+        onOpenAccount={() => {
+          setAccountModalTab('account');
+          setAccountModalOpen(true);
+        }}
+        onOpenGitHub={() => {
+          setAccountModalTab('github');
+          setAccountModalOpen(true);
+        }}
         onOpenPreferences={(tab = 'typography') => {
           setPreferencesTab(tab);
           setPreferencesOpen(true);
@@ -2673,8 +2709,12 @@ export function App() {
             <UserManagementModal
               open={accountModalOpen}
               currentUser={currentUser}
+              initialTab={accountModalTab}
+              githubNotice={githubOAuthNotice}
+              onClearGitHubNotice={() => setGithubOAuthNotice(null)}
               onClose={() => {
                 setAccountModalOpen(false);
+                setGithubOAuthNotice(null);
                 editorRef.current?.focusEditor();
               }}
               onUserUpdated={(updated) => setCurrentUser(updated)}

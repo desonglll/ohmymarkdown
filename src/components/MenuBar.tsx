@@ -12,6 +12,7 @@ import {
   FilePlus,
   FloppyDisk,
   GearSix,
+  GithubLogo,
   GlobeHemisphereWest,
   MagicWand,
   Minus,
@@ -73,6 +74,7 @@ export interface MenuBarProps {
   onOpenHistory?: () => void;
   currentUser?: AuthUser | null;
   onOpenAccount?: () => void;
+  onOpenGitHub?: () => void;
   onOpenPreferences?: (tab?: 'typography' | 'fonts') => void;
   onChangeFontSize?: (fontSize: number) => void;
   presentationMode?: boolean;
@@ -123,6 +125,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onOpenHistory,
   currentUser,
   onOpenAccount,
+  onOpenGitHub,
   onOpenPreferences,
   onChangeFontSize,
   presentationMode = false,
@@ -1442,6 +1445,22 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                       <span>{t('menu.account')}</span>
                     </span>
                   </DropdownMenuItem>
+                  {onOpenGitHub ? (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        itemSelectedRef.current = true;
+                        setOpenMenu(null);
+                        onOpenGitHub();
+                      }}
+                    >
+                      <span className="flex items-center gap-2">
+                        <GithubLogo size={14} weight="duotone" />
+                        <span>
+                          {pick('GitHub 绑定与仓库', 'GitHub Account & Repos', 'GitHub 連携とリポジトリ')}
+                        </span>
+                      </span>
+                    </DropdownMenuItem>
+                  ) : null}
                   {onOpenPreferences ? (
                     <DropdownMenuItem
                       onSelect={() => {

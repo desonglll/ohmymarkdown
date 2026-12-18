@@ -8,6 +8,7 @@ import {
   Eye,
   EyeSlash,
   FolderLock,
+  GithubLogo,
   Key,
   Plus,
   ShieldCheck,
@@ -46,17 +47,23 @@ import { cn } from '@/lib/cn';
 import { authApi, type AuthUser, type UserRole } from '@/store/authApi';
 import { AdminAiPanel } from './AdminAiPanel';
 import { AdminBackupPanel } from './AdminBackupPanel';
+import { GitHubBindingPanel } from './GitHubBindingPanel';
 import { McpTokensPanel } from './McpTokensPanel';
+
+export type AccountModalTab = 'account' | 'github' | 'mcp' | 'users' | 'backups' | 'ai';
 
 export interface UserManagementModalProps {
   open: boolean;
   currentUser: AuthUser;
+  initialTab?: AccountModalTab;
+  githubNotice?: { type: 'success' | 'error'; message: string } | null;
+  onClearGitHubNotice?: () => void;
   onClose: () => void;
   onUserUpdated: (user: AuthUser) => void;
   onLogout: () => Promise<void>;
 }
 
-type ModalTab = 'account' | 'mcp' | 'users' | 'backups' | 'ai';
+type ModalTab = AccountModalTab;
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
 
@@ -116,6 +123,9 @@ const CARD_STYLE: React.CSSProperties = {
 export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   open,
   currentUser,
+  initialTab = 'account',
+  githubNotice,
+  onClearGitHubNotice,
   onClose,
   onUserUpdated,
   onLogout,
@@ -123,7 +133,7 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
   const isAdmin = currentUser.role === 'admin';
   const idPrefix = useId();
 
-  const [activeTab, setActiveTab] = useState<ModalTab>('account');
+  const [activeTab, setActiveTab] = useState<ModalTab>(initialTab);
 
   // Account tab state
   const [displayNameInput, setDisplayNameInput] = useState(currentUser.displayName || '');
@@ -196,12 +206,15 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
     setResettingUserId(null);
     setResetPasswordValue('');
     setConfirmDeleteUserId(null);
-    if (!isAdmin) {
-      setActiveTab('account');
-    } else {
+    const requestedTab: ModalTab =
+      !isAdmin && (initialTab === 'users' || initialTab === 'backups' || initialTab === 'ai')
+        ? 'account'
+        : initialTab;
+    setActiveTab(requestedTab);
+    if (isAdmin) {
       void loadUsers();
     }
-  }, [open, currentUser.displayName, isAdmin, loadUsers]);
+  }, [open, currentUser.displayName, isAdmin, initialTab, loadUsers]);
 
   const setRowBusy = (userId: string, busy: boolean) => {
     setBusyUserIds((prev) => {
@@ -519,6 +532,11 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
               <TabsTrigger value="account" className="text-[12.5px]">
                 <UserCircle size={14} weight={activeTab === 'account' ? 'duotone' : 'regular'} />
                 <span>Account &amp; Security</span>
+              </TabsTrigger>
+
+              <TabsTrigger value="github" className="text-[12.5px]">
+                <GithubLogo size={14} weight={activeTab === 'github' ? 'fill' : 'regular'} />
+                <span>GitHub</span>
               </TabsTrigger>
 
               <TabsTrigger value="mcp" className="text-[12.5px]">
@@ -991,7 +1009,19 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
             </div>
           </TabsContent>
 
-          {/* Tab 2: AI & MCP API Tokens */}
+          {/* Tab 2: GitHub Binding & Repositories */}
+          <TabsContent
+            value="github"
+            className="flex-1 min-h-0 overflow-y-auto p-[18px] data-[state=inactive]:hidden"
+          >
+            <GitHubBindingPanel
+              isAdmin={isAdmin}
+              oauthNotice={githubNotice}
+              onClearNotice={onClearGitHubNotice}
+            />
+          </TabsContent>
+
+          {/* Tab 3: AI & MCP API Tokens */}
           <TabsContent
             value="mcp"
             className="flex-1 min-h-0 overflow-y-auto p-[18px] data-[state=inactive]:hidden"

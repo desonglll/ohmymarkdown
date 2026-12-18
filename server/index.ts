@@ -40,6 +40,10 @@ import {
   WhiteboardManager,
 } from './whiteboardService.ts';
 import {
+  GitHubService,
+  GitHubServiceError,
+} from './githubService.ts';
+import {
   DurableStorageEngine,
   MAX_ASSET_BYTES,
   StorageConflictError,
@@ -65,6 +69,8 @@ export interface ServerOptions {
   rateLimitWindowMs?: number;
   /** Optional directory containing built Vite frontend (`dist/`) for all-in-one self-hosting. */
   staticDir?: string;
+  /** Optional custom fetch implementation for GitHub API tests. */
+  githubFetchImpl?: typeof fetch;
 }
 
 export interface TypoMarkServerInstance {
@@ -76,6 +82,7 @@ export interface TypoMarkServerInstance {
   git: GitWorkspaceHistory;
   backups: BackupService;
   ai: AiService;
+  github: GitHubService;
   url: string;
   port: number;
   stop: () => Promise<void>;
@@ -192,9 +199,27 @@ function isSensitiveNoStorePath(pathname: string): boolean {
     pathname.startsWith('/api/v1/auth/') ||
     pathname === '/api/v1/tokens' ||
     pathname.startsWith('/api/v1/tokens/') ||
+    pathname === '/api/v1/github' ||
+    pathname.startsWith('/api/v1/github/') ||
     pathname === '/api/v1/admin' ||
     pathname.startsWith('/api/v1/admin/')
   );
+}
+
+function resolvePublicOrigin(req: Request, url: URL): string {
+  const fwdHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const host = fwdHost || req.headers.get('host')?.trim();
+  const fwdProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (host) {
+    const proto =
+      fwdProto === 'https' || fwdProto === 'http'
+        ? fwdProto
+        : isSecureRequest(req, url)
+          ? 'https'
+          : url.protocol.replace(/:$/, '') || 'http';
+    return `${proto}://${host}`;
+  }
+  return url.origin;
 }
 
 function isActiveAsset(contentType: string, filename: string): boolean {
@@ -465,6 +490,15 @@ export async function createTypoMarkServer(
     dataDir,
     ossPrefix: storage.ossPrefix,
   });
+
+  const github = new GitHubService({
+    oss,
+    dataDir,
+    ossPrefix: storage.ossPrefix,
+    masterSecret: auth.getMasterSecret(),
+    fetchImpl: options.githubFetchImpl,
+  });
+  await github.init();
 
   const resolvedStaticDir = (() => {
     const raw = (options.staticDir ?? process.env.STATIC_DIR ?? '').trim();
@@ -1976,6 +2010,152 @@ export async function createTypoMarkServer(
         return jsonResponse(req, { error: 'Method not allowed' }, 405);
       }
 
+      // ---- GitHub Account Binding & Repository Listing (/api/v1/github/*) ----
+      if (pathname === '/api/v1/github/status' && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const publicOrigin = resolvePublicOrigin(req, url);
+        return jsonResponse(req, github.getStatus(sessionUser.id, publicOrigin));
+      }
+
+      if (pathname === '/api/v1/github/oauth/start' && method === 'GET') {
+        const ctx = requireAuthWithScope(req);
+        if (ctx.authMethod !== 'cookie') {
+          throw new AuthError(403, 'Session authentication required to bind GitHub via OAuth');
+        }
+        const publicOrigin = resolvePublicOrigin(req, url);
+        const { authorizeUrl, callbackUrl } = github.createOAuthAuthorizeUrl(
+          ctx.user.id,
+          publicOrigin
+        );
+        if (url.searchParams.get('redirect') === '1') {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              ...SECURITY_HEADERS,
+              'Cache-Control': 'no-store',
+              Location: authorizeUrl,
+            },
+          });
+        }
+        return jsonResponse(req, { authorizeUrl, callbackUrl });
+      }
+
+      if (pathname === '/api/v1/github/oauth/callback' && method === 'GET') {
+        const publicOrigin = resolvePublicOrigin(req, url);
+        const buildCallbackRedirect = (params: Record<string, string>) => {
+          const qs = new URLSearchParams(params).toString();
+          return new Response(null, {
+            status: 302,
+            headers: {
+              ...SECURITY_HEADERS,
+              'Cache-Control': 'no-store',
+              Location: `${publicOrigin}/?${qs}`,
+            },
+          });
+        };
+
+        const oauthError = url.searchParams.get('error');
+        if (oauthError) {
+          const desc = url.searchParams.get('error_description') || oauthError;
+          return buildCallbackRedirect({ github: 'error', reason: desc.slice(0, 180) });
+        }
+
+        const code = (url.searchParams.get('code') || '').trim();
+        const state = (url.searchParams.get('state') || '').trim();
+        if (!code || !state) {
+          return buildCallbackRedirect({
+            github: 'error',
+            reason: 'Missing authorization code or state',
+          });
+        }
+
+        const sessionUser = auth.authenticateRequest(req);
+        if (!sessionUser) {
+          return buildCallbackRedirect({
+            github: 'error',
+            reason: '请先登录账号后再完成 GitHub 绑定',
+          });
+        }
+
+        try {
+          await github.completeOAuthCallback({
+            code,
+            state,
+            expectedUserId: sessionUser.id,
+          });
+          return buildCallbackRedirect({ github: 'connected' });
+        } catch (cbErr) {
+          const reason =
+            cbErr instanceof Error ? cbErr.message : 'GitHub 授权回调失败';
+          return buildCallbackRedirect({
+            github: 'error',
+            reason: reason.slice(0, 180),
+          });
+        }
+      }
+
+      if (pathname === '/api/v1/github/connect/token' && method === 'POST') {
+        const ctx = requireAuthWithScope(req);
+        if (ctx.authMethod !== 'cookie') {
+          throw new AuthError(403, 'Session authentication required to bind GitHub');
+        }
+        const body = await readJsonBody<{ token?: unknown }>(req, AUTH_JSON_BODY_MAX_BYTES);
+        const token = typeof body.token === 'string' ? body.token : '';
+        const result = await github.connectWithToken(ctx.user.id, token);
+        return jsonResponse(req, result);
+      }
+
+      if (pathname === '/api/v1/github/binding' && method === 'DELETE') {
+        const ctx = requireAuthWithScope(req);
+        if (ctx.authMethod !== 'cookie') {
+          throw new AuthError(403, 'Session authentication required to unbind GitHub');
+        }
+        const result = await github.unbindUser(ctx.user.id);
+        return jsonResponse(req, result);
+      }
+
+      if (pathname === '/api/v1/github/repos' && method === 'GET') {
+        const sessionUser = requireAuth(req, 'read');
+        const refresh = url.searchParams.get('refresh') === '1' || url.searchParams.get('refresh') === 'true';
+        const result = await github.getUserRepos(sessionUser.id, { refresh });
+        return jsonResponse(req, result);
+      }
+
+      if (pathname === '/api/v1/github/repos/sync' && method === 'POST') {
+        const sessionUser = requireAuth(req, 'write');
+        const result = await github.syncUserBinding(sessionUser.id);
+        return jsonResponse(req, result);
+      }
+
+      // ---- Admin GitHub OAuth App Configuration (/api/v1/admin/github/config) ----
+      if (pathname === '/api/v1/admin/github/config') {
+        requireAdmin(req);
+        const publicOrigin = resolvePublicOrigin(req, url);
+        if (method === 'GET') {
+          return jsonResponse(req, {
+            config: github.getPublicOAuthConfig(publicOrigin),
+          });
+        }
+        if (method === 'PUT') {
+          const body = await readJsonBody<{
+            clientId?: unknown;
+            clientSecret?: unknown;
+            callbackUrl?: unknown;
+          }>(req, AUTH_JSON_BODY_MAX_BYTES);
+          const config = await github.saveAdminOAuthConfig({
+            clientId: typeof body.clientId === 'string' ? body.clientId : '',
+            clientSecret: typeof body.clientSecret === 'string' ? body.clientSecret : undefined,
+            callbackUrl: typeof body.callbackUrl === 'string' ? body.callbackUrl : undefined,
+          });
+          return jsonResponse(req, { config });
+        }
+        if (method === 'DELETE') {
+          const config = await github.clearAdminOAuthConfig();
+          return jsonResponse(req, { config });
+        }
+        return jsonResponse(req, { error: 'Method not allowed' }, 405);
+      }
+
       // ---- Strictly Isolated Excalidraw Whiteboards (/api/v1/whiteboards) ----
       // Stored separately from Markdown docs under workspaces/<ws>/whiteboards/ (Local WAL + OSS)
       if (pathname === '/api/v1/whiteboards') {
@@ -2605,6 +2785,9 @@ export async function createTypoMarkServer(
       if (err instanceof WhiteboardError) {
         return jsonResponse(req, { error: err.message }, err.status);
       }
+      if (err instanceof GitHubServiceError) {
+        return jsonResponse(req, { error: err.message, code: err.code }, err.status);
+      }
       console.error(`[server] Error handling ${method} ${pathname}:`, err);
       return jsonResponse(req, { error: 'Internal server error' }, 500);
     }
@@ -2630,6 +2813,7 @@ export async function createTypoMarkServer(
     git,
     backups,
     ai,
+    github,
     port: resolvedPort,
     url: `http://${resolvedHost}:${resolvedPort}`,
     stop: async () => {
