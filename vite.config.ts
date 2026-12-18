@@ -39,8 +39,35 @@ function excalidrawAssetsPlugin(): Plugin {
   };
 }
 
+/**
+ * Redirects `@office-kit/pptx-editor`'s internal `@office-kit/pptx-preview` imports
+ * to our non-invasive shim (`pptxPreviewShim.ts`), which defaults slide & thumbnail
+ * rendering to pure native SVG text (`textLayout: 'svg'`) with Canvas 2D metrics.
+ * This eliminates Safari/WebKit `<foreignObject>` viewBox scaling misalignment
+ * without mutating `node_modules`.
+ */
+function pptxPreviewSafariFixPlugin(): Plugin {
+  const shimPath = path.resolve(import.meta.dirname, 'src/features/office/pptxPreviewShim.ts');
+  const normalizedShim = shimPath.replace(/\\/g, '/');
+  return {
+    name: 'ohmymarkdown-pptx-preview-svg-fix',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source !== '@office-kit/pptx-preview') return null;
+      const normalizedImporter = importer?.replace(/\\/g, '/').split('?')[0] ?? '';
+      if (normalizedImporter === normalizedShim || normalizedImporter.endsWith('/pptxPreviewShim.ts')) {
+        return null;
+      }
+      return shimPath;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), excalidrawAssetsPlugin()],
+  plugins: [react(), tailwindcss(), excalidrawAssetsPlugin(), pptxPreviewSafariFixPlugin()],
+  optimizeDeps: {
+    exclude: ['@office-kit/pptx-editor', '@office-kit/pptx-preview'],
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, 'src'),
@@ -110,7 +137,7 @@ export default defineConfig({
             {
               name: 'pptx-editor-vendor',
               priority: 26.8,
-              test: /node_modules\/(@office-kit)\//,
+              test: /(node_modules\/@office-kit\/|src\/features\/office\/pptxPreviewShim\.ts)/,
             },
             {
               name: 'docx-preview-vendor',

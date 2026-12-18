@@ -14,6 +14,7 @@ import {
 } from '../excelUniverBridge';
 import { createBlankOfficeDocument } from '../officeStorage';
 import { isImmutableOfficeUrl, normalizeOfficeCacheKey } from '../officeCacheDb';
+import { renderSlideToSvg, resolveBrowserSvgFamily } from '../pptxPreviewShim';
 
 describe('officeEmbed parser & Markdown updater', () => {
   it('classifies Word, Excel, CSV, and PowerPoint URLs accurately', () => {
@@ -193,5 +194,28 @@ describe('ExcelJS <-> Univer bidirectional round-trip & blank document creation'
     expect(normalizeOfficeCacheKey(presigned2)).toBe(canonical);
     expect(isImmutableOfficeUrl(canonical)).toBe(true);
     expect(isImmutableOfficeUrl('https://example.com/public/slides.pptx')).toBe(false);
+  });
+
+  it('renders PPTX slides via pure SVG text (zero foreignObject) to avoid Safari viewBox misalignment', async () => {
+    const { loadPresentation, getSlides } = await import('@office-kit/pptx');
+    const created = await createBlankOfficeDocument('pptx', '评估金标准');
+    const pres = await loadPresentation(new Uint8Array(created.bytes));
+    const slides = getSlides(pres);
+    expect(slides.length).toBeGreaterThan(0);
+
+    const svg = renderSlideToSvg(pres, slides[0]);
+    expect(svg).toContain('<svg ');
+    expect(svg).toContain('viewBox=');
+    expect(svg.includes('<foreignObject')).toBe(false);
+    expect(svg).toContain('<text');
+    expect(svg).toContain('评估金标准');
+
+    expect(resolveBrowserSvgFamily('Calibri')).toBe('sans-serif');
+    expect(resolveBrowserSvgFamily('PingFang SC')).toBe('sans-serif');
+    expect(resolveBrowserSvgFamily('Microsoft YaHei')).toBe('sans-serif');
+    expect(resolveBrowserSvgFamily('Times New Roman')).toBe('serif');
+    expect(resolveBrowserSvgFamily('宋体')).toBe('serif');
+    expect(resolveBrowserSvgFamily('Consolas')).toBe('monospace');
+    expect(resolveBrowserSvgFamily(null)).toBe('sans-serif');
   });
 });

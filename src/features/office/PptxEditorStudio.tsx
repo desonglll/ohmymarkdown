@@ -62,7 +62,19 @@ export const PptxEditorStudio = forwardRef<OfficeStudioEditorHandle, PptxEditorS
 
       handle.ready
         .then(() => {
-          if (!cancelled) setLoading(false);
+          if (cancelled) return;
+          // When rendering slides in pure SVG text mode, hide entire edited
+          // paragraphs (including underlines/highlights/bullets) while the HTML
+          // inline editor overlay is active.
+          const shadow = host.shadowRoot;
+          if (shadow && !shadow.querySelector('style[data-typomark-pptx-svg-fix]')) {
+            const style = document.createElement('style');
+            style.setAttribute('data-typomark-pptx-svg-fix', 'true');
+            style.textContent =
+              '.paint g[data-pptx-paragraph]:has(.editing-glyphs) { visibility: hidden; }';
+            shadow.appendChild(style);
+          }
+          setLoading(false);
         })
         .catch((err) => {
           if (!cancelled) {
