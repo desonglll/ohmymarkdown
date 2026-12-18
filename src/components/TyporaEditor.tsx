@@ -26,6 +26,7 @@ import {
 } from '@codemirror/commands';
 import { bracketMatching, indentOnInput } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { createModernSearchExtension } from '../editor/search/modernSearchPanel';
 import type {
   EditorActionId,
   EditorBridge,
@@ -213,6 +214,7 @@ export interface TyporaEditorProps {
   onEmacsStatusChange: (status: EmacsStatusState) => void;
   onAction: (action: EditorActionId) => void;
   onOpenCommandPalette: () => void;
+  onOpenGlobalSearch?: (initialQuery?: string) => void;
   onOpenShortcuts: () => void;
   onSwitchBuffer: () => void;
   onUploadImage?: (file: File | Blob, filename?: string) => Promise<string | DirectUploadResult>;
@@ -373,6 +375,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onEmacsStatusChange,
       onAction,
       onOpenCommandPalette,
+      onOpenGlobalSearch,
       onOpenShortcuts,
       onSwitchBuffer,
       onUploadImage,
@@ -1032,6 +1035,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onEmacsStatusChange,
       onAction,
       onOpenCommandPalette,
+      onOpenGlobalSearch,
       onOpenShortcuts,
       onSwitchBuffer,
       onUploadImage,
@@ -1061,6 +1065,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       onEmacsStatusChange,
       onAction,
       onOpenCommandPalette,
+      onOpenGlobalSearch,
       onOpenShortcuts,
       onSwitchBuffer,
       onUploadImage,
@@ -2169,6 +2174,9 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           bracketMatching(),
           highlightActiveLine(),
           highlightSelectionMatches(),
+          createModernSearchExtension({
+            onEscalateToGlobalSearch: (q) => callbacksRef.current.onOpenGlobalSearch?.(q),
+          }),
           createMarkdownLanguageSupport(),
           createMarkdownHighlightExtension(),
           comp.noteDecorations.of(buildNoteDecorationsExtension(settings.sourceMode)),

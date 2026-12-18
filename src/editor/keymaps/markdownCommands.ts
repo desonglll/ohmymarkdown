@@ -1,5 +1,5 @@
 import { indentLess, indentMore, redo, undo } from '@codemirror/commands';
-import { openSearchPanel } from '@codemirror/search';
+import { openModernSearchPanel } from '../search/modernSearchPanel';
 import { EditorSelection, type ChangeSpec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { EditorActionId } from '@/types';
@@ -1134,7 +1134,7 @@ export function executeEditorAction(
     case 'edit.replace': {
       try {
         if ('dom' in view && view.dom) {
-          return openSearchPanel(view as EditorView);
+          return openModernSearchPanel(view as EditorView, action === 'edit.replace');
         }
       } catch {
         // Ignore if search extension is not mounted

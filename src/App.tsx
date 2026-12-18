@@ -2437,6 +2437,10 @@ export function App() {
                 onEmacsStatusChange={setEmacsStatus}
                 onAction={(action) => void handleAction(action)}
                 onOpenCommandPalette={() => setPaletteOpen(true)}
+                onOpenGlobalSearch={(initialQuery) => {
+                  setGlobalSearchInitialQuery(initialQuery?.trim() || undefined);
+                  setGlobalSearchOpen(true);
+                }}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
                 onSwitchBuffer={handleSwitchBuffer}
                 onCreateWhiteboard={async () => {
