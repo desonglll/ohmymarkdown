@@ -1,6 +1,7 @@
 import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { formatFileSize, isOssMediaUrl, resolveDirectOssUrl } from '@/utils/mediaUpload';
+import { formatFileSize } from '@/utils/mediaUpload';
+import { triggerOfficeDownload } from '@/features/office/officeStorage';
 import { computeMovedLineDocument } from '@/utils/imageSize';
 import { findNotesCommentRange } from '@/editor/notes/noteStore';
 import {
@@ -54,18 +55,6 @@ interface PptxCardController {
 }
 
 const pptxControllers = new WeakMap<HTMLElement, PptxCardController>();
-
-async function triggerDirectDownload(cleanUrl: string, filename: string): Promise<void> {
-  const href = isOssMediaUrl(cleanUrl) ? await resolveDirectOssUrl(cleanUrl) : cleanUrl;
-  const a = document.createElement('a');
-  a.href = href;
-  a.download = filename || 'presentation.pptx';
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
 
 export class InlinePptxBlockWidget extends WidgetType {
   constructor(
@@ -310,7 +299,7 @@ export class InlinePptxBlockWidget extends WidgetType {
       progressTrack.appendChild(progressFill);
       const statusSub = document.createElement('div');
       statusSub.className = 'cm-md-pptx-status-sub';
-      statusSub.textContent = '直连云端 OSS 解析渲染，零服务器中转';
+      statusSub.textContent = '优先读取本地持久化缓存，未命中时直连云端 OSS 解析渲染';
       const retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.className = 'cm-md-pptx-btn cm-md-pptx-btn-primary';
@@ -453,7 +442,7 @@ export class InlinePptxBlockWidget extends WidgetType {
         statusBox.style.display = 'flex';
         statusTitle.textContent = `正在加载「${this.displayName}」…`;
         progressFill.style.width = '10%';
-        statusSub.textContent = '正在请求云端 OSS 签名链接…';
+        statusSub.textContent = '正在检查本地缓存…';
 
         try {
           const buf = await fetchPptxArrayBuffer(this.cleanUrl, ({ loadedBytes, totalBytes }) => {
@@ -611,7 +600,7 @@ export class InlinePptxBlockWidget extends WidgetType {
     downloadBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      void triggerDirectDownload(ctrl.cleanUrl, ctrl.displayName);
+      void triggerOfficeDownload(ctrl.cleanUrl, ctrl.displayName || 'presentation.pptx');
     });
 
     // Prevent CodeMirror from stealing clicks inside card controls

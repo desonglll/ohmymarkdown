@@ -5,7 +5,8 @@ import {
   DownloadSimple,
   X,
 } from '@phosphor-icons/react';
-import { formatFileSize, isOssMediaUrl, resolveDirectOssUrl } from '@/utils/mediaUpload';
+import { formatFileSize } from '@/utils/mediaUpload';
+import { triggerOfficeDownload } from '@/features/office/officeStorage';
 import {
   fetchPptxArrayBuffer,
   mountPptxPreviewer,
@@ -148,15 +149,7 @@ export const PptxFullscreenModal: React.FC<PptxFullscreenModalProps> = ({
 
   const handleDownload = useCallback(async () => {
     if (!deck) return;
-    const href = isOssMediaUrl(deck.url) ? await resolveDirectOssUrl(deck.url) : deck.url;
-    const a = document.createElement('a');
-    a.href = href;
-    a.download = deck.title || 'presentation.pptx';
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    await triggerOfficeDownload(deck.url, deck.title || 'presentation.pptx');
   }, [deck]);
 
   if (!deck) return null;

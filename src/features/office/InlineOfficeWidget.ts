@@ -257,7 +257,7 @@ export class InlineOfficeBlockWidget extends WidgetType {
       progressTrack.appendChild(progressFill);
       const statusSub = document.createElement('div');
       statusSub.className = 'cm-md-pptx-status-sub';
-      statusSub.textContent = '直连云端 OSS 本地解析渲染，点击「在线编辑」即可实时修改';
+      statusSub.textContent = '优先读取本地持久化缓存（刷新免重下），点击「在线编辑」即可实时修改';
       const retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.className = 'cm-md-pptx-btn cm-md-office-btn-edit';

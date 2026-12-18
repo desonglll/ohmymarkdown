@@ -4,7 +4,18 @@ import {
   resolveDirectOssUrl,
   uploadMediaDirectToOss,
 } from '@/utils/mediaUpload';
-import { getOfficeMeta, getOfficeMimeType, type OfficeKind } from './officeEmbed';
+import {
+  getOfficeFormatFromUrl,
+  getOfficeMeta,
+  getOfficeMimeType,
+  type OfficeKind,
+} from './officeEmbed';
+import {
+  deletePersistentOfficeBuffer,
+  getPersistentOfficeBuffer,
+  normalizeOfficeCacheKey,
+  putPersistentOfficeBuffer,
+} from './officeCacheDb';
 
 export interface OfficeDownloadProgress {
   loadedBytes: number;
@@ -23,30 +34,49 @@ const MAX_CACHED_FILES = 8;
 const officeBufferCache = new Map<string, ArrayBuffer>();
 const inFlightDownloads = new Map<string, Promise<ArrayBuffer>>();
 
-export function putCachedOfficeBuffer(cleanUrl: string, buffer: ArrayBuffer): void {
-  if (!cleanUrl) return;
-  if (officeBufferCache.has(cleanUrl)) {
-    officeBufferCache.delete(cleanUrl);
+export function putCachedOfficeBuffer(
+  cleanUrl: string,
+  buffer: ArrayBuffer,
+  mimeType?: string
+): void {
+  const key = normalizeOfficeCacheKey(cleanUrl);
+  if (!key) return;
+  if (officeBufferCache.has(key)) {
+    officeBufferCache.delete(key);
   }
-  officeBufferCache.set(cleanUrl, buffer);
+  officeBufferCache.set(key, buffer);
   while (officeBufferCache.size > MAX_CACHED_FILES) {
     const oldestKey = officeBufferCache.keys().next().value;
     if (!oldestKey) break;
     officeBufferCache.delete(oldestKey);
   }
+
+  // Persist to L2 IndexedDB disk cache so page reloads & browser restarts incur 0 OSS traffic
+  const resolvedMime =
+    mimeType ||
+    (() => {
+      const fmt = getOfficeFormatFromUrl(key);
+      return fmt ? getOfficeMimeType(fmt) : 'application/octet-stream';
+    })();
+  void putPersistentOfficeBuffer(key, buffer, resolvedMime);
 }
 
 export function getCachedOfficeBuffer(cleanUrl: string): ArrayBuffer | null {
-  const hit = officeBufferCache.get(cleanUrl);
+  const key = normalizeOfficeCacheKey(cleanUrl);
+  if (!key) return null;
+  const hit = officeBufferCache.get(key);
   if (!hit) return null;
   // Refresh LRU recency
-  officeBufferCache.delete(cleanUrl);
-  officeBufferCache.set(cleanUrl, hit);
+  officeBufferCache.delete(key);
+  officeBufferCache.set(key, hit);
   return hit;
 }
 
 export function invalidateCachedOfficeBuffer(cleanUrl: string): void {
-  officeBufferCache.delete(cleanUrl);
+  const key = normalizeOfficeCacheKey(cleanUrl);
+  if (!key) return;
+  officeBufferCache.delete(key);
+  void deletePersistentOfficeBuffer(key);
 }
 
 async function fetchArrayBufferWithProgress(
@@ -96,50 +126,69 @@ async function fetchArrayBufferWithProgress(
 }
 
 /**
- * Fetches an Office binary directly from Aliyun OSS (via presigned GET URL for
- * private buckets) with LRU caching, expired-signature auto-retry, and streaming progress.
+ * Fetches an Office binary using a 2-tier cache (L1 memory LRU -> L2 persistent IndexedDB)
+ * before falling back to Aliyun OSS (presigned GET URL for private buckets).
+ * Page refreshes and repeated views hit IndexedDB directly with ZERO OSS outbound traffic.
  */
 export async function fetchOfficeArrayBuffer(
   cleanUrl: string,
   onProgress?: (progress: OfficeDownloadProgress) => void
 ): Promise<ArrayBuffer> {
-  const cached = getCachedOfficeBuffer(cleanUrl);
+  const cacheKey = normalizeOfficeCacheKey(cleanUrl);
+  const cached = getCachedOfficeBuffer(cacheKey);
   if (cached) {
     onProgress?.({ loadedBytes: cached.byteLength, totalBytes: cached.byteLength });
     return cached;
   }
 
-  const existing = inFlightDownloads.get(cleanUrl);
+  const existing = inFlightDownloads.get(cacheKey);
   if (existing) {
     return existing;
   }
 
   const promise = (async () => {
-    const isOss = isOssMediaUrl(cleanUrl);
-    const resolvedUrl = isOss ? await resolveDirectOssUrl(cleanUrl) : cleanUrl;
-
     try {
-      const buf = await fetchArrayBufferWithProgress(resolvedUrl, onProgress);
-      putCachedOfficeBuffer(cleanUrl, buf);
-      return buf;
-    } catch (err) {
-      const status = (err as { status?: number })?.status;
-      if (isOss && (status === 403 || status === 401)) {
-        invalidateDirectOssUrl(cleanUrl);
-        const freshUrl = await resolveDirectOssUrl(cleanUrl);
-        if (freshUrl !== resolvedUrl) {
-          const buf = await fetchArrayBufferWithProgress(freshUrl, onProgress);
-          putCachedOfficeBuffer(cleanUrl, buf);
-          return buf;
+      // L2 persistent local disk cache (IndexedDB) — survives page refreshes & browser restarts!
+      const diskHit = await getPersistentOfficeBuffer(cacheKey);
+      if (diskHit) {
+        // Promote to L1 memory cache (without redundant disk rewrite)
+        if (officeBufferCache.has(cacheKey)) officeBufferCache.delete(cacheKey);
+        officeBufferCache.set(cacheKey, diskHit);
+        while (officeBufferCache.size > MAX_CACHED_FILES) {
+          const oldestKey = officeBufferCache.keys().next().value;
+          if (!oldestKey) break;
+          officeBufferCache.delete(oldestKey);
         }
+        onProgress?.({ loadedBytes: diskHit.byteLength, totalBytes: diskHit.byteLength });
+        return diskHit;
       }
-      throw err;
+
+      const isOss = isOssMediaUrl(cacheKey);
+      const resolvedUrl = isOss ? await resolveDirectOssUrl(cacheKey) : cleanUrl;
+
+      try {
+        const buf = await fetchArrayBufferWithProgress(resolvedUrl, onProgress);
+        putCachedOfficeBuffer(cacheKey, buf);
+        return buf;
+      } catch (err) {
+        const status = (err as { status?: number })?.status;
+        if (isOss && (status === 403 || status === 401)) {
+          invalidateDirectOssUrl(cacheKey);
+          const freshUrl = await resolveDirectOssUrl(cacheKey);
+          if (freshUrl !== resolvedUrl) {
+            const buf = await fetchArrayBufferWithProgress(freshUrl, onProgress);
+            putCachedOfficeBuffer(cacheKey, buf);
+            return buf;
+          }
+        }
+        throw err;
+      }
     } finally {
-      inFlightDownloads.delete(cleanUrl);
+      inFlightDownloads.delete(cacheKey);
     }
   })();
 
-  inFlightDownloads.set(cleanUrl, promise);
+  inFlightDownloads.set(cacheKey, promise);
   return promise;
 }
 
@@ -161,7 +210,7 @@ export async function saveOfficeBytesToOss(
   const file = new File([blob], filename, { type: mimeType });
 
   const uploaded = await uploadMediaDirectToOss(file, filename, fallbackUpload);
-  putCachedOfficeBuffer(uploaded.url, buffer);
+  putCachedOfficeBuffer(uploaded.url, buffer, mimeType);
 
   return {
     url: uploaded.url,
@@ -171,7 +220,20 @@ export async function saveOfficeBytesToOss(
 }
 
 export async function triggerOfficeDownload(cleanUrl: string, filename: string): Promise<void> {
-  const href = isOssMediaUrl(cleanUrl) ? await resolveDirectOssUrl(cleanUrl) : cleanUrl;
+  const cacheKey = normalizeOfficeCacheKey(cleanUrl);
+  const fmt = getOfficeFormatFromUrl(cacheKey);
+  const mimeType = fmt ? getOfficeMimeType(fmt) : 'application/octet-stream';
+
+  // Prefer L1 memory or L2 persistent IndexedDB cache so downloading an already-viewed
+  // PPTX / Word / Excel file consumes 0 bytes of OSS outbound traffic!
+  const localBuf =
+    getCachedOfficeBuffer(cacheKey) ?? (await getPersistentOfficeBuffer(cacheKey));
+  if (localBuf) {
+    triggerBlobDownload(localBuf, filename || 'office-document', mimeType);
+    return;
+  }
+
+  const href = isOssMediaUrl(cacheKey) ? await resolveDirectOssUrl(cacheKey) : cleanUrl;
   const a = document.createElement('a');
   a.href = href;
   a.download = filename || 'office-document';

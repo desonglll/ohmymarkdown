@@ -80,6 +80,7 @@ import {
 } from '../features/office/officeEmbed';
 import {
   createBlankOfficeDocument,
+  putCachedOfficeBuffer,
   saveOfficeBytesToOss,
 } from '../features/office/officeStorage';
 
@@ -1497,6 +1498,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         const url = typeof res === 'string' ? res : res.url;
         const finalName = typeof res === 'string' ? displayName : res.filename || displayName;
         const sizeBytes = typeof res === 'string' ? file.size : res.uploadedBytes;
+        // Immediately seed L1+L2 local IndexedDB cache for uploaded Office files so
+        // inline rendering and future page reloads consume 0 bytes of OSS download traffic!
+        if (isOffice && url) {
+          try {
+            const uploadedBuf = await file.arrayBuffer();
+            putCachedOfficeBuffer(url, uploadedBuf, file.type || undefined);
+          } catch {
+            // Non-fatal: cache will populate on first read
+          }
+        }
         const alt = finalName.replace(/\.[^.]+$/, '');
         const markdownSnippet = isImage
           ? `![${alt}](${url})\n`

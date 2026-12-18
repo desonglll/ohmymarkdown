@@ -13,6 +13,7 @@ import {
   univerWorkbookToExcelBuffer,
 } from '../excelUniverBridge';
 import { createBlankOfficeDocument } from '../officeStorage';
+import { isImmutableOfficeUrl, normalizeOfficeCacheKey } from '../officeCacheDb';
 
 describe('officeEmbed parser & Markdown updater', () => {
   it('classifies Word, Excel, CSV, and PowerPoint URLs accurately', () => {
@@ -180,5 +181,17 @@ describe('ExcelJS <-> Univer bidirectional round-trip & blank document creation'
       // Valid ZIP / OOXML magic bytes: PK\x03\x04
       expect(Array.from(header)).toEqual([0x50, 0x4b, 0x03, 0x04]);
     }
+  });
+
+  it('normalizes volatile OSS presigned query params into stable immutable cache keys', () => {
+    const canonical =
+      'https://sd-markdown-media.oss-cn-shanghai.aliyuncs.com/uploads/default/2026/12/a1b2c3d4e5f67890-deck.pptx';
+    const presigned1 = `${canonical}?OSSAccessKeyId=LTAI5t&Expires=1797600000&Signature=abc123%3D#slide=2`;
+    const presigned2 = `${canonical}?OSSAccessKeyId=LTAI5t&Expires=1797699999&Signature=xyz999%3D`;
+
+    expect(normalizeOfficeCacheKey(presigned1)).toBe(canonical);
+    expect(normalizeOfficeCacheKey(presigned2)).toBe(canonical);
+    expect(isImmutableOfficeUrl(canonical)).toBe(true);
+    expect(isImmutableOfficeUrl('https://example.com/public/slides.pptx')).toBe(false);
   });
 });
