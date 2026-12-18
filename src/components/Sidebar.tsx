@@ -179,6 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [inlineCreate, setInlineCreate] = useState<InlineFolderCreateState | null>(null);
   const [batchMoveTarget, setBatchMoveTarget] = useState('');
   const [rootDropActive, setRootDropActive] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
   const [pinnedExpanded, setPinnedExpanded] = useState(true);
   const [favoritesExpanded, setFavoritesExpanded] = useState(true);
   const [sidebarSpace, setSidebarSpace] = useState<'files' | 'concepts'>('files');
@@ -805,12 +806,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
     resizingRef.current = true;
+    setIsResizing(true);
     const onMove = (ev: MouseEvent) => {
       if (!resizingRef.current) return;
       onResizeWidth(Math.min(460, Math.max(196, ev.clientX)));
     };
     const onUp = () => {
       resizingRef.current = false;
+      setIsResizing(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -2399,29 +2402,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
     );
   }
 
-  if (!open) return null;
-
   return (
     <aside
       aria-label={pick('工作区文件浏览器', 'Workspace File Explorer', 'ファイルエクスプローラー')}
-      className="typomark-sidebar relative shrink-0 h-full border-r select-none flex flex-col"
+      aria-hidden={!open}
+      className={`typomark-sidebar relative shrink-0 h-full border-r select-none flex flex-col ${
+        open ? '' : 'is-collapsed'
+      } ${isResizing ? 'is-resizing' : ''}`}
       style={{
-        width: `${width}px`,
+        width: open ? `${width}px` : '0px',
         backgroundColor: 'var(--side-bar-bg-color)',
         borderColor: 'var(--border-color)',
         color: 'var(--text-color)',
       }}
     >
-      {sidebarContent}
+      <div
+        className="typomark-sidebar-inner"
+        style={{ width: `${width}px`, minWidth: `${width}px` }}
+      >
+        {sidebarContent}
+      </div>
 
       {/* Right Edge Resize Handle */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={pick('调整侧边栏宽度', 'Resize sidebar', 'サイドバーの幅を調整')}
-        onMouseDown={startResize}
-        className="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize hover:bg-[var(--accent-color)]/35 transition-colors z-10"
-      />
+      {open ? (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={pick('调整侧边栏宽度', 'Resize sidebar', 'サイドバーの幅を調整')}
+          onMouseDown={startResize}
+          className="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize hover:bg-[var(--accent-color)]/35 transition-colors z-10"
+        />
+      ) : null}
     </aside>
   );
 };

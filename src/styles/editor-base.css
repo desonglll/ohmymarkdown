@@ -4077,7 +4077,7 @@
 /* Focus Mode: dim everything except the active paragraph/block */
 .cm-focus-mode .cm-line {
   opacity: 0.28;
-  transition: opacity 0.18s ease;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .cm-focus-mode .cm-line.cm-focus-active,
@@ -4088,7 +4088,9 @@
 /* Source Code Mode (Classic Typora centered monospace editor — gutters + code centered as one unit) */
 .typora-editor-host .cm-editor.cm-source-mode {
   box-sizing: border-box;
-  transition: padding-left 180ms ease, padding-right 180ms ease;
+  transition:
+    padding-left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-right 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .typora-editor-host.has-left-outline .cm-editor.cm-source-mode {
@@ -4813,8 +4815,18 @@
 }
 
 /* --------------------------------------------------------------------------
-   14. Zen Mode (Distraction-Free Writing Surface)
+   14. Zen Mode (Distraction-Free Writing Surface) & Smooth Surface Motion
    -------------------------------------------------------------------------- */
+.typora-editor-host {
+  transition: background-color 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.typora-editor-host .cm-content {
+  transition:
+    padding-top 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .typora-editor-host[data-zen-mode='true'] .cm-content {
   padding-top: 72px !important;
   padding-bottom: 42vh !important;
@@ -4824,5 +4836,14 @@
 @media (max-width: 640px) {
   .typora-editor-host[data-zen-mode='true'] .cm-content {
     padding-top: 56px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typora-editor-host,
+  .typora-editor-host .cm-content,
+  .typora-editor-host .cm-editor.cm-source-mode,
+  .cm-focus-mode .cm-line {
+    transition: none !important;
   }
 }

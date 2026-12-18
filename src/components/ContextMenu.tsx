@@ -1526,7 +1526,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           e.preventDefault();
           e.stopPropagation();
         }}
-        className="fixed z-[140] min-w-[232px] max-w-[300px] p-1.5 rounded-[10px] border select-none"
+        className="om-animate-context-pop fixed z-[140] min-w-[232px] max-w-[300px] p-1.5 rounded-[12px] border select-none"
         style={{
           ...panelBaseStyle,
           left: `${position.x}px`,
@@ -1555,7 +1555,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             e.preventDefault();
             e.stopPropagation();
           }}
-          className="fixed z-[145] min-w-[208px] max-w-[270px] p-1.5 rounded-[10px] border select-none"
+          className="om-animate-context-pop fixed z-[145] min-w-[208px] max-w-[270px] p-1.5 rounded-[12px] border select-none"
           style={{
             ...panelBaseStyle,
             left: `${subPosition.x}px`,

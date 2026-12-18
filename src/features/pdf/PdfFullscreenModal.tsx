@@ -529,7 +529,7 @@ export const PdfFullscreenModal: React.FC<PdfFullscreenModalProps> = ({ pdf, onC
 
   return (
     <div
-      className="fixed inset-0 z-[10055] flex flex-col bg-[#14171d] text-white select-none"
+      className="om-animate-fullscreen-enter fixed inset-0 z-[10055] flex flex-col bg-[#14171d] text-white select-none"
       role="dialog"
       aria-modal="true"
       aria-label={`全屏阅读 ${pdf.title}`}

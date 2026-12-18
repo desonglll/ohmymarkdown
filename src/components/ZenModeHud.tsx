@@ -120,12 +120,14 @@ export const ZenModeHud: React.FC<ZenModeHudProps> = ({
       ) : null}
 
       <div
-        className="pointer-events-auto mt-3 px-2.5 h-9 rounded-full border flex items-center gap-1.5 shadow-lg transition-all duration-200 select-none max-w-[calc(100vw-24px)]"
+        className="pointer-events-auto mt-3 px-2.5 h-9 rounded-full border flex items-center gap-1.5 shadow-lg select-none max-w-[calc(100vw-24px)]"
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         style={{
           opacity: visible ? 1 : 0,
-          transform: visible ? 'translateY(0px)' : 'translateY(-12px)',
+          transform: visible ? 'translateY(0px) scale(1)' : 'translateY(-10px) scale(0.975)',
+          transition:
+            'opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
           pointerEvents: visible ? 'auto' : 'none',
           backgroundColor: 'color-mix(in srgb, var(--panel-bg-color) 88%, transparent)',
           backdropFilter: 'blur(16px) saturate(160%)',

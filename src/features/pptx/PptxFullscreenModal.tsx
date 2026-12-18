@@ -156,7 +156,7 @@ export const PptxFullscreenModal: React.FC<PptxFullscreenModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[10050] flex flex-col select-none"
+      className="om-animate-fullscreen-enter fixed inset-0 z-[10050] flex flex-col select-none"
       style={{ backgroundColor: '#0b0c10' }}
       role="dialog"
       aria-modal="true"

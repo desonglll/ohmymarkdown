@@ -253,7 +253,7 @@ export const OfficeStudioModal: React.FC<OfficeStudioModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[10060] flex flex-col"
+      className="om-animate-fullscreen-enter fixed inset-0 z-[10060] flex flex-col"
       style={{
         backgroundColor: isDark ? '#121418' : '#f7f8fa',
       }}

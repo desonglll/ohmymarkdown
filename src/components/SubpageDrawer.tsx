@@ -693,7 +693,7 @@ export const SubpageDrawer: React.FC<SubpageDrawerProps> = ({
   return (
     <aside
       aria-label={pick('概念详解侧栏', 'Concept Card Drawer', '概念カードドロワー')}
-      className="relative shrink-0 h-full border-l flex flex-col select-text"
+      className="om-animate-panel-right relative shrink-0 h-full border-l flex flex-col select-text"
       style={{
         width: `${width}px`,
         borderColor: 'var(--border-color)',

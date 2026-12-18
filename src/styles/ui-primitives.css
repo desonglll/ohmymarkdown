@@ -31,7 +31,7 @@
 @keyframes ui-zoom-in {
   from {
     opacity: 0;
-    transform: scale(0.965) translateY(6px);
+    transform: scale(0.972) translateY(8px);
   }
   to {
     opacity: 1;
@@ -46,14 +46,14 @@
   }
   to {
     opacity: 0;
-    transform: scale(0.965) translateY(6px);
+    transform: scale(0.978) translateY(5px);
   }
 }
 
 @keyframes ui-popover-in-bottom {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(-4px);
+    transform: scale(0.965) translateY(-5px);
   }
   to {
     opacity: 1;
@@ -64,7 +64,7 @@
 @keyframes ui-popover-in-top {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(4px);
+    transform: scale(0.965) translateY(5px);
   }
   to {
     opacity: 1;
@@ -75,7 +75,7 @@
 @keyframes ui-popover-in-left {
   from {
     opacity: 0;
-    transform: scale(0.97) translateX(4px);
+    transform: scale(0.965) translateX(5px);
   }
   to {
     opacity: 1;
@@ -86,7 +86,7 @@
 @keyframes ui-popover-in-right {
   from {
     opacity: 0;
-    transform: scale(0.97) translateX(-4px);
+    transform: scale(0.965) translateX(-5px);
   }
   to {
     opacity: 1;
@@ -101,8 +101,70 @@
   }
   to {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.975);
   }
+}
+
+/* Shared Workspace Motion Choreography Keyframes (GPU-only transform + opacity) */
+@keyframes om-rail-left-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes om-panel-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes om-context-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.955) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes om-fullscreen-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.986);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.om-animate-rail-left {
+  animation: om-rail-left-in 210ms var(--ease-spring) both;
+}
+
+.om-animate-panel-right {
+  animation: om-panel-right-in 230ms var(--ease-spring) both;
+}
+
+.om-animate-context-pop {
+  transform-origin: top left;
+  animation: om-context-pop-in 150ms var(--ease-spring) both;
+}
+
+.om-animate-fullscreen-enter {
+  animation: om-fullscreen-enter 200ms var(--ease-out-expo) both;
 }
 
 /* Guarantee Floating UI / Radix Popper positioning snaps instantaneously on frame 0
@@ -112,21 +174,22 @@
 }
 
 .ui-overlay[data-state="open"] {
-  animation: ui-fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ui-fade-in 200ms var(--ease-out-expo) both;
 }
 .ui-overlay[data-state="closed"] {
-  animation: ui-fade-out 120ms ease-in;
+  animation: ui-fade-out 140ms var(--ease-in-soft) both;
 }
 
 .ui-dialog-content {
   transform-origin: center center;
+  will-change: transform, opacity;
 }
 
 .ui-dialog-content[data-state="open"] {
-  animation: ui-zoom-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ui-zoom-in 220ms var(--ease-spring) both;
 }
 .ui-dialog-content[data-state="closed"] {
-  animation: ui-zoom-out 110ms ease-in;
+  animation: ui-zoom-out 140ms var(--ease-in-soft) both;
 }
 
 .ui-menu-content {
@@ -149,35 +212,35 @@
 .ui-menu-content[data-state="open"],
 .ui-select-content[data-state="open"],
 .ui-tooltip-content[data-state="open"] {
-  animation: ui-popover-in-bottom 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ui-popover-in-bottom 165ms var(--ease-spring) both;
 }
 
 .ui-popover-content[data-state="open"][data-side="top"],
 .ui-menu-content[data-state="open"][data-side="top"],
 .ui-select-content[data-state="open"][data-side="top"],
 .ui-tooltip-content[data-state="open"][data-side="top"] {
-  animation: ui-popover-in-top 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ui-popover-in-top 165ms var(--ease-spring) both;
 }
 
 .ui-popover-content[data-state="open"][data-side="left"],
 .ui-menu-content[data-state="open"][data-side="left"],
 .ui-select-content[data-state="open"][data-side="left"],
 .ui-tooltip-content[data-state="open"][data-side="left"] {
-  animation: ui-popover-in-left 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ui-popover-in-left 165ms var(--ease-spring) both;
 }
 
 .ui-popover-content[data-state="open"][data-side="right"],
 .ui-menu-content[data-state="open"][data-side="right"],
 .ui-select-content[data-state="open"][data-side="right"],
 .ui-tooltip-content[data-state="open"][data-side="right"] {
-  animation: ui-popover-in-right 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ui-popover-in-right 165ms var(--ease-spring) both;
 }
 
 .ui-popover-content[data-state="closed"],
 .ui-menu-content[data-state="closed"],
 .ui-select-content[data-state="closed"],
 .ui-tooltip-content[data-state="closed"] {
-  animation: ui-popover-out 90ms ease-in;
+  animation: ui-popover-out 115ms var(--ease-in-soft) both;
 }
 
 /* Radix menu & select focus/highlight states */
@@ -286,7 +349,19 @@
   .ui-popover-content,
   .ui-menu-content,
   .ui-select-content,
-  .ui-tooltip-content {
+  .ui-tooltip-content,
+  .om-animate-rail-left,
+  .om-animate-panel-right,
+  .om-animate-context-pop,
+  .om-animate-fullscreen-enter,
+  .cm-om-search-panel {
     animation: none !important;
+  }
+
+  .typomark-sidebar,
+  .typomark-sidebar-inner,
+  .typomark-menubar,
+  .typomark-statusbar {
+    transition: none !important;
   }
 }

@@ -93,6 +93,7 @@
   font-size: 13px;
   user-select: none;
   z-index: 40;
+  transition: background-color 220ms var(--ease-in-out-soft), border-color 220ms var(--ease-in-out-soft);
 }
 
 .typomark-menu-trigger {
@@ -187,6 +188,35 @@
   font-size: 13px;
   user-select: none;
   flex-shrink: 0;
+  overflow: hidden;
+  transition:
+    width 240ms var(--ease-spring),
+    border-color 200ms var(--ease-in-out-soft),
+    background-color 220ms var(--ease-in-out-soft);
+}
+
+.typomark-sidebar.is-resizing {
+  transition: none !important;
+}
+
+.typomark-sidebar.is-collapsed {
+  border-right-color: transparent !important;
+  pointer-events: none;
+}
+
+.typomark-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  transition:
+    opacity 180ms var(--ease-spring),
+    transform 240ms var(--ease-spring);
+}
+
+.typomark-sidebar.is-collapsed .typomark-sidebar-inner {
+  opacity: 0;
+  transform: translateX(-10px);
 }
 
 .typomark-sidebar-resize-handle {
@@ -244,7 +274,14 @@
   border-radius: var(--radius-sm);
   color: var(--ui-ink-body);
   cursor: pointer;
-  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition:
+    background-color var(--dur-fast) var(--ease-spring),
+    color var(--dur-fast) ease,
+    transform var(--dur-instant) var(--ease-spring);
+}
+
+.typomark-file-item:active {
+  transform: scale(0.99);
 }
 
 .typomark-file-item:hover {
@@ -275,6 +312,7 @@
   font-size: 11.5px;
   user-select: none;
   z-index: 35;
+  transition: background-color 220ms var(--ease-in-out-soft), border-color 220ms var(--ease-in-out-soft);
 }
 
 .typomark-status-btn {

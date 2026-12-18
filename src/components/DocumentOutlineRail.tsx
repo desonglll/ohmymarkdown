@@ -755,7 +755,7 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
       <aside
         aria-label={titleLabel}
         onMouseDown={(e) => e.stopPropagation()}
-        className="typomark-doc-outline-rail pointer-events-auto absolute top-4 left-3.5 z-16 flex flex-col select-none"
+        className="typomark-doc-outline-rail om-animate-rail-left pointer-events-auto absolute top-4 left-3.5 z-16 flex flex-col select-none"
         style={{
           width: `${railWidth}px`,
           maxHeight: `calc(100% - ${16 + bottomReservePx}px)`,
@@ -805,7 +805,7 @@ export const DocumentOutlineRail: React.FC<DocumentOutlineRailProps> = ({
         ref={popoverRef}
         aria-label={titleLabel}
         onMouseDown={(e) => e.stopPropagation()}
-        className="typomark-doc-outline-popover pointer-events-auto absolute top-2.5 left-3 z-30 flex flex-col select-none rounded-xl border p-2.5"
+        className="typomark-doc-outline-popover om-animate-context-pop pointer-events-auto absolute top-2.5 left-3 z-30 flex flex-col select-none rounded-xl border p-2.5"
         style={{
           width: '264px',
           maxHeight: 'calc(100% - 24px)',
