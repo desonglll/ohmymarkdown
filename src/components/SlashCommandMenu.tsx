@@ -86,6 +86,8 @@ function renderSlashIcon(iconKey: SlashCommandItem['iconKey']): React.ReactNode 
       return <CalendarBlank size={16} weight="duotone" />;
     case 'image':
       return <ImageSquare size={16} weight="duotone" />;
+    case 'pptx':
+      return <Presentation size={16} weight="duotone" style={{ color: '#d9532f' }} />;
     case 'whiteboard':
       return <Shapes size={16} weight="duotone" />;
     case 'concept':

@@ -60,6 +60,12 @@ import {
   InlineWhiteboardBlockWidget,
   rawWhiteboardEditLineField,
 } from '@/features/whiteboard/InlineWhiteboardWidget';
+import { findStandalonePptxBlocks } from '@/features/pptx/pptxEmbed';
+import {
+  InlinePptxBlockWidget,
+  rawPptxEditLineField,
+  setRawPptxEditLineEffect,
+} from '@/features/pptx/InlinePptxWidget';
 
 // ---------------------------------------------------------------------------
 // Cached Document Structure & Editable Body Bounds (Metadata Protection)
@@ -1800,6 +1806,32 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
     }
   }
 
+  // 9. Standalone Embedded PowerPoint (.pptx / .ppt) Attachment Viewers
+  // Automatically upgrades standalone `.pptx` links (including existing
+  // `[📎 项目介绍.pptx (9.15 MB)](https://...pptx)` attachments) into interactive
+  // inline slide decks with paging, scroll mode, drag-to-reorder, and fullscreen presentation.
+  const rawPptxLine = state.field(rawPptxEditLineField, false) ?? null;
+  const pptxBlocks = findStandalonePptxBlocks(docText, structure.protectedLines);
+  for (const ppt of pptxBlocks) {
+    const editingRawPptx =
+      rawPptxLine !== null &&
+      rawPptxLine === ppt.lineNumber &&
+      selectionIntersectsLines(state, ppt.lineNumber, ppt.lineNumber);
+    if (!editingRawPptx) {
+      pushReplace(
+        ppt.from,
+        ppt.to,
+        new InlinePptxBlockWidget(
+          ppt.displayName,
+          ppt.sizeLabel,
+          ppt.cleanUrl,
+          ppt.isLegacyPpt,
+          ppt.from
+        )
+      );
+    }
+  }
+
   return Decoration.set(decos, true);
 }
 
@@ -1816,7 +1848,8 @@ export const blockWidgetsField = StateField.define<DecorationSet>({
         (e) =>
           e.is(editRawTableLineEffect) ||
           e.is(editRawCodeBlockLineEffect) ||
-          e.is(editRawWhiteboardLineEffect)
+          e.is(editRawWhiteboardLineEffect) ||
+          e.is(setRawPptxEditLineEffect)
       )
     ) {
       return buildBlockDecorations(tr.state);

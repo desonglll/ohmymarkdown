@@ -39,6 +39,7 @@
     "mermaid": "^11.0.0",
     "monaco-editor": "^0.58.0",
     "motion": "^15.0.3",
+    "pptx-preview": "^1.0.7",
     "pptxgenjs": "^4.0.1",
     "prettier": "^3.10.3",
     "radix-ui": "^1.8.4",

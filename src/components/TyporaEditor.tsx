@@ -61,9 +61,18 @@ import {
   spliceBlockAtCursor,
 } from '../features/whiteboard/whiteboardEmbed';
 import { StandByClockWidget } from '../features/clock/StandByClockWidget';
+import {
+  PPTX_FULLSCREEN_EVENT,
+  type PptxFullscreenEventDetail,
+} from '../features/pptx/InlinePptxWidget';
 
 const ImageLightbox = lazy(() =>
   import('./ImageLightbox').then((m) => ({ default: m.ImageLightbox }))
+);
+const PptxFullscreenModal = lazy(() =>
+  import('../features/pptx/PptxFullscreenModal').then((m) => ({
+    default: m.PptxFullscreenModal,
+  }))
 );
 import { computeMinimalTextChanges } from '../editor/format';
 import { createSmartWordSelectionExtension } from '../editor/wordSegmentation';
@@ -781,6 +790,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const [flagHovered, setFlagHovered] = useState(false);
     const [scrollSpyLine, setScrollSpyLine] = useState<number | null>(null);
     const [lightboxImage, setLightboxImage] = useState<LightboxImagePayload | null>(null);
+    const [fullscreenPptx, setFullscreenPptx] = useState<PptxFullscreenEventDetail | null>(null);
     const [wikiHover, setWikiHover] = useState<{
       anchorEl: HTMLElement;
       target: string;
@@ -788,6 +798,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const wikiHoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const wikiHoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const slashUploadInputRef = useRef<HTMLInputElement>(null);
+    const slashPptxInputRef = useRef<HTMLInputElement>(null);
     const [slashState, setSlashState] = useState<{
       from: number;
       to: number;
@@ -1440,11 +1451,16 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
     const insertUploadedMedia = async (view: EditorView, file: File) => {
       if (!callbacksRef.current.onUploadImage) return;
       const isImage = (file.type || '').startsWith('image/');
+      const isPptx = /\.pptx?$/i.test(file.name || '');
       const displayName = file.name || (isImage ? 'image' : 'file');
+      const pos = view.state.selection.main.from;
+      const curLine = view.state.doc.lineAt(pos);
+      const needsLeadingNewline = isPptx && pos > curLine.from;
       const placeholder = isImage
         ? `![Uploading ${displayName} → OSS...]()\n`
-        : `[Uploading ${displayName} → OSS...]()`;
-      const pos = view.state.selection.main.from;
+        : isPptx
+          ? `${needsLeadingNewline ? '\n' : ''}[Uploading ${displayName} → OSS...]()\n`
+          : `[Uploading ${displayName} → OSS...]()`;
       view.dispatch({
         changes: { from: pos, to: view.state.selection.main.to, insert: placeholder },
       });
@@ -1456,7 +1472,9 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         const alt = finalName.replace(/\.[^.]+$/, '');
         const markdownSnippet = isImage
           ? `![${alt}](${url})\n`
-          : `[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})`;
+          : isPptx
+            ? `${needsLeadingNewline ? '\n' : ''}[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})\n`
+            : `[📎 ${finalName} (${formatFileSize(sizeBytes)})](${url})`;
 
         const currentText = view.state.doc.toString();
         const idx = currentText.indexOf(placeholder);
@@ -1525,6 +1543,11 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
 
       if (item.exec.kind === 'uploadImage') {
         slashUploadInputRef.current?.click();
+        return;
+      }
+
+      if (item.exec.kind === 'uploadPptx') {
+        slashPptxInputRef.current?.click();
         return;
       }
 
@@ -1651,7 +1674,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             if (
               target &&
               target.closest(
-                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-doc-title, .typomark-standby-clock, button, input, a'
+                '.cm-line, .cm-md-block-shell, .cm-md-table-widget, .cm-md-code-toolbar, .cm-vs-code-widget, .cm-md-mermaid-widget, .cm-md-html-widget, .cm-md-toc-widget, .cm-md-math-block, .cm-md-hr-wrap, .cm-md-image-widget, .cm-md-whiteboard-widget, .cm-md-pptx-widget, .cm-md-doc-title, .typomark-standby-clock, button, input, a'
               )
             ) {
               return false;
@@ -2086,6 +2109,12 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
           setLightboxImage(custom.detail);
         }
       };
+      const onPptxFullscreen = (event: Event) => {
+        const custom = event as CustomEvent<PptxFullscreenEventDetail>;
+        if (custom.detail?.url) {
+          setFullscreenPptx(custom.detail);
+        }
+      };
       const onWhiteboardOpen = (event: Event) => {
         const custom = event as CustomEvent<{ boardId: string; title?: string }>;
         if (custom.detail?.boardId) {
@@ -2184,6 +2213,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
       view.dom.addEventListener('mouseout', onWikiMouseOut);
       view.dom.addEventListener('typomark:ol-marker-click', onOlMarkerClick);
       view.dom.addEventListener('typomark:image-lightbox', onImageLightbox);
+      view.dom.addEventListener(PPTX_FULLSCREEN_EVENT, onPptxFullscreen);
       view.dom.addEventListener('typomark:whiteboard-open', onWhiteboardOpen);
       window.addEventListener('beforeunload', onBeforeUnload, { capture: true });
       window.addEventListener('pagehide', onBeforeUnload, { capture: true });
@@ -2222,6 +2252,7 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
         view.dom.removeEventListener('mouseout', onWikiMouseOut);
         view.dom.removeEventListener('typomark:ol-marker-click', onOlMarkerClick);
         view.dom.removeEventListener('typomark:image-lightbox', onImageLightbox);
+        view.dom.removeEventListener(PPTX_FULLSCREEN_EVENT, onPptxFullscreen);
         view.dom.removeEventListener('typomark:whiteboard-open', onWhiteboardOpen);
         window.removeEventListener('beforeunload', onBeforeUnload, { capture: true });
         window.removeEventListener('pagehide', onBeforeUnload, { capture: true });
@@ -2979,6 +3010,19 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
             e.target.value = '';
           }}
         />
+        <input
+          ref={slashPptxInputRef}
+          type="file"
+          accept=".pptx,.ppt,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && viewRef.current) {
+              void insertUploadedMedia(viewRef.current, file);
+            }
+            e.target.value = '';
+          }}
+        />
         {wikiHover && !isMobile ? (
           <WikiLinkPopover
             anchorEl={wikiHover.anchorEl}
@@ -3026,6 +3070,14 @@ export const TyporaEditor = React.forwardRef<EditorBridge, TyporaEditorProps>(
                 });
                 view.contentDOM.focus({ preventScroll: true });
               }}
+            />
+          </Suspense>
+        ) : null}
+        {fullscreenPptx ? (
+          <Suspense fallback={null}>
+            <PptxFullscreenModal
+              deck={fullscreenPptx}
+              onClose={() => setFullscreenPptx(null)}
             />
           </Suspense>
         ) : null}

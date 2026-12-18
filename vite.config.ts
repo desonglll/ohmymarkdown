@@ -103,6 +103,11 @@ export default defineConfig({
               test: /node_modules\/prettier\//,
             },
             {
+              name: 'pptx-preview-vendor',
+              priority: 27,
+              test: /node_modules\/(pptx-preview|echarts|zrender|lodash|uuid|tslib)\//,
+            },
+            {
               name: 'pptx-vendor',
               priority: 26,
               test: /node_modules\/(pptxgenjs|jszip)\//,

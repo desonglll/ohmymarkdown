@@ -14,6 +14,7 @@ export type SlashCommandExecution =
   | { kind: 'snippet'; insert: string; cursorOffset?: number }
   | { kind: 'date' }
   | { kind: 'uploadImage' }
+  | { kind: 'uploadPptx' }
   | { kind: 'createWhiteboard' };
 
 export interface SlashCommandItem {
@@ -45,6 +46,7 @@ export interface SlashCommandItem {
     | 'hr'
     | 'date'
     | 'image'
+    | 'pptx'
     | 'whiteboard'
     | 'concept';
   exec: SlashCommandExecution;
@@ -238,6 +240,18 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
     keywords: ['ppt', 'slide', 'page', 'break', 'fenye', 'huandengpian', '分页', '幻灯片'],
     iconKey: 'slide',
     exec: { kind: 'snippet', insert: '\n---\n\n', cursorOffset: 6 },
+  },
+  {
+    id: 'pptx',
+    category: 'media',
+    labelZh: '上传 PPTX 演示文稿',
+    labelEn: 'Upload PowerPoint (.pptx)',
+    labelJa: 'PowerPoint (.pptx) を挿入',
+    descZh: '上传 .pptx 文件并在文档中直接在线翻页与全屏演示',
+    descEn: 'Upload a .pptx deck with inline slide preview & fullscreen playback',
+    keywords: ['pptx', 'ppt', 'powerpoint', 'slides', 'deck', 'yanshi', '演示文稿', '幻灯片'],
+    iconKey: 'pptx',
+    exec: { kind: 'uploadPptx' },
   },
   {
     id: 'callout-note',
